@@ -16,6 +16,15 @@ _EPS = 1e-12
 # WFM discriminator rate - keeps broadcast FM's ~200 kHz intact (capped to
 # the capture rate).
 WFM_DISCRIMINATOR_RATE = 200_000
+# FM (wide): amateur, GMRS and marine voice use +/-5 kHz deviation (16K0F3E, ~16 kHz occupied) - wider than the
+# 12.5 kS/s complex baseband NFM is decimated to, whose filter cut the peaks (gritty audio, 4.3 % THD on a 1 kHz tone).
+# FM is discriminated at 25 kS/s behind a +/-7.5 kHz channel filter, then the audio is resampled to audio_rate.
+# The cutoff is a trade-off (measured, 1 kHz tone at +/-5 kHz, voice-like FM neighbour): +/-8 kHz gave 0.3 % THD but
+# a neighbour 12.5/15 kHz away and 30 dB stronger took SINAD to ~5 dB; +/-7.5 kHz with 127 taps keeps 0.6 % THD, beats
+# NFM with neighbours up to +20 dB at any spacing and ~doubles the margin at +30 dB. Crowded channels: stay on NFM.
+FM_CHANNEL_CUTOFF_HZ = 7_500
+FM_CHANNEL_TAPS = 127
+FM_DISCRIMINATOR_RATE = 25_000
 # De-emphasis: 50 us is the European standard (the Americas use 75 us).
 WFM_DEEMPHASIS_TAU_S = 50e-6
 
@@ -171,6 +180,9 @@ class Demodulator:
         self._decim_resampler: StreamResampler | None = None  # _decimate() / WFM stage 1
         self._decim_rate: float | None = None
         self._audio_resampler: StreamResampler | None = None  # WFM stage 2 (real audio)
+        self._fm_taps: np.ndarray | None = None               # FM: channel filter at FM_DISCRIMINATOR_RATE
+        self._fm_zi: np.ndarray | None = None
+        self._fm_audio_resampler: StreamResampler | None = None  # FM: 25 kS/s -> audio_rate (not WFM's, other input rate)
 
     def reset(self) -> None:
         self._prev_phase = 0.0
@@ -189,6 +201,8 @@ class Demodulator:
         self._decim_resampler = None
         self._decim_rate = None
         self._audio_resampler = None
+        self._fm_zi = None
+        self._fm_audio_resampler = None
         self._afc_rad, self._afc_phase, self._afc_power, self._afc_started = 0.0, 0.0, 0.0, False
         self._chan_zi = None
 
@@ -267,6 +281,25 @@ class Demodulator:
             audio = self._audio_resampler.process(audio).real  # complex in, imag stays 0
         return audio
 
+    def _demod_fm(self, iq: np.ndarray) -> np.ndarray:
+        """Wide FM: discriminator at 25 kS/s behind a +/-FM_CHANNEL_CUTOFF_HZ channel filter, so +/-5 kHz deviation is
+        not clipped; audio scaled to the units of NFM's 12.5 kS/s discriminator (same AGC input), then resampled."""
+        rate = FM_DISCRIMINATOR_RATE
+        baseband = self._stream_decimate(iq, rate)
+        if baseband.size == 0:          # a block shorter than one 25 kS/s sample: lfilter() refuses an empty input
+            return np.zeros(0, dtype=np.float32)
+        if self._fm_taps is None or self._fm_zi is None:
+            self._fm_taps = firwin(FM_CHANNEL_TAPS, FM_CHANNEL_CUTOFF_HZ, fs=rate).astype(np.float32)
+            self._fm_zi = np.zeros(self._fm_taps.size - 1, dtype=np.complex64)
+        baseband, self._fm_zi = lfilter(self._fm_taps, [1.0], baseband, zi=self._fm_zi)
+        phase = np.unwrap(np.concatenate(([self._prev_phase], np.angle(baseband))))
+        self._prev_phase = phase[-1]
+        audio = np.clip(np.diff(phase), -3.0, 3.0) * (rate / self.audio_rate)
+        if self._fm_audio_resampler is None:
+            self._fm_audio_resampler = StreamResampler(rate, self.audio_rate)
+        audio = np.real(self._fm_audio_resampler.process(audio))
+        return self._apply_voice_lowpass(audio)
+
     def _mix(self, iq: np.ndarray, shift_hz: float) -> np.ndarray:
         """Moves the channel ``shift_hz`` away from the tuner's centre to 0 Hz, continuing the phase of the previous
         block. exp(-2j*pi*f*(i0 + k)/fs) = a constant turn per block x one vector that only depends on (f, n): the
@@ -343,6 +376,8 @@ class Demodulator:
 
         if modulation == Modulation.WFM:
             audio = self._demod_wfm(iq)
+        elif modulation == Modulation.FM:
+            audio = self._demod_fm(iq)
         else:
             baseband = self._decimate(iq)
             if modulation in (Modulation.USB, Modulation.LSB):
