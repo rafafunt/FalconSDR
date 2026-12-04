@@ -1,0 +1,4246 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: uk\n"
+
+# --- gui/panels/location_panel.py ---
+
+msgid "Location"
+msgstr "Місцезнаходження"
+
+msgid "Approximate coordinates of the receiver - used only to build "
+"the FlightRadar24/ADSBExchange playback links in Playback "
+"(“what was flying near here at this recording's time”). "
+"Nothing is sent anywhere else; this never leaves your machine "
+"except when you click one of those two buttons, which opens "
+"your browser at that flight-tracker site. A nearby town/city is "
+"plenty precise - you don't need your exact address."
+msgstr "Приблизні координати приймача - використовуються лише для побудови посилань відтворення FlightRadar24/ADSBExchange у розділі «Відтворення» («що летіло тут у час цього запису»). Ніде більше нічого не надсилається; це ніколи не залишає ваш комп’ютер, окрім моменту, коли ви натискаєте одну з цих двох кнопок, і відкривається браузер на сайті відповідного сервісу відстеження рейсів. Достатньо вказати найближче місто або населений пункт; точна адреса не потрібна."
+
+msgid "(not set)"
+msgstr "(не вказано)"
+
+msgid "Latitude:"
+msgstr "Широта:"
+
+msgid "Longitude:"
+msgstr "Довгота:"
+
+# --- gui/panels/language_panel.py ---
+
+msgid "Language"
+msgstr "Мова"
+
+msgid "Language:"
+msgstr "Мова:"
+
+msgid "Takes effect after restarting the app. Missing your language? "
+"Adding one is just a text file - no programming needed, see "
+"falconsdr/locale/README.md in the source for the three-step "
+"guide."
+msgstr "Набуває чинності після перезапуску програми. Немає вашої мови? Додати її можна, створивши текстовий файл, без програмування; див. falconsdr/locale/README.md у вихідному коді (покрокова інструкція з трьох кроків)."
+
+# --- gui/panels/recording_panel.py ---
+
+msgid "Recording"
+msgstr "Запис"
+
+msgid "Record Only On Signal (only record while a signal is detected)"
+msgstr "Записувати лише за сигналом (запис лише тоді, коли виявлено сигнал)"
+
+msgid "Max simultaneous recordings (0 = unlimited):"
+msgstr "Максимум одночасних записів (0 = без обмежень):"
+
+msgid "Caps how many transmissions can be recorded at the same time. Once this many recordings are already active, a newly detected transmission is simply not recorded until one of them ends - useful if a busy band (or one strong signal leaking into tightly-spaced neighbour channels) opens far more simultaneous recordings than you actually want. 0 = unlimited. Live scanning/listening is never capped by this, only recording."
+msgstr "Обмежує, скільки передач можна записувати одночасно. Щойно досягнуто цієї кількості активних записів, нововиявлена передача просто не записується, доки один із них не завершиться. Корисно, якщо зайнятий діапазон (або один сильний сигнал, що просочується в сусідні канали з малим інтервалом) відкриває значно більше одночасних записів, ніж потрібно. 0 = без обмежень. Прослуховування та сканування в реальному часі цим обмеженням не обмежуються, лише запис."
+
+msgid "Choose folder..."
+msgstr "Вибрати папку..."
+
+msgid "Output folder:"
+msgstr "Папка для збереження:"
+
+msgid "Recordings output folder"
+msgstr "Папка для збережених записів"
+
+# --- gui/panels/recency_boost_panel.py ---
+
+msgid "Recency boost (more frequent revisits after a transmission)"
+msgstr "Посилення «свіжості» (частіші повернення після передачі)"
+
+msgid "After a transmission ends naturally (not via a manual Skip), its "
+"window is visited more often than usual for a while - in case "
+"another message follows within the next several/dozens of "
+"seconds on the same frequency. The scanner still keeps circling "
+"the other channels normally the whole time, so a conversation "
+"moving to a different frequency is still detected - unlike "
+"simply raising the linger time."
+msgstr "Після природного завершення передачі (не через ручний пропуск) її відвідують частіше, ніж зазвичай, на певний час - на випадок, якщо протягом наступних кількох або десятків секунд на тій самій частоті піде ще одне повідомлення. Сканер весь цей час продовжує звичайний обхід інших каналів, тож розмова, що перейшла на іншу частоту, все одно буде виявлена - на відміну від простого збільшення часу затримки."
+
+msgid "Enable recency boost"
+msgstr "Увімкнути посилення «свіжості»"
+
+msgid "How long to boost after a transmission:"
+msgstr "Як довго посилювати після передачі:"
+
+msgid "How often to revisit during the boost:"
+msgstr "Як часто повертатися під час посилення:"
+
+# --- gui/panels/transcription_panel.py ---
+
+msgid "Transcription"
+msgstr "Транскрибування"
+
+msgid "Automatically transcribe recordings"
+msgstr "Автоматично транскрибувати записи"
+
+msgid "Turns off the background transcription queue. Re-enabling it "
+"also processes recordings that piled up while it was off."
+msgstr "Вимикає фонову чергу транскрибування. Повторне увімкнення також обробляє записи, що накопичилися, поки її було вимкнено."
+
+msgid "Once enabled, any backlog of recordings with no transcription "
+"result yet will be queued."
+msgstr "Після увімкнення всі записи, для яких ще немає результату транскрибування, буде додано до черги."
+
+# --- gui/panels/playback_panel.py ---
+
+msgid "Save frequency"
+msgstr "Зберегти частоту"
+
+msgid "Frequency:"
+msgstr "Частота:"
+
+msgid "e.g. Downtown Tower"
+msgstr "напр., Вежа центру міста"
+
+msgid "Name:"
+msgstr "Назва:"
+
+msgid "Folder in the Memory List. Pick an existing one or type a new "
+"name to create it right away."
+msgstr "Папка у списку пам’яті. Оберіть наявну або введіть нову назву, щоб створити її одразу."
+
+msgid "(no folder)"
+msgstr "(без папки)"
+
+msgid "Folder:"
+msgstr "Папка:"
+
+msgid "⟳ Refresh"
+msgstr "⟳ Оновити"
+
+msgid "Sort new recordings and refresh the list (F5)"
+msgstr "Упорядкувати нові записи та оновити список (F5)"
+
+msgid "UTC time"
+msgstr "Час UTC"
+
+msgid "Toggle displayed time: local / UTC"
+msgstr "Перемкнути відображуваний час: місцевий / UTC"
+
+msgid "Date:"
+msgstr "Дата:"
+
+msgid "All"
+msgstr "Усі"
+
+msgid "Today"
+msgstr "Сьогодні"
+
+msgid "Last 24h"
+msgstr "Останні 24 год"
+
+msgid "Last 7 days"
+msgstr "Останні 7 днів"
+
+msgid "Last 30 days"
+msgstr "Останні 30 днів"
+
+msgid "Min. quality:"
+msgstr "Мін. якість:"
+
+msgid "Auto-transcribe"
+msgstr "Автотранскрибування"
+
+msgid "Automatic background transcription of recordings (Whisper, "
+"pilot-ATC). The main switch is also in the Options tab; "
+"re-enabling it processes any backlog."
+msgstr "Автоматичне фонове транскрибування записів (Whisper, переговори пілотів). Головний перемикач також є у вкладці «Налаштування»; повторне увімкнення обробляє всі накопичені записи."
+
+msgid "Search (frequency, date, file, transcript)… [Ctrl+F]"
+msgstr "Пошук (частота, дата, файл, транскрипт)… [Ctrl+F]"
+
+msgid "Newest"
+msgstr "Найновіші"
+
+msgid "Best quality"
+msgstr "Найкраща якість"
+
+msgid "Transcript: select a recording from the list…"
+msgstr "Транскрипт: оберіть запис зі списку…"
+
+msgid "Open FlightRadar24 playback in your browser, at this recording's "
+"time (UTC), around the configured receiver location"
+msgstr "Відкрити відтворення FlightRadar24 у браузері на час цього запису (UTC) навколо налаштованого місця розташування приймача"
+
+msgid "Open ADSBExchange playback in your browser, at this recording's "
+"time (UTC), around the configured receiver location"
+msgstr "Відкрити відтворення ADSBExchange у браузері на час цього запису (UTC) навколо налаштованого місця розташування приймача"
+
+msgid "Save this frequency to the Memory List (Listen → Channels), "
+"with a name and optional folder - if it's already saved, this "
+"overwrites its name/folder instead of creating a duplicate."
+msgstr "Зберегти цю частоту у списку пам’яті (Прослуховування → Канали) з назвою та, за бажанням, папкою. Якщо вона вже збережена, її назва і папка буде перезаписана, а не створено дубль."
+
+msgid "☆ Add to favorites"
+msgstr "☆ Додати до обраного"
+
+msgid "Mark this recording as a favorite (shows up under "
+"“★ Favorites” in the frequency panel on the left)"
+msgstr "Позначити цей запис як обраний (з’явиться в розділі «★ Обране» на панелі частот ліворуч)"
+
+msgid "Language used for the next “Re-transcribe” click on "
+"this recording. “Auto (detect)” is the normal behavior "
+"(and what the background auto-transcription queue always uses "
+"- this setting doesn't affect it). Useful when weak audio "
+"confuses language detection and Whisper picks an exotic "
+"language instead of the real one - you can also type any other "
+"ISO code (e.g. \"de\")."
+msgstr "Мова для наступного натискання «Транскрибувати повторно» для цього запису. «Авто (визначити)» - звичайна поведінка, і саме її використовує фонова черга автотранскрибування; цей параметр на неї не впливає. Корисно, коли слабкий звук збиває визначення мови, і Whisper вибирає екзотичну мову замість справжньої. Також можна ввести будь-який інший код ISO (напр., \"de\")."
+
+msgid "Auto (detect)"
+msgstr "Авто (визначити)"
+
+msgid "Polish"
+msgstr "Польська"
+
+msgid "Re-transcribe"
+msgstr "Транскрибувати повторно"
+
+msgid "Force re-transcription of the selected recording (bypasses the "
+"cache), with the language selected on the left. Also overwrites "
+"any manually typed text below, if there is any."
+msgstr "Примусово повторно транскрибувати вибраний запис (минаючи кеш) мовою, вибраною ліворуч. Також перезаписує будь-який текст, введений вручну нижче, якщо він є."
+
+msgid "(no transcript - you can also type text by hand)"
+msgstr "(немає транскрипту - можна також ввести текст вручну)"
+
+msgid "You can edit this directly - a change is saved automatically "
+"when you move to another recording. “Re-transcribe” "
+"overwrites whatever's typed here with a fresh Whisper result."
+msgstr "Це поле можна редагувати безпосередньо: зміни зберігаються автоматично, коли ви переходите до іншого запису. «Транскрибувати повторно» перезаписує все, що тут введено, новим результатом Whisper."
+
+msgid "Select a recording from the list…"
+msgstr "Оберіть запис зі списку…"
+
+msgid "Auto-play next"
+msgstr "Автовідтворення наступного"
+
+msgid "Automatically play the next recording in the list when one "
+"finishes - for quickly reviewing traffic"
+msgstr "Автоматично відтворювати наступний запис у списку, коли поточний завершується - для швидкого перегляду переговорів"
+
+msgid "Sorting new recordings and analyzing quality…"
+msgstr "Упорядкування нових записів і аналіз якості…"
+
+msgid "Loaded {count} recordings"
+msgstr "Завантажено записів: {count}"
+
+msgid "({count} new, sorted)"
+msgstr "(нових: {count}, упорядковано)"
+
+msgid "Refresh failed"
+msgstr "Не вдалося оновити"
+
+msgid "disabled"
+msgstr "вимкнено"
+
+msgid "done"
+msgstr "готово"
+
+msgid "★ In favorites"
+msgstr "★ В обраному"
+
+msgid "Transcript:"
+msgstr "Транскрипт:"
+
+msgid "waiting in the queue…"
+msgstr "очікує в черзі…"
+
+msgid "disabled (click “Re-transcribe” to try manually)"
+msgstr "вимкнено (натисніть «Транскрибувати повторно», щоб спробувати вручну)"
+
+msgid "Transcript: recording too short, skipped"
+msgstr "Транскрипт: запис занадто короткий, пропущено"
+
+msgid "Transcript: no speech detected (just noise/squelch crackle)"
+msgstr "Транскрипт: мовлення не виявлено (лише шум або тріск шумової відсічки)"
+
+msgid "Transcript: error (try again)"
+msgstr "Транскрипт: помилка (спробуйте ще раз)"
+
+msgid "Transcript (manually edited):"
+msgstr "Транскрипт (відредаговано вручну):"
+
+msgid "— low confidence, take with a grain of salt"
+msgstr "— низька впевненість, ставтеся з обережністю"
+
+msgid "Transcript"
+msgstr "Транскрипт"
+
+msgid "Transcript: re-processing…"
+msgstr "Транскрипт: повторна обробка…"
+
+msgid "Permanently delete this file?"
+msgstr "Остаточно видалити цей файл?"
+
+msgid "… and {count} more"
+msgstr "… і ще {count}"
+
+msgid "Permanently delete {count} files?"
+msgstr "Остаточно видалити файлів: {count}?"
+
+msgid "Delete recordings"
+msgstr "Видалити записи"
+
+msgid "Delete recording"
+msgstr "Видалити запис"
+
+msgid "Deleted: {name}"
+msgstr "Видалено: {name}"
+
+msgid "Deleted {count} file(s)"
+msgstr "Видалено файлів: {count}"
+
+msgid "Delete failed"
+msgstr "Не вдалося видалити"
+
+msgid "Failed to delete:"
+msgstr "Не вдалося видалити:"
+
+msgid "Location not set"
+msgstr "Місцезнаходження не вказано"
+
+msgid "Set your receiver's approximate location in Options first "
+"- FlightRadar24/ADSBExchange need it to know where on the "
+"map to jump to."
+msgstr "Спершу вкажіть приблизне місцезнаходження приймача в «Налаштуваннях». FlightRadar24 і ADSBExchange його потребують, щоб знати, де на карті перейти."
+
+msgid "▶ Play"
+msgstr "▶ Відтворити"
+
+msgid "Show in file manager"
+msgstr "Показати у файловому менеджері"
+
+msgid "Copy file path"
+msgstr "Копіювати шлях до файлу"
+
+msgid "★ Remove from favorites"
+msgstr "★ Видалити з обраного"
+
+msgid "Save frequency…"
+msgstr "Зберегти частоту…"
+
+msgid "Delete"
+msgstr "Видалити"
+
+msgid "Copy file paths ({count})"
+msgstr "Копіювати шляхи до файлів ({count})"
+
+msgid "Delete selected ({count})"
+msgstr "Видалити вибрані ({count})"
+
+msgid "Copied file path"
+msgstr "Шлях до файлу скопійовано"
+
+msgid "Copied {count} file paths"
+msgstr "Скопійовано шляхів до файлів: {count}"
+
+# --- gui/main_window.py ---
+
+msgid "Listen"
+msgstr "Прослуховування"
+
+msgid "Playback"
+msgstr "Відтворення"
+
+msgid "Channels"
+msgstr "Канали"
+
+msgid "Statistics"
+msgstr "Статистика"
+
+msgid "Options"
+msgstr "Налаштування"
+
+msgid "Ready."
+msgstr "Готово."
+
+msgid " as “{name}”."
+msgstr " як «{name}»."
+
+msgid "Saved {freq:.4f} MHz to the Memory List"
+msgstr "Частоту {freq:.4f} МГц збережено у списку пам’яті"
+
+msgid "Blacklisted {freq:.4f} MHz (lockout)."
+msgstr "Частоту {freq:.4f} МГц додано до чорного списку (блокування)."
+
+# --- gui/panels/scanner_panel.py ---
+
+msgid "Enable/disable this band without removing it from the list."
+msgstr "Увімкнути/вимкнути цей діапазон, не видаляючи його зі списку."
+
+msgid "Name"
+msgstr "Назва"
+
+msgid "1 channel"
+msgstr "1 канал"
+
+msgid "A single frequency instead of a range, e.g. 121.500 MHz (guard)\nalongside the scanned band."
+msgstr "Одна частота замість діапазону, наприклад 121.500 МГц (аварійна)\nпоруч зі смугою сканування."
+
+msgid " kHz step"
+msgstr " кГц крок"
+
+msgid "Modulation for this band: AM (aviation), NFM (PMR/ham/marine),\nWFM (FM broadcast radio)."
+msgstr "Модуляція для цього діапазону: AM (авіація), NFM (PMR, аматорський і морський зв’язок),\nWFM (FM-радіомовлення)."
+
+msgid "Scan priority weight (0 = default, no special treatment). The higher it is relative to other weighted bands/frequencies, the more often the scanner returns to it - e.g. 1 and 2 means \"twice as often\". Setting a weight on a single frequency from the Memory List (below), alongside a weight on the whole band, lets you return to it more often without giving up on the rest of the band."
+msgstr "Вага пріоритету сканування (0 = типово, без особливого режиму). Чим вона вища порівняно з іншими зваженими діапазонами або частотами, тим частіше сканер повертається до неї. Наприклад, 1 і 2 означає «вдвічі частіше». Задавши вагу окремій частоті зі списку пам’яті (нижче) на додачу до ваги всього діапазону, можна повертатися до неї частіше, не відмовляючись від решти діапазону."
+
+msgid "Advanced - a trigger level, tuning/linger time, gain and noise\nreduction of its own for just this band, independent of the\nrest of the scanned bands/channels (see the sliders below once clicked)."
+msgstr "Розширено: власний поріг запуску, час налаштування та затримки, підсилення і шумозаглушення лише для цього діапазону,\nнезалежно від решти смуг і каналів, що скануються\n(повзунки з’являться нижче після натискання)."
+
+msgid "Remove this band from the list."
+msgstr "Видалити цей діапазон зі списку."
+
+msgid "Enable/disable the whole Memory List at once - behaves like a band's checkbox.\nDisabling it here disables scanning of every channel, even ones\nindividually marked enabled in the Channels tab."
+msgstr "Увімкнути/вимкнути весь список пам’яті одразу: поводиться як прапорець діапазону.\nВимкнення тут вимикає сканування кожного каналу,\nнавіть тих, що окремо позначені як увімкнені на вкладці «Канали»."
+
+msgid "Expand/collapse the list of enabled channels and their weights."
+msgstr "Розгорнути або згорнути список увімкнених каналів та їхніх ваг."
+
+msgid "Memory List (channels)"
+msgstr "Список пам’яті (канали)"
+
+msgid "Name / Folder"
+msgstr "Назва / папка"
+
+msgid "Frequency (MHz)"
+msgstr "Частота (МГц)"
+
+msgid "Modulation"
+msgstr "Модуляція"
+
+msgid "Weight"
+msgstr "Вага"
+
+msgid "{count} enabled"
+msgstr "увімкнено: {count}"
+
+msgid "no channels enabled"
+msgstr "жодного каналу не увімкнено"
+
+msgid "(unnamed)"
+msgstr "(без назви)"
+
+msgid "Priority weight for this frequency (0 = default, no special\ntreatment). Competes with whole-band weights - see the weight\ntooltip above."
+msgstr "Вага пріоритету для цієї частоти (0 = типово, без особливого\nрежиму). Конкурує з вагами цілих діапазонів;\nдив. підказку до ваги вище."
+
+msgid "Scanner"
+msgstr "Сканер"
+
+msgid "SDR device:"
+msgstr "SDR-пристрій:"
+
+msgid " MHz capture"
+msgstr " МГц захоплення"
+
+msgid "Bandwidth captured by the SDR in one shot (e.g. 2.4 MHz for RTL-SDR,\nup to tens of MHz for HackRF/LimeSDR/Airspy/SDRplay/USRP).\nThe scanner groups the whole range/channel list into as few such windows\nas possible instead of retuning channel by channel.\nLocked while the scanner is running - it needs a Stop first."
+msgstr "Смуга, яку SDR захоплює за один раз (наприклад, 2.4 МГц для RTL-SDR,\nдо десятків МГц для HackRF, LimeSDR, Airspy, SDRplay, USRP).\nСканер групує весь діапазон або список каналів у якомога менше таких вікон,\nзамість перенастроювання канал за каналом.\nБлокується, поки сканер працює: спершу потрібна зупинка."
+
+msgid "Locked while the scanner is running - switching hardware means closing and reopening the SDR stream, which needs a Stop first."
+msgstr "Блокується, поки сканер працює: зміна обладнання означає закриття і повторне відкриття потоку SDR, для чого потрібна зупинка."
+
+msgid "Tuning Time:"
+msgstr "Час налаштування:"
+
+msgid "Linger Time:"
+msgstr "Час затримки:"
+
+msgid "Trigger Level:"
+msgstr "Поріг запуску:"
+
+msgid "Squelch (mute noise):"
+msgstr "Шумова відсічка (приглушення шуму):"
+
+msgid "Gain:"
+msgstr "Підсилення:"
+
+msgid "Noise reduction:"
+msgstr "Шумозаглушення:"
+
+msgid "Stereo (FM WFM)"
+msgstr "Стерео (FM WFM)"
+
+msgid "Decodes stereo (19 kHz pilot) for live monitoring of FM broadcast\nradio (WFM) - has no effect on AM/NFM. Recordings always stay mono."
+msgstr "Декодує стерео (пілот 19 кГц) для прослуховування в реальному часі\nFM-радіомовлення (WFM). На AM і NFM не впливає. Записи завжди залишаються монофонічними."
+
+msgid "Save"
+msgstr "Зберегти"
+
+msgid "Saves the current settings (trigger/timing/gain/noise reduction)\nas this band's own and returns to normal editing."
+msgstr "Зберігає поточні налаштування (поріг, час, підсилення, шумозаглушення)\nяк власні для цього діапазону і повертає до звичайного редагування."
+
+msgid "Reset to defaults"
+msgstr "Скинути до типових"
+
+msgid "Removes every advanced setting from this band (reverts to the\nglobal ones) and saves right away."
+msgstr "Видаляє з цього діапазону всі розширені налаштування\n(повертаються глобальні) і одразу зберігає."
+
+msgid "START"
+msgstr "СТАРТ"
+
+msgid "SKIP"
+msgstr "ПРОПУСТИТИ"
+
+msgid "Moves on to the next frequency/channel immediately, without\nwaiting for the transmission/linger to end. Does NOT add it to\nthe blacklist - this frequency will be visited again on the\nnext scan pass. Use this when something interesting is\nhappening on the current channel and you want to leave it alone\nfor later, but move on."
+msgstr "Одразу переходить до наступної частоти або каналу,\nне чекаючи завершення передачі та затримки.\nНЕ додає її до чорного списку: ця частота буде відвідана знову\nпід час наступного проходу сканування.\nВикористовуйте, коли на поточному каналі відбувається щось цікаве,\nщо варто залишити на потім, але треба піти далі."
+
+msgid "SKIP + BLACKLIST"
+msgstr "ПРОПУСТИТИ + ДО ЧОРНОГО СПИСКУ"
+
+msgid "Like SKIP, but also permanently blocks the current frequency\n(adds it to the blacklist) - the scanner won't visit it again.\nTakes effect immediately, with no confirmation; undo it by\ndeleting the entry in the Blacklist tab."
+msgstr "Як ПРОПУСТИТИ, але також назавжди блокує поточну частоту\n(додає її до чорного списку) - сканер більше її не відвідуватиме.\nДіє одразу, без підтвердження;\nщоб скасувати, видаліть запис на вкладці «Чорний список»."
+
+msgid "MUTE"
+msgstr "ВИМКНУТИ ЗВУК"
+
+msgid "Mutes only the live audio in your headphones/speakers -\nrecording to disk (if enabled) keeps running in the background,\nso you can catch up later by listening to recordings from the\nRecordings tab while the scanner keeps working quietly."
+msgstr "Вимикає лише звук у реальному часі в навушниках або динаміках -\nзапис на диск (якщо увімкнено) триває у фоні,\nтож пізніше можна прослухати записи\nна вкладці «Записи», поки сканер продовжує працювати тихо."
+
+msgid "Auto (AGC)"
+msgstr "Авто (АРП)"
+
+msgid "Enable"
+msgstr "Увімкнути"
+
+msgid "Mutes the live audio AND skips writing to the recording, once the\nlevel drops at least this offset BELOW Trigger Level - only\nduring LINGER (after the transmission ends, before the channel\ncloses). Fixes the typical \"ear-blasting\" burst after releasing\nPTT on NFM: once the carrier disappears, the FM demodulator gets\npure receiver noise, and noise without a carrier sounds very\nloud despite low RF power (the FM threshold effect) - this isn't\na bug. Thanks to this, a recording ends where the signal actually\nended, without a loud noise \"tail\". The offset always stays\nbelow the trigger (never above it), so it can never mute/cut\naudio while the scanner considers the channel active\n(SIGNAL_DETECTED). Leave a margin (e.g. -6 dB) so whatever's\nstill audible/recorded during LINGER below the trigger (thanks\nto it) isn't cut off immediately."
+msgstr "Вимикає звук у реальному часі І пропускає запис на диск, щойно рівень опаде щонайменше на цей зсув НИЖЧЕ порога запуску -\nлише під час ЗАТРИМКИ\n(після завершення передачі, перед закриттям каналу).\nУсуває типовий оглушливий сплеск після відпускання PTT у NFM:\nщойно несуча зникає, FM-демодулятор отримує чистий шум приймача,\nа шум без несучої звучить дуже голосно, попри малу потужність RF (пороговий ефект FM).\nЦе не помилка.\nЗавдяки цьому запис завершується там, де сигнал справді закінчився,\nбез гучного шумового «хвоста».\nЗсув завжди залишається нижче порога (ніколи не вище), тож він не може вимкнути або обрізати звук,\nпоки сканер вважає канал активним (SIGNAL_DETECTED).\nЗалишайте запас (наприклад, -6 дБ),\nщоб те, що ще чути або записується під час затримки нижче порога,\nне обрізалося одразу."
+
+msgid "dB from trigger"
+msgstr "дБ від порога запуску"
+
+msgid "Enable (adaptive, intelligent)"
+msgstr "Увімкнути (адаптивне, інтелектуальне)"
+
+msgid "Continuously tracks the background noise level in the audio\nspectrum and attenuates bands close to that level (spectral\ngating), leaving speech bands relatively untouched. Helps with a\nweak antenna/low SNR, but at very high noise levels costs a\nslightly \"digital\" sound."
+msgstr "Постійно відстежує рівень фонового шуму в аудіоспектрі\nта послаблює смуги, близькі до цього рівня (спектральне гейтування),\nзалишаючи мовні смуги відносно недоторканими.\nДопомагає за слабкої антени або низького SNR,\nале за дуже високого рівня шуму звук трохи стає «цифровим»."
+
+msgid "Sources to scan - add presets, custom ranges (with your own start/stop/step) or single frequencies, e.g. 121.500 MHz alongside the scanned band. Every entry enabled below is scanned together, in one session, along with every enabled channel from the Memory List below - no need to switch between them."
+msgstr "Джерела для сканування: додайте пресети, власні діапазони (з вашими початком, кінцем і кроком) або окремі частоти, наприклад 121.500 МГц поруч зі смугою сканування. Усі увімкнені нижче джерела скануються разом, в одному сеансі, разом з усіма увімкненими каналами зі списку пам’яті нижче; перемикатися між ними не потрібно."
+
+msgid "Add preset"
+msgstr "Додати пресет"
+
+msgid "Add custom range"
+msgstr "Додати власний діапазон"
+
+msgid "Memory list (channels)"
+msgstr "Список пам’яті (канали)"
+
+msgid "Switch to the Channels tab, where individual\nfrequencies/folders can be managed. They're always scanned\ntogether with the bands above, in one session."
+msgstr "Перейдіть на вкладку «Канали», де можна керувати окремими\nчастотами та папками. Вони завжди скануються разом із діапазонами вище,\nв одному сеансі."
+
+msgid "Quick-add a frequency:"
+msgstr "Швидке додавання частоти:"
+
+msgid "Add"
+msgstr "Додати"
+
+msgid "Adds a single channel to the list, e.g. 121.500 MHz (guard)\nalongside the scanned band."
+msgstr "Додає один канал до списку, наприклад 121.500 МГц (аварійна)\nпоруч зі смугою сканування."
+
+msgid "Automatic (first detected)"
+msgstr "Автоматично (перший виявлений)"
+
+msgid "Simulation (no hardware)"
+msgstr "Симуляція (без обладнання)"
+
+msgid "Custom range"
+msgstr "Власний діапазон"
+
+msgid "STOP"
+msgstr "СТОП"
+
+msgid "MUTED"
+msgstr "ВИМКНЕНО"
+
+msgid "(+{count} more)"
+msgstr "(ще {count})"
+
+msgid "Back to this window: {seconds:.2f}s ago"
+msgstr "Назад до цього вікна: {seconds:.2f} с тому"
+
+
+# --- gui/panels/frequency_manager.py ---
+
+msgid "Channel"
+msgstr "Канал"
+
+msgid "Modulation:"
+msgstr "Модуляція:"
+
+msgid "Folder in the Memory List (for organizing/bulk enable-disable).\nPick an existing one or type a new name to create it right away."
+msgstr "Папка у списку пам’яті (для впорядкування та масового вмикання і вимикання).\nОберіть наявну або введіть нову назву, щоб створити її одразу."
+
+msgid "Scan priority weight (0 = default, no special treatment). You can\nalso set/preview it more conveniently in the Scanner tab, in the\nexpandable Memory List next to each channel."
+msgstr "Вага пріоритету сканування (0 = типово, без особливого режиму).\nМожна також задати або переглянути її зручніше на вкладці «Сканер»,\nу розгортаному списку пам’яті поруч із кожним каналом."
+
+msgid "Weight:"
+msgstr "Вага:"
+
+msgid "Add to blacklist"
+msgstr "Додати до чорного списку"
+
+msgid "Margin (+/-):"
+msgstr "Запас (+/-):"
+
+msgid "Description:"
+msgstr "Опис:"
+
+msgid "Search (frequency, name, modulation, folder)... [Ctrl+F]"
+msgstr "Пошук (частота, назва, модуляція, папка)… [Ctrl+F]"
+
+msgid "Enabled"
+msgstr "Увімкнено"
+
+msgid "Edit"
+msgstr "Змінити"
+
+msgid "Edit the selected channel, or rename the selected folder."
+msgstr "Змінити вибраний канал або перейменувати вибрану папку."
+
+msgid "New folder"
+msgstr "Нова папка"
+
+msgid "Creates an empty folder, to which frequencies can be dragged\nright away from the list below (or picked when adding/editing a channel)."
+msgstr "Створює порожню папку, до якої одразу можна перетягнути частоти\nзі списку нижче (або вибрати її під час додавання чи редагування каналу)."
+
+msgid "Load Polish military frequencies"
+msgstr "Завантажити польські військові частоти"
+
+msgid "Appends verified, publicly known military frequencies: guard,\nair-to-air refueling (tankers), Warsaw OAT sectors, and\ntower/approach frequencies of QRA/Baltic Air Policing bases\n(Malbork, Łask, Mińsk Mazowiecki, Powidz, Świdwin, Mirosławiec).\nPoland-specific - doesn't overwrite the existing list."
+msgstr "Додає перевірені, публічно відомі військові частоти: аварійні,\nдля повітряної дозаправки (танкери), сектори Warsaw OAT\nта частоти веж і підходу баз QRA/Baltic Air Policing\n(Malbork, Łask, Mińsk Mazowiecki, Powidz, Świdwin, Mirosławiec).\nСпецифічно для Польщі; існуючий список не перезаписується."
+
+msgid "Load Polish fire brigade frequencies"
+msgstr "Завантажити польські частоти пожежної охорони"
+
+msgid "Appends the nationwide PSP rescue-firefighting channels (KRG 1-8)\nand OSP siren-alerting frequencies (148.6625-149.3375 MHz, NFM).\nMany volunteer fire brigades still operate on analog despite PSP's\nmigration to DMR. Poland-specific - doesn't overwrite the existing list."
+msgstr "Додає загальнодержавні канали рятувально-пожежної служби PSP (KRG 1-8)\ni частоти сирени сповіщення OSP (148.6625-149.3375 МГц, NFM).\nБагато добровольчих пожежних команд досі працюють в аналоговому режимі,\nпопри перехід PSP на DMR. Специфічно для Польщі; існуючий список не перезаписується."
+
+msgid "Channels (Memory List)"
+msgstr "Канали (список пам’яті)"
+
+msgid "Rename folder"
+msgstr "Перейменувати папку"
+
+msgid "Folder name:"
+msgstr "Назва папки:"
+
+msgid "Folder “{name}” already exists."
+msgstr "Папка «{name}» уже існує."
+
+msgid "Margin (kHz)"
+msgstr "Запас (кГц)"
+
+msgid "Description"
+msgstr "Опис"
+
+msgid "Added"
+msgstr "Додано"
+
+msgid "Add manually"
+msgstr "Додати вручну"
+
+msgid "Blacklist"
+msgstr "Чорний список"
+
+
+# --- gui/widgets.py ---
+
+msgid "pyqtgraph unavailable - spectrum preview disabled"
+msgstr "pyqtgraph недоступний - попередній перегляд спектра вимкнено"
+
+msgid "Click/drag to seek. Bar height = loudness at that point in the recording."
+msgstr "Клацніть або перетягніть, щоб перейти до місця. Висота смуги = гучність у цій точці запису."
+
+
+# --- playback/freq_panel.py, stats_tab.py, stats.py ---
+
+msgid "Frequencies"
+msgstr "Частоти"
+
+msgid "Languages"
+msgstr "Мови"
+
+msgid "Search frequencies..."
+msgstr "Пошук частот…"
+
+msgid "Sort: transmission count"
+msgstr "Упорядкувати: кількість передач"
+
+msgid "Sort: frequency"
+msgstr "Упорядкувати: частота"
+
+msgid "Sort: quality"
+msgstr "Упорядкувати: якість"
+
+msgid "Sort: language"
+msgstr "Упорядкувати: мова"
+
+msgid "Search languages..."
+msgstr "Пошук мов…"
+
+msgid "★ Favorites"
+msgstr "★ Обране"
+
+msgid "avg. quality"
+msgstr "середня якість"
+
+msgid "Recordings"
+msgstr "Записи"
+
+msgid "Total time"
+msgstr "Загальний час"
+
+msgid "Date range"
+msgstr "Період"
+
+msgid "Avg. quality"
+msgstr "Середня якість"
+
+msgid "Busiest"
+msgstr "Найзавантаженіший"
+
+msgid "Summary"
+msgstr "Підсумок"
+
+msgid "Frequency"
+msgstr "Частота"
+
+msgid "Count"
+msgstr "Кількість"
+
+msgid "Last heard"
+msgstr "Востаннє чутно"
+
+msgid "Click: show this frequency's details on the side (hours/weekdays).\nDouble-click: jump to it in the Playback tab."
+msgstr "Клік: показати деталі цієї частоти збоку (за годинами та днями тижня).\nПодвійний клік: перейти до неї на вкладці «Відтворення»."
+
+msgid "Recordings per day"
+msgstr "Записів за день"
+
+msgid "Traffic by hour of day (local time)"
+msgstr "Навантаження за годиною доби (місцевий час)"
+
+msgid "← Overview"
+msgstr "← Огляд"
+
+msgid "Deselect the chosen frequency and go back to the whole library's stats"
+msgstr "Скасувати вибір частоти і повернутися до статистики всієї бібліотеки"
+
+msgid "By hour of day (local time)"
+msgstr "За годиною доби (місцевий час)"
+
+msgid "By day of week"
+msgstr "За днем тижня"
+
+msgid "{count} recordings • avg. quality {quality:.0f}/100 • {minutes:.1f} min total • last heard {last_heard}"
+msgstr "Записів: {count} • середня якість {quality:.0f}/100 • разом {minutes:.1f} хв • востаннє чутно {last_heard}"
+
+msgid "UTC"
+msgstr "UTC"
+
+msgid "local"
+msgstr "місцевий"
+
+msgid "Traffic by hour of day ({tz} time)"
+msgstr "Навантаження за годиною доби ({tz})"
+
+msgid "By hour of day ({tz} time)"
+msgstr "За годиною доби ({tz})"
+
+msgid "(no transcript)"
+msgstr "(немає транскрипту)"
+
+msgid "Mon"
+msgstr "Пн"
+
+msgid "Tue"
+msgstr "Вт"
+
+msgid "Wed"
+msgstr "Ср"
+
+msgid "Thu"
+msgstr "Чт"
+
+msgid "Fri"
+msgstr "Пт"
+
+msgid "Sat"
+msgstr "Сб"
+
+msgid "Sun"
+msgstr "Нд"
+
+
+# --- playback/models_qt.py ---
+
+msgid "Date"
+msgstr "Дата"
+
+msgid "Time"
+msgstr "Час"
+
+msgid "Duration"
+msgstr "Тривалість"
+
+msgid "SNR (dB)"
+msgstr "SNR (дБ)"
+
+msgid "Quality"
+msgstr "Якість"
+
+msgid "Size"
+msgstr "Розмір"
+
+msgid "⏳ queued"
+msgstr "⏳ у черзі"
+
+msgid "– too short"
+msgstr "– занадто коротко"
+
+msgid "🔇 no speech"
+msgstr "🔇 немає мовлення"
+
+msgid "⚠ transcription error"
+msgstr "⚠ помилка транскрибування"
+
+msgid "corrupt"
+msgstr "пошкоджено"
+
+msgid "⚠ corrupt"
+msgstr "⚠ пошкоджено"
+
+msgid "Not transcribed yet."
+msgstr "Ще не транскрибовано."
+
+msgid "Status: {status}\nLanguage: {language} ({probability:.0f}%)\nEngine: {engine}"
+msgstr "Стан: {status}\nМова: {language} ({probability:.0f}%)\nРушій: {engine}"
+
+msgid "⚠ File is corrupt or unreadable - couldn't analyze the audio."
+msgstr "⚠ Файл пошкоджено або не читається: не вдалося проаналізувати звук."
+
+msgid "\nNoise floor: {noise_floor:.0f}\nSignal level: {signal_level:.0f}\nClipping: {clipping:.1f}%"
+msgstr "\nРівень шуму: {noise_floor:.0f}\nРівень сигналу: {signal_level:.0f}\nОбмеження (кліпінг): {clipping:.1f}%"
+
+
+# --- scanner_engine.py ---
+
+msgid "SDR connection lost: {error}"
+msgstr "Втрачено з’єднання з SDR: {error}"
+
+msgid "No audio output (PyAudio) - live monitoring disabled."
+msgstr "Немає аудіовиходу (PyAudio) - прослуховування в реальному часі вимкнено."
+
+msgid "Edge roll-off compensation: active ({count} data buckets from listening history)."
+msgstr "Компенсацію спаду на краях смуги увімкнено ({count} груп даних з історії прослуховування)."
+
+msgid "SoapySDR not found/configured - running in SIMULATION mode."
+msgstr "SoapySDR не знайдено або не налаштовано - працює режим СИМУЛЯЦІЇ."
+
+msgid "fits in one readStream() call"
+msgstr "вміщується в один виклик readStream()"
+
+msgid "STILL needs multiple calls per tick"
+msgstr "досі потребує кількох викликів за такт"
+
+msgid "SDR stream MTU: {mtu} samples/call (tick = {chunk} samples - {fits})."
+msgstr "MTU потоку SDR: {mtu} відліків/виклик (такт = {chunk} відліків - {fits})."
+
+msgid "Reconnected to the SDR - resuming scanning."
+msgstr "Знову під’єднано до SDR - сканування відновлено."
+
+msgid "Failed to connect to the SDR ({error}) - retrying in {backoff}s (attempt {attempt})..."
+msgstr "Не вдалося під’єднатися до SDR ({error}) - повторна спроба через {backoff} с (спроба {attempt})…"
+
+msgid "Too many channels in band \"{label}\" ({count}) - thinned every {every}."
+msgstr "Забагато каналів у діапазоні \"{label}\" ({count}) - проріджено: кожен {every}-й."
+
+msgid "({count} priority-weighted entries)"
+msgstr "(записів із пріоритетною вагою: {count})"
+
+msgid "Wideband scanning: {channels} channels in {windows} capture window(s) ({mhz:.2f} MHz each){extra}."
+msgstr "Широкосмугове сканування: каналів: {channels} у вікнах захоплення: {windows} ({mhz:.2f} МГц кожне){extra}."
+
+
+# --- military_presets.py (BAND_PRESETS labels/tooltips) ---
+
+msgid "Civil aviation (118-137 MHz)"
+msgstr "Цивільна авіація (118–137 МГц)"
+
+msgid "Standard civil aviation band: towers, approach, area control."
+msgstr "Стандартний діапазон цивільної авіації: вежі, підхід, контроль зони."
+
+msgid "Military VHF (137-144 MHz)"
+msgstr "Військовий VHF (137–144 МГц)"
+
+msgid "Military VHF band adjacent to civil aviation."
+msgstr "Військовий діапазон VHF поруч із цивільною авіацією."
+
+msgid "Military UHF NATO (225-400 MHz)"
+msgstr "Військовий UHF НАТО (225–400 МГц)"
+
+msgid "Harmonized NATO UHF band: air-to-air refueling,\nQRA/Baltic Air Policing, exercises."
+msgstr "Узгоджений діапазон UHF НАТО: повітряна дозаправка,\nQRA/Baltic Air Policing, навчання."
+
+msgid "PMR446 (446.00625-446.19375 MHz)"
+msgstr "PMR446 (446.00625–446.19375 МГц)"
+
+msgid "License-free PMR446 walkie-talkies (16 analog channels, NFM).\nVery good chance of catching something nearby - popular on\ntrips, construction sites, at hotels/campsites."
+msgstr "Безліцензійні рації PMR446 (16 аналогових каналів, NFM).\nДуже велика ймовірність щось зловити поблизу:\nпопулярні в поїздках, на будівництвах, у готелях і кемпінгах."
+
+msgid "Ham 2m (144-146 MHz)"
+msgstr "Аматорський 2 м (144–146 МГц)"
+
+msgid "2m amateur radio band (VHF, NFM): repeaters and simplex."
+msgstr "Аматорський діапазон 2 м (VHF, NFM): ретранслятори та симплекс."
+
+msgid "Ham 70cm (430-440 MHz)"
+msgstr "Аматорський 70 см (430–440 МГц)"
+
+msgid "70cm amateur radio band (UHF, NFM): repeaters and simplex."
+msgstr "Аматорський діапазон 70 см (UHF, NFM): ретранслятори та симплекс."
+
+msgid "Marine VHF (156-162 MHz)"
+msgstr "Морський VHF (156–162 МГц)"
+
+msgid "Marine VHF band (channels 1-88, including channel 16 - calling/\ndistress, NFM). Useful near a coast, harbor, or a lake with shipping traffic."
+msgstr "Морський діапазон VHF (канали 1–88, зокрема канал 16 - виклик і\nнебезпека, NFM). Корисний поблизу берега, порту або озера з судноплавством."
+
+msgid "FM broadcast radio (87.5-108 MHz)"
+msgstr "FM-радіомовлення (87.5–108 МГц)"
+
+msgid "FM broadcast band (WFM). Not ATC, but strong, always-on stations\nmake it easy to quickly check the antenna/receiver works correctly."
+msgstr "Діапазон FM-радіомовлення (WFM). Це не ОПР, але сильні станції,\nщо працюють постійно, дають змогу легко перевірити, чи правильно працюють антена та приймач."
+
+
+
+# --- language_panel.py / main_window.py - live restart + auto locale ---
+
+msgid "Automatic (system language)"
+msgstr "Автоматично (мова системи)"
+
+msgid "Missing your language? Adding one is just a text file - no programming needed, see falconsdr/locale/README.md in the source for the three-step guide."
+msgstr "Немає вашої мови? Додати її можна, створивши текстовий файл, без програмування; див. falconsdr/locale/README.md у вихідному коді (покрокова інструкція з трьох кроків)."
+
+msgid "Restart to apply changes"
+msgstr "Перезапустіть, щоб застосувати зміни"
+
+msgid "Restart FalconSDR now to switch the interface language? Any recording in progress will be stopped first, same as a normal Stop."
+msgstr "Перезапустити FalconSDR зараз, щоб змінити мову інтерфейсу? Запис, що триває, спершу буде зупинено, як під час звичайної зупинки."
+
+msgid "Restart failed"
+msgstr "Не вдалося перезапустити"
+
+msgid "Couldn't restart automatically ({error}). Please close and reopen the app by hand."
+msgstr "Не вдалося перезапустити автоматично ({error}). Закрийте та відкрийте програму вручну."
+
+
+# --- manual recording feature (scanner_panel/recording_panel/playback_panel) ---
+
+msgid "Auto-recording (record automatically while a signal is detected)"
+msgstr "Автозапис (автоматичний запис, поки виявлено сигнал)"
+
+msgid "Off by default - a fresh install doesn't write anything to disk until you turn this on. The same toggle is also available in the Listen tab, right next to the manual Record button."
+msgstr "Вимкнено за замовчуванням: нова інсталяція нічого не записує на диск, доки цей перемикач не увімкнено. Той самий перемикач також є на вкладці «Прослуховування», поруч із кнопкою ручного запису."
+
+msgid "● Record"
+msgstr "● Записати"
+
+msgid "■ Stop recording"
+msgstr "■ Зупинити запис"
+
+msgid "Continuously records everything audible on the current live\nchannel - silence included - independent of whether the scanner\ncurrently considers a signal detected. Starts a new file now,\nstops it when you click again (or when the scanner itself stops)."
+msgstr "Безперервно записує все, що чутно на поточному каналі в реальному часі,\nвключно з тишею, незалежно від того, чи сканер зараз вважає сигнал виявленим.\nОдразу починає новий файл і зупиняє його, коли ви натискаєте кнопку ще раз\n(або коли зупиняється сам сканер)."
+
+msgid "Auto-recording"
+msgstr "Автозапис"
+
+msgid "Automatically records every transmission the scanner detects -\nthe same setting as in the Options tab. Off by default."
+msgstr "Автоматично записує кожну передачу, яку виявляє сканер,\nтой самий параметр, що й на вкладці «Налаштування». Вимкнено за замовчуванням."
+
+msgid "Auto-recording is currently off - the scanner is listening but not saving anything to disk. Turn it on from the Listen tab or Options to start building this library."
+msgstr "Автозапис наразі вимкнено: сканер слухає, але нічого не зберігає на диск. Щоб почати наповнювати цю бібліотеку, увімкніть його на вкладці «Прослуховування» або в «Налаштуваннях»."
+
+
+
+# --- mp3 recording output format (recording_panel/audio_transcode) ---
+
+msgid "WAV (uncompressed)"
+msgstr "WAV (без стиснення)"
+
+msgid "MP3 (compressed, requires ffmpeg)"
+msgstr "MP3 (стиснений, потрібен ffmpeg)"
+
+msgid "ffmpeg was not found on this system - recordings will be saved as WAV until it's installed."
+msgstr "ffmpeg не знайдено в системі: записи зберігатимуться у форматі WAV, доки його не буде встановлено."
+
+
+# --- raw IQ recording (recording_panel/iq_recorder, technical/advanced) ---
+
+msgid "Record raw IQ"
+msgstr "Записати сирий IQ"
+
+msgid "Advanced/technical: records the actual wideband complex samples this app demodulates from, in the SigMF format (readable by GNU Radio, Inspectrum, SDR++, ...) - independent of any specific channel or trigger. Saved to a 'raw_iq' subfolder, separate from the Playback library. Warning: uncompressed IQ is large - roughly sample_rate x 8 bytes/second (~19 MB/s at this app's default 2.4 MSPS capture bandwidth)."
+msgstr "Розширене, технічне: записує фактичні широкосмугові комплексні відліки, з яких демодулює ця програма, у форматі SigMF (його читають GNU Radio, Inspectrum, SDR++ тощо), незалежно від конкретного каналу або запуску. Зберігається в підпапку raw_iq, окремо від бібліотеки «Відтворення». Попередження: нестиснений IQ займає багато місця, приблизно частота дискретизації × 8 байтів на секунду (~19 МБ/с за типової ширини захоплення 2.4 MSPS цієї програми)."
+
+msgid "■ Stop recording IQ"
+msgstr "■ Зупинити запис IQ"
+
+msgid "Recording raw IQ..."
+msgstr "Запис сирого IQ…"
+
+
+# --- optional transcription install flow (transcription_panel/playback_panel/transcription_install) ---
+
+msgid "Optional: automatic speech-to-text for recordings (Whisper), shown in the Playback tab. Not installed - it's a large, separate download (models + engine), so it's opt-in rather than bundled with the app."
+msgstr "Необов’язково: автоматичне перетворення мовлення на текст для записів (Whisper), показується на вкладці «Відтворення». Не встановлено. Це великий окремий пакет (моделі та рушій), тому він не входить до програми, а встановлюється окремо."
+
+msgid "Also install GPU (NVIDIA/CUDA) support"
+msgstr "Також встановити підтримку GPU (NVIDIA/CUDA)"
+
+msgid "Optional and heavier still - only useful if you have an NVIDIA GPU. Transcription works on CPU either way, just slower."
+msgstr "Необов’язково і ще важче: корисно лише за наявності GPU NVIDIA. Транскрибування працює і на процесорі, просто повільніше."
+
+msgid "Install transcription"
+msgstr "Встановити транскрибування"
+
+msgid "Installing… this can take a few minutes."
+msgstr "Встановлення… це може тривати кілька хвилин."
+
+msgid "Installed."
+msgstr "Встановлено."
+
+msgid "Installation failed - see the log above for details. You can try again."
+msgstr "Не вдалося встановити: подробиці у журналі вище. Можна спробувати ще раз."
+
+msgid "Installed. Restart FalconSDR to start using it."
+msgstr "Встановлено. Перезапустіть FalconSDR, щоб почати користуватися."
+
+msgid "Transcription isn't installed - it's an optional, separate download. Install it from the Options tab to get automatic speech-to-text for recordings."
+msgstr "Транскрибування не встановлено: це необов’язковий окремий пакет. Встановіть його на вкладці «Налаштування», щоб отримувати автоматичне перетворення мовлення на текст для записів."
+
+msgid "Transcription was just installed into a separate environment - restart FalconSDR now to start using it? Any recording in progress will be stopped first, same as a normal Stop."
+msgstr "Транскрибування щойно встановлено в окреме середовище. Перезапустити FalconSDR зараз, щоб почати ним користуватися? Запис, що триває, спершу буде зупинено, як під час звичайної зупинки."
+
+
+# --- manual/"Single File" recordings now visible in Odtwarzacz (models/organizer/stats) ---
+
+msgid "Manual recording"
+msgstr "Ручний запис"
+
+# --- legal disclaimers (gui/legal_disclaimer.py) ---
+
+msgid "Before you start"
+msgstr "Перш ніж почати"
+
+msgid "FalconSDR can tune to a wide range of radio frequencies, some of which may be restricted or illegal to listen to or record where you live.\n\nUsing this software does not authorize you to listen to or record any transmission. Radio monitoring and recording laws vary significantly between countries - some places allow listening to most frequencies but restrict recording or sharing what you hear; others restrict listening to non-public or certain public-safety/aviation communications entirely.\n\nYou are solely responsible for knowing and following the laws that apply to you. If you're unsure, check your local telecommunications regulations before using the scanning or recording features."
+msgstr "FalconSDR може налаштовуватися на широкий діапазон радіочастот, деякі з яких можуть бути обмежені або незаконні для прослуховування чи запису там, де ви живете.\n\nКористування цим програмним забезпеченням не дає вам дозволу прослуховувати або записувати будь-яку передачу. Законодавство щодо радіомоніторингу та запису суттєво різниться між країнами: деякі дозволяють слухати більшість частот, але обмежують запис або поширення почутого; інші повністю забороняють слухати непублічні або деякі публічні служби безпеки чи авіаційний зв’язок.\n\nВи самостійно відповідаєте за те, щоб знати та дотримуватися законів, що стосуються саме вас. Якщо ви не певні, перевірте місцеві правила телекомунікацій, перш ніж користуватися функціями сканування чи запису."
+
+msgid "Before you record"
+msgstr "Перш ніж записувати"
+
+msgid "You're about to record for the first time.\n\nRecording radio transmissions can be more restricted than simply listening to them, depending on your country's laws - even where monitoring itself is legal. Make sure you've checked the rules that apply where you live before continuing."
+msgstr "Ви збираєтеся вперше почати запис.\n\nЗапис радіопередач може бути обмеженішим, ніж їхнє лише прослуховування, залежно від законів вашої країни, навіть там, де сам моніторинг дозволено. Перш ніж продовжити, переконайтеся, що ви перевірили правила, які діють там, де ви живете."
+
+msgid "I understand, continue"
+msgstr "Розумію, продовжити"
+
+msgid "Cancel"
+msgstr "Скасувати"
+
+
+# --- preset manager panel (Options -> Band presets) ---
+
+msgid "Label:"
+msgstr "Назва:"
+
+msgid "Description (tooltip):"
+msgstr "Опис (підказка):"
+
+msgid "Start:"
+msgstr "Початок:"
+
+msgid "Stop:"
+msgstr "Кінець:"
+
+msgid "Step:"
+msgstr "Крок:"
+
+msgid "Band presets"
+msgstr "Пресети діапазонів"
+
+msgid "Editing or deleting a built-in preset makes it yours from then on - it won't be reset back by an app update. Your own presets are plain JSON, easy to back up or share - see Export/Import below."
+msgstr "Редагування або видалення вбудованого пресета робить його вашим: після цього оновлення програми його не скидатиме. Ваші пресети зберігаються у простому JSON, їх легко зберегти або передати іншим; див. «Експорт» і «Імпорт» нижче."
+
+msgid "Add…"
+msgstr "Додати…"
+
+msgid "Edit…"
+msgstr "Змінити…"
+
+msgid "Export…"
+msgstr "Експортувати…"
+
+msgid "Import…"
+msgstr "Імпортувати…"
+
+msgid "Delete preset"
+msgstr "Видалити пресет"
+
+msgid "Export presets"
+msgstr "Експорт пресетів"
+
+msgid "Import presets"
+msgstr "Імпорт пресетів"
+
+msgid "Edit preset"
+msgstr "Редагування пресета"
+
+msgid "You don't have any custom presets to export yet."
+msgstr "Власних пресетів для експорту ще немає."
+
+msgid "Delete preset “{label}”? This only removes it from the dropdown - any band you already added from it stays as it is."
+msgstr "Видалити пресет «{label}»? Це лише прибере його зі списку: будь-який діапазон, який ви вже додали з нього, залишиться без змін."
+
+msgid "Export failed"
+msgstr "Не вдалося експортувати"
+
+msgid "Import failed"
+msgstr "Не вдалося імпортувати"
+
+msgid "Imported {count} preset(s)."
+msgstr "Імпортовано пресетів: {count}."
+
+msgid "built-in"
+msgstr "вбудований"
+
+
+
+# --- Options: Reset to defaults (main_window.py) ---
+
+msgid "Reset to defaults…"
+msgstr "Скинути до типових…"
+
+msgid "Resets all settings, the Memory List, blacklist, and any custom/hidden band presets back to a fresh install. Recordings themselves are never touched."
+msgstr "Скидає всі налаштування, список пам’яті, чорний список і власні або приховані пресети діапазонів до стану нової інсталяції. Самі записи ніколи не змінюються."
+
+msgid "This resets every setting, the Memory List, the blacklist, and any custom or hidden band presets back to a fresh install. Your recordings themselves are never touched. This cannot be undone."
+msgstr "Це скине всі налаштування, список пам’яті, чорний список і власні або приховані пресети діапазонів до стану нової інсталяції. Самі записи ніколи не змінюються. Цю дію неможливо скасувати."
+
+
+# --- Options: Debug mode (main_window.py) ---
+
+msgid "Debug mode (shows the Simulation device)"
+msgstr "Режим налагодження (показує пристрій «Симуляція»)"
+
+msgid "Adds a \"Simulation (no hardware)\" entry to the SDR device list in the Listen tab, for testing without a real receiver. Hidden by default so it can't be picked by accident instead of your actual hardware."
+msgstr "Додає пункт \"Симуляція (без обладнання)\" до списку SDR-пристроїв на вкладці «Прослуховування» для тестування без реального приймача. За замовчуванням приховано, щоб його не вибрали випадково замість справжнього обладнання."
+
+msgid "Bands"
+msgstr "Діапазони"
+
+msgid "Search bands..."
+msgstr "Пошук діапазонів…"
+
+msgid "Manual"
+msgstr "Вручну"
+
+msgid "Auto (hardware AGC)"
+msgstr "Авто (апаратна АРП)"
+
+msgid "Auto (software AGC)"
+msgstr "Авто (програмна АРП)"
+
+
+# --- Options: Remote receiver (remote_receiver_panel.py) ---
+
+msgid "Remote RTL-SDR receiver"
+msgstr "Віддалений приймач RTL-SDR"
+
+msgid "Use the always-on receiver for scanning and recording. Finished recordings are copied here for playback and local transcription."
+msgstr "Використовувати приймач, що працює постійно, для сканування та запису. Готові записи копіюються сюди для відтворення та локального транскрибування."
+
+msgid "Use remote receiver"
+msgstr "Використовувати віддалений приймач"
+
+msgid "Server address:"
+msgstr "Адреса сервера:"
+
+msgid "Access token:"
+msgstr "Ключ доступу:"
+
+msgid "Test connection"
+msgstr "Перевірити з’єднання"
+
+msgid "Download recordings"
+msgstr "Завантажити записи"
+
+msgid "Connected — {state}"
+msgstr "Під’єднано — {state}"
+
+msgid "Downloading recordings…"
+msgstr "Завантаження записів…"
+
+msgid "Downloaded {count} recordings"
+msgstr "Завантажено записів: {count}"
+
+# ---- web UI ----
+
+msgid "Close"
+msgstr "Закрити"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "just now"
+msgstr "щойно"
+
+msgid "{n} min ago"
+msgstr "{n} хв тому"
+
+msgid "{n} h ago"
+msgstr "{n} год тому"
+
+msgid "{n} days ago"
+msgstr "{n} дн. тому"
+
+msgid "Settings"
+msgstr "Налаштування"
+
+msgid "Password"
+msgstr "Пароль"
+
+msgid "Wrong password"
+msgstr "Невірний пароль"
+
+msgid "Enter the password of this receiver."
+msgstr "Введіть пароль цього приймача."
+
+msgid "Log in"
+msgstr "Увійти"
+
+msgid "The password was set in Settings → Access. To remove it, delete \"access_token\" from config.json on the receiver."
+msgstr "Пароль задано в «Налаштування» → «Доступ». Щоб його прибрати, видаліть \"access_token\" з config.json на приймачі."
+
+msgid "This computer works for a FalconSDR server"
+msgstr "Цей комп’ютер працює на сервер FalconSDR"
+
+msgid "Connected"
+msgstr "Під’єднано"
+
+msgid "Not connected"
+msgstr "Не під’єднано"
+
+msgid "Transcription and copying are set up per computer in the server's Settings → Transcription & computers."
+msgstr "Транскрибування та копіювання налаштовуються окремо для кожного комп’ютера: «Налаштування» сервера → «Транскрибування та комп’ютери»."
+
+msgid "Open the server panel"
+msgstr "Відкрити панель сервера"
+
+msgid "Disconnect from the server?"
+msgstr "Від’єднатися від сервера?"
+
+msgid "This computer goes back to scanning on its own. Recordings stay on the server."
+msgstr "Цей комп’ютер знову працюватиме самостійно, сканеруючи. Записи залишаться на сервері."
+
+msgid "Disconnect"
+msgstr "Від’єднатися"
+
+msgid "Switching to local mode…"
+msgstr "Перемикання в локальний режим…"
+
+msgid "server"
+msgstr "сервер"
+
+msgid "Stopping…"
+msgstr "Зупинення…"
+
+msgid "Signal"
+msgstr "Сигнал"
+
+msgid "Scanning"
+msgstr "Сканування"
+
+msgid "Stopped"
+msgstr "Зупинено"
+
+msgid "Stop listening"
+msgstr "Припинити прослуховування"
+
+msgid "Listen live"
+msgstr "Слухати в реальному часі"
+
+msgid "I understand"
+msgstr "Розумію"
+
+msgid "Linger"
+msgstr "Затримка"
+
+msgid "Reconnecting"
+msgstr "Перепідключення"
+
+msgid "Volume"
+msgstr "Гучність"
+
+msgid "Even out volume"
+msgstr "Вирівняти гучність"
+
+msgid "Boost"
+msgstr "Підсилення"
+
+msgid "No boost"
+msgstr "Без підсилення"
+
+msgid "Louder quiet voices on a phone or a weak speaker - loud peaks are still held back"
+msgstr "Тихі голоси стають голоснішими на телефоні або слабкому динаміку; гучні піки все одно стримуються"
+
+msgid "Leave this frequency for now"
+msgstr "Залишити цю частоту поки що"
+
+msgid "Skip"
+msgstr "Пропустити"
+
+msgid "Leave it and never stop on it again (adds it to the blacklist)"
+msgstr "Залишити її і більше ніколи на ній не зупинятися (додає до чорного списку)"
+
+msgid "Skip + blacklist"
+msgstr "Пропустити + чорний список"
+
+msgid "Continuous recording of what you hear, including silence"
+msgstr "Безперервний запис усього, що ви чуєте, включно з тишею"
+
+msgid "Hold"
+msgstr "Утримати"
+
+msgid "Resume scanning"
+msgstr "Відновити сканування"
+
+msgid "Stay on this frequency - the scanner stops moving on"
+msgstr "Залишатися на цій частоті: сканер припиняє переходити далі"
+
+msgid "Record"
+msgstr "Записати"
+
+msgid "Raw wideband IQ (SigMF) - about 19 MB per second"
+msgstr "Сирий широкосмуговий IQ (SigMF), близько 19 МБ за секунду"
+
+msgid "Raw IQ"
+msgstr "Сирий IQ"
+
+msgid "Auto-record transmissions"
+msgstr "Автозапис передач"
+
+msgid "Spectrum"
+msgstr "Спектр"
+
+msgid "Yellow line: trigger level"
+msgstr "Жовта лінія: поріг запуску"
+
+msgid "What to scan"
+msgstr "Що сканувати"
+
+msgid "Activity"
+msgstr "Події"
+
+msgid "Press Start to begin scanning"
+msgstr "Натисніть «Старт», щоб почати сканування"
+
+msgid "Back to this window: {s} s ago"
+msgstr "Назад до цього вікна: {s} с тому"
+
+msgid "Stop"
+msgstr "Зупинити"
+
+msgid "Start"
+msgstr "Старт"
+
+msgid "Stop recording"
+msgstr "Зупинити запис"
+
+msgid "Stop raw IQ"
+msgstr "Зупинити сирий IQ"
+
+msgid "Listening"
+msgstr "Прослуховування"
+
+msgid "Starting gain"
+msgstr "Початкове підсилення"
+
+msgid "Gain"
+msgstr "Підсилення"
+
+msgid "Squelch below trigger"
+msgstr "Шумова відсічка нижче порога запуску"
+
+msgid "Noise reduction strength"
+msgstr "Сила шумозаглушення"
+
+msgid "Receiver"
+msgstr "Приймач"
+
+msgid "Changes apply live"
+msgstr "Зміни застосовуються одразу"
+
+msgid "Trigger level"
+msgstr "Поріг запуску"
+
+msgid "Squelch"
+msgstr "Шумова відсічка"
+
+msgid "Mutes the noise tail after a transmission ends"
+msgstr "Приглушує шумовий хвіст після завершення передачі"
+
+msgid "Auto (hardware)"
+msgstr "Авто (апаратне)"
+
+msgid "Auto (software)"
+msgstr "Авто (програмне)"
+
+msgid "The tuner sets its own gain. Can overload on very strong stations - try software auto then."
+msgstr "Тюнер сам встановлює підсилення. Може перевантажуватися на дуже сильних станціях: тоді спробуйте програмне авто."
+
+msgid "Tuning time"
+msgstr "Час налаштування"
+
+msgid "Hold after a transmission"
+msgstr "Утримання після передачі"
+
+msgid "Noise reduction"
+msgstr "Шумозаглушення"
+
+msgid "Adaptive filter for weak, noisy voice"
+msgstr "Адаптивний фільтр для слабкого, зашумленого голосу"
+
+msgid "SDR device"
+msgstr "SDR-пристрій"
+
+msgid "Device"
+msgstr "Пристрій"
+
+msgid "Capture width (MHz)"
+msgstr "Ширина захоплення (МГц)"
+
+msgid "Stop the scanner to change the device or capture width."
+msgstr "Зупиніть сканер, щоб змінити пристрій або ширину захоплення."
+
+msgid "Add a band preset…"
+msgstr "Додати пресет діапазону…"
+
+msgid "Nothing to scan yet - add a band preset or a frequency below."
+msgstr "Поки нічого сканувати: додайте пресет діапазону або частоту нижче."
+
+msgid "Single frequency"
+msgstr "Одна частота"
+
+msgid "Memory List"
+msgstr "Список пам’яті"
+
+msgid "{n} enabled channels"
+msgstr "увімкнених каналів: {n}"
+
+msgid "Edit channels →"
+msgstr "Редагувати канали →"
+
+msgid "Start (MHz)"
+msgstr "Початок (МГц)"
+
+msgid "Stop (MHz)"
+msgstr "Кінець (МГц)"
+
+msgid "Step (kHz)"
+msgstr "Крок (кГц)"
+
+msgid "Watched alongside the bands, e.g. 121.500 MHz guard"
+msgstr "Стежити поруч із діапазонами, напр. 121.500 МГц (аварійна)"
+
+msgid "Scan this band"
+msgstr "Сканувати цей діапазон"
+
+msgid "own settings"
+msgstr "власні налаштування"
+
+msgid "Back to scanning everything"
+msgstr "Повернутися до сканування всього"
+
+msgid "Drag to change the order"
+msgstr "Перетягніть, щоб змінити порядок"
+
+msgid "Scan only this band for now"
+msgstr "Наразі сканувати лише цей діапазон"
+
+msgid "Remove"
+msgstr "Видалити"
+
+msgid "Remove band"
+msgstr "Видалити діапазон"
+
+msgid "Remove “{name}” from the scan list?"
+msgstr "Видалити «{name}» зі списку сканування?"
+
+msgid "Priority weight"
+msgstr "Вага пріоритету"
+
+msgid "0 = normal. Higher = visited more often than other weighted bands (1 vs 2 = twice as often)."
+msgstr "0 = звичайно. Більше = відвідується частіше, ніж інші зважені діапазони (1 і 2 означає вдвічі частіше)."
+
+msgid "Global: {v}"
+msgstr "Загальне: {v}"
+
+msgid "Gain mode"
+msgstr "Режим підсилення"
+
+msgid "On"
+msgstr "Увімкнено"
+
+msgid "Off"
+msgstr "Вимкнено"
+
+msgid "Own settings for this band"
+msgstr "Власні налаштування для цього діапазону"
+
+msgid "No data - start the scanner"
+msgstr "Немає даних: запустіть сканер"
+
+msgid "Loading…"
+msgstr "Завантаження…"
+
+msgid "No recordings yet - statistics appear once something has been recorded."
+msgstr "Записів ще немає: статистика з’явиться, щойно щось буде записано."
+
+msgid "Average quality"
+msgstr "Середня якість"
+
+msgid "By hour of day"
+msgstr "За годиною доби"
+
+msgid "Per day (last {n} days)"
+msgstr "За днями (останні {n} днів)"
+
+msgid "Click a row to open its recordings"
+msgstr "Натисніть рядок, щоб відкрити його записи"
+
+msgid "MHz"
+msgstr "МГц"
+
+msgid "Add channel"
+msgstr "Додати канал"
+
+msgid "Edit channel"
+msgstr "Змінити канал"
+
+msgid "Folder"
+msgstr "Папка"
+
+msgid "0 = normal. Higher = checked more often."
+msgstr "0 = звичайно. Більше = перевіряється частіше."
+
+msgid "{f} MHz is already in the list"
+msgstr "{f} МГц уже є у списку"
+
+msgid "Folder name"
+msgstr "Назва папки"
+
+msgid "Create"
+msgstr "Створити"
+
+msgid "Rename"
+msgstr "Перейменувати"
+
+msgid "Delete folder"
+msgstr "Видалити папку"
+
+msgid "Delete “{name}” and its {n} channels?"
+msgstr "Видалити «{name}» та її каналів: {n}?"
+
+msgid "Delete the empty folder “{name}”?"
+msgstr "Видалити порожню папку «{name}»?"
+
+msgid "Military"
+msgstr "Військові"
+
+msgid "Fire brigade"
+msgstr "Пожежна охорона"
+
+msgid "All of these are already in the list."
+msgstr "Усі ці частоти вже є у списку."
+
+msgid "Added {n} channels"
+msgstr "Додано каналів: {n}"
+
+msgid "Scan this channel"
+msgstr "Сканувати цей канал"
+
+msgid "Delete channel"
+msgstr "Видалити канал"
+
+msgid "Delete {f} MHz {name}?"
+msgstr "Видалити {f} МГц {name}?"
+
+msgid "Search frequency, name, folder…"
+msgstr "Пошук частоти, назви, папки…"
+
+msgid "{n} channels, {e} scanned"
+msgstr "каналів: {n}, сканується: {e}"
+
+msgid "The Memory List is switched off on the Listen page"
+msgstr "Список пам’яті вимкнено на сторінці «Прослуховування»"
+
+msgid "Add Polish military frequencies"
+msgstr "Додати польські військові частоти"
+
+msgid "Add Polish fire brigade frequencies"
+msgstr "Додати польські частоти пожежної охорони"
+
+msgid "Mode"
+msgstr "Режим"
+
+msgid "No saved channels yet. Add one, or save a frequency straight from a recording."
+msgstr "Збережених каналів ще немає. Додайте канал або збережіть частоту безпосередньо із запису."
+
+msgid "Margin ± (kHz)"
+msgstr "Запас ± (кГц)"
+
+msgid "Search blacklist…"
+msgstr "Пошук у чорному списку…"
+
+msgid "The scanner never stops on these frequencies. “Skip + blacklist” on the Listen page adds them here."
+msgstr "Сканер ніколи не зупиняється на цих частотах. «Пропустити + чорний список» на сторінці «Прослуховування» додає їх сюди."
+
+msgid "Margin"
+msgstr "Запас"
+
+msgid "Skipped from the Listen page"
+msgstr "Пропущено на сторінці «Прослуховування»"
+
+msgid "Remove from blacklist"
+msgstr "Видалити з чорного списку"
+
+msgid "The blacklist is empty."
+msgstr "Чорний список порожній."
+
+msgid "Disk & retention"
+msgstr "Диск і зберігання"
+
+msgid "Transcription & computers"
+msgstr "Транскрибування та комп’ютери"
+
+msgid "Connect to a server"
+msgstr "Під’єднатися до сервера"
+
+msgid "Access"
+msgstr "Доступ"
+
+msgid "Recency boost"
+msgstr "Посилення «свіжості»"
+
+msgid "Appearance & language"
+msgstr "Вигляд і мова"
+
+msgid "Advanced"
+msgstr "Розширені"
+
+msgid "Every transmission the scanner stops on is saved as its own file."
+msgstr "Кожна передача, на якій зупиняється сканер, зберігається окремим файлом."
+
+msgid "Simultaneous recordings"
+msgstr "Одночасні записи"
+
+msgid "How many transmissions may be recorded at the same time. 0 = no limit."
+msgstr "Скільки передач можна записувати одночасно. 0 = без обмежень."
+
+msgid "File format"
+msgstr "Формат файлів"
+
+msgid "MP3 takes about 10× less space."
+msgstr "MP3 займає приблизно у 10 разів менше місця."
+
+msgid "MP3 needs ffmpeg installed on this machine."
+msgstr "Для MP3 потрібен встановлений на цьому комп’ютері ffmpeg."
+
+msgid "MP3 (compressed)"
+msgstr "MP3 (стиснений)"
+
+msgid "Recordings folder"
+msgstr "Папка записів"
+
+msgid "On the machine that scans. Existing recordings are not moved."
+msgstr "На комп’ютері, що сканує. Наявні записи не переміщуються."
+
+msgid "{n} recordings ({size}) are past these limits"
+msgstr "Записів ({size}) перевищують ці ліміти: {n}"
+
+msgid "Clean up now"
+msgstr "Очистити зараз"
+
+msgid "Delete {n} recordings now?"
+msgstr "Видалити записів зараз: {n}?"
+
+msgid "Deleted {n}"
+msgstr "Видалено: {n}"
+
+msgid "Nothing to clean up right now."
+msgstr "Наразі очищувати нічого."
+
+msgid "Automatic clean-up is off - recordings are kept forever."
+msgstr "Автоматичне очищення вимкнено: записи зберігаються завжди."
+
+msgid "Recordings: {size}"
+msgstr "Записи: {size}"
+
+msgid "Free: {size} of {total}"
+msgstr "Вільно: {size} з {total}"
+
+msgid "{n} files"
+msgstr "файлів: {n}"
+
+msgid "oldest from {d}"
+msgstr "найстаріший від {d}"
+
+msgid "{n} copied to another computer"
+msgstr "скопійовано на інший комп’ютер: {n}"
+
+msgid "Automatic clean-up"
+msgstr "Автоматичне очищення"
+
+msgid "Delete recordings older than"
+msgstr "Видаляти записи старші за"
+
+msgid "Days. 0 = never."
+msgstr "Днів. 0 = ніколи."
+
+msgid "days"
+msgstr "днів"
+
+msgid "Keep the library under"
+msgstr "Тримати бібліотеку до розміру"
+
+msgid "When it grows bigger, the oldest recordings go first. 0 = no limit."
+msgstr "Коли вона стає більшою, спершу видаляються найстаріші записи. 0 = без обмежень."
+
+msgid "Never delete favorites"
+msgstr "Ніколи не видаляти обране"
+
+msgid "Only delete what another computer has copied"
+msgstr "Видаляти лише те, що вже скопійовано на інший комп’ютер"
+
+msgid "Safe mode for hybrid setups: a recording is only removed from here once a connected computer holds a verified copy."
+msgstr "Безпечний режим для гібридних налаштувань: запис видаляється звідси лише після того, як під’єднаний комп’ютер матиме перевірену копію."
+
+msgid "Clean-up runs every 10 minutes. You can also delete any selection by hand on the Recordings page."
+msgstr "Очищення виконується кожні 10 хвилин. Ви також можете вручну видалити будь-який вибір на сторінці «Записи»."
+
+msgid "Main model"
+msgstr "Основна модель"
+
+msgid "English model (optional)"
+msgstr "Англійська модель (необов’язково)"
+
+msgid "Run on"
+msgstr "Виконувати на"
+
+msgid "Automatic (GPU if available)"
+msgstr "Автоматично (GPU, якщо доступний)"
+
+msgid "Expected languages"
+msgstr "Очікувані мови"
+
+msgid "ISO codes, e.g. en, pl. Detection picks between these."
+msgstr "Коди ISO, напр. en, pl. Визначення обирає між ними."
+
+msgid "Skip recordings shorter than"
+msgstr "Пропускати записи коротші за"
+
+msgid "Seconds - a squelch crackle is not worth transcribing."
+msgstr "Секунд: тріск шумової відсічки не варто транскрибувати."
+
+msgid "Transcribe new recordings automatically"
+msgstr "Автоматично транскрибувати нові записи"
+
+msgid "Transcription runs on whichever computers below have it switched on - the server itself, or your PC with a GPU."
+msgstr "Транскрибування виконується на тих комп’ютерах нижче, де його увімкнено: сам сервер або ваш ПК з GPU."
+
+msgid "Computers"
+msgstr "Комп’ютери"
+
+msgid "Add another computer (e.g. your PC with a GPU)"
+msgstr "Додати ще один комп’ютер (напр., ваш ПК з GPU)"
+
+msgid "On that computer start FalconSDR, open Settings → Connect to a server and enter:"
+msgstr "На цьому комп’ютері запустіть FalconSDR, відкрийте «Налаштування» → «Під’єднатися до сервера» та введіть:"
+
+msgid "…and this server's password."
+msgstr "…і пароль цього сервера."
+
+msgid "It then shows up here. Turn on transcription or local copies for it, and if it already has recordings of its own, send them here with one click."
+msgstr "Після цього він з’явиться тут. Увімкніть для нього транскрибування або локальні копії, а якщо на ньому вже є власні записи, надішліть їх сюди одним натисканням."
+
+msgid "No computers connected yet."
+msgstr "Комп’ютерів ще не під’єднано."
+
+msgid "idle"
+msgstr "очікує"
+
+msgid "transcribing"
+msgstr "транскрибує"
+
+msgid "copying recordings"
+msgstr "копіює записи"
+
+msgid "uploading recordings"
+msgstr "надсилає записи"
+
+msgid "installing transcription…"
+msgstr "встановлює транскрибування…"
+
+msgid "its own recordings folder"
+msgstr "власна папка записів"
+
+msgid "this server"
+msgstr "цей сервер"
+
+msgid "offline"
+msgstr "не в мережі"
+
+msgid "Forget"
+msgstr "Забути"
+
+msgid "Last seen {ago}"
+msgstr "Востаннє в мережі {ago}"
+
+msgid "Transcribe here"
+msgstr "Транскрибувати тут"
+
+msgid "Whisper isn't installed on this computer yet."
+msgstr "Whisper ще не встановлено на цьому комп’ютері."
+
+msgid "{n} recordings waiting"
+msgstr "Записів очікує: {n}"
+
+msgid "Install"
+msgstr "Встановити"
+
+msgid "Install with GPU support"
+msgstr "Встановити з підтримкою GPU"
+
+msgid "Model precision"
+msgstr "Точність моделі"
+
+msgid "Full precision gives slightly different, not clearly better text on radio audio, and needs twice the graphics memory; on a CPU it is several times slower."
+msgstr "Повна точність дає трохи інший, але не явно кращий текст на радіозвуці та потребує вдвічі більше пам’яті графічного процесора. На процесорі вона в кілька разів повільніша."
+
+msgid "Automatic - fast and accurate, recommended"
+msgstr "Автоматично: швидко й точно, рекомендовано"
+
+msgid "Full precision (float16 on GPU, float32 on CPU)"
+msgstr "Повна точність (float16 на GPU, float32 на CPU)"
+
+msgid "Keep a copy of every recording"
+msgstr "Зберігати копію кожного запису"
+
+msgid "Copied to this folder on that computer (verified by size)."
+msgstr "Копіюється до цієї папки на тому комп’ютері (перевіряється за розміром)."
+
+msgid "{n} recordings exist only on that computer"
+msgstr "Записів існують лише на тому комп’ютері: {n}"
+
+msgid "Send recordings to the server"
+msgstr "Надіслати записи на сервер"
+
+msgid "Upload {n} recordings (with their transcripts and favorites) from {name} to this server? They stay on that computer too."
+msgstr "Надіслати записи ({n}) з їхніми транскриптами та обраним із {name} на цей сервер? Вони залишаться і на тому комп’ютері."
+
+msgid "Upload"
+msgstr "Надіслати"
+
+msgid "Send them here"
+msgstr "Надіслати сюди"
+
+msgid "Disconnect computer"
+msgstr "Від’єднати комп’ютер"
+
+msgid "{name} stops working for this server and goes back to its own local mode."
+msgstr "{name} перестає працювати на цей сервер і повертається до власного локального режиму."
+
+msgid "Password (if the server has one)"
+msgstr "Пароль (якщо на сервері він є)"
+
+msgid "Connected - opening the server…"
+msgstr "Під’єднано: відкриваю сервер…"
+
+msgid "Connect"
+msgstr "Під’єднатися"
+
+msgid "Have a FalconSDR server elsewhere (e.g. an always-on receiver)? Connect this computer to it: it stops scanning on its own and instead transcribes and/or keeps copies of the server's recordings. You can come back to local mode any time."
+msgstr "Є сервер FalconSDR деінде (напр., приймач, що працює постійно)? Під’єднайте до нього цей комп’ютер: він перестане сканувати самостійно і натомість транскрибуватиме та/або зберігатиме копії записів сервера. До локального режиму можна повернутися будь-коли."
+
+msgid "New password"
+msgstr "Новий пароль"
+
+msgid "A password is set - everyone (including helper computers) needs it."
+msgstr "Пароль встановлено: він потрібен усім, зокрема допоміжним комп’ютерам."
+
+msgid "No password: anyone who can reach this address on your network can use it. Set one to keep other people on the network out."
+msgstr "Без пароля користуватися може будь-хто, хто має доступ до цієї адреси в мережі. Встановіть пароль, щоб не пускати інших людей у мережу."
+
+msgid "Password set. Helper computers need it too - reconnect them."
+msgstr "Пароль встановлено. Допоміжні комп’ютери теж його потребують: під’єднайте їх знову."
+
+msgid "Change password"
+msgstr "Змінити пароль"
+
+msgid "Set password"
+msgstr "Встановити пароль"
+
+msgid "Remove password"
+msgstr "Прибрати пароль"
+
+msgid "Anyone on the network will be able to use the receiver again."
+msgstr "Тепер приймачем знову зможе користуватися будь-хто в мережі."
+
+msgid "Log out"
+msgstr "Вийти"
+
+msgid "Used for the FlightRadar24 / ADSBExchange flight replay buttons next to aviation recordings (118-138 MHz and military UHF 225-400 MHz). Approximate is fine."
+msgstr "Використовується для кнопок відтворення польотів FlightRadar24 / ADSBExchange поруч із записами авіації (118–138 МГц і військовий UHF 225–400 МГц). Приблизні координати підходять."
+
+msgid "Latitude"
+msgstr "Широта"
+
+msgid "Longitude"
+msgstr "Довгота"
+
+msgid "The browser did not share a location."
+msgstr "Браузер не надав місцезнаходження."
+
+msgid "Use this device's location"
+msgstr "Використати місцезнаходження цього пристрою"
+
+msgid "Come back sooner after a transmission"
+msgstr "Повертатися частіше після передачі"
+
+
+msgid "For how long"
+msgstr "Скільки часу"
+
+
+msgid "Extra visit every"
+msgstr "Додатковий візит кожні"
+
+
+msgid "Default blacklist margin"
+msgstr "Типовий запас чорного списку"
+
+msgid "± kHz around a frequency added with “Skip + blacklist”."
+msgstr "± кГц навколо частоти, доданої через «Пропустити + чорний список»."
+
+msgid "Imported {n} presets"
+msgstr "Імпортовано пресетів: {n}"
+
+msgid "The ready-made bands offered on the Listen page. Removing one doesn't touch bands you already added."
+msgstr "Готові діапазони, що пропонуються на сторінці «Прослуховування». Видалення одного з них не впливає на діапазони, які ви вже додали."
+
+msgid "custom"
+msgstr "власний"
+
+msgid "Delete preset “{label}”?"
+msgstr "Видалити пресет «{label}»?"
+
+msgid "Export"
+msgstr "Експорт"
+
+msgid "Theme"
+msgstr "Тема"
+
+msgid "Stored in this browser."
+msgstr "Зберігається в цьому браузері."
+
+msgid "Like the system"
+msgstr "Як у системі"
+
+msgid "Dark"
+msgstr "Темна"
+
+msgid "Light"
+msgstr "Світла"
+
+msgid "“Automatic” follows each browser's language."
+msgstr "«Автоматично» слідує за мовою кожного браузера."
+
+msgid "Automatic"
+msgstr "Автоматично"
+
+msgid "Start listening when the scanner starts"
+msgstr "Починати прослуховування разом із запуском сканера"
+
+msgid "Debug mode"
+msgstr "Режим налагодження"
+
+msgid "Adds a “Simulation (no hardware)” device for testing without a receiver."
+msgstr "Додає пристрій «Симуляція (без обладнання)» для тестування без приймача."
+
+msgid "Settings, Memory List, blacklist and custom presets back to a fresh install. Recordings, the password and connected computers are kept."
+msgstr "Скидає налаштування, список пам’яті, чорний список і власні пресети до стану нової інсталяції. Записи, пароль і під’єднані комп’ютери зберігаються."
+
+msgid "Reset all settings, the Memory List and the blacklist?"
+msgstr "Скинути всі налаштування, список пам’яті та чорний список?"
+
+msgid "Reset"
+msgstr "Скинути"
+
+msgid "Done"
+msgstr "Готово"
+
+msgid "Reset…"
+msgstr "Скинути…"
+
+msgid "Waiting for transcription…"
+msgstr "Очікування транскрибування…"
+
+msgid "Not transcribed yet"
+msgstr "Ще не транскрибовано"
+
+msgid "No speech detected (just noise)"
+msgstr "Мовлення не виявлено (лише шум)"
+
+msgid "Too short to transcribe"
+msgstr "Занадто коротко для транскрибування"
+
+msgid "Transcription failed - try again"
+msgstr "Транскрибування не вдалося: спробуйте ще раз"
+
+msgid "Filter…"
+msgstr "Фільтр…"
+
+msgid "Most"
+msgstr "Найбільше"
+
+msgid "Latest"
+msgstr "Останні"
+
+msgid "A–Z"
+msgstr "А–Я"
+
+msgid "Best"
+msgstr "Найкращі"
+
+msgid "Search frequency, name, date or transcript…"
+msgstr "Пошук за частотою, назвою, датою або транскриптом…"
+
+msgid "Any time"
+msgstr "Будь-який час"
+
+msgid "Last 24 h"
+msgstr "Останні 24 год"
+
+msgid "Any quality"
+msgstr "Будь-яка якість"
+
+msgid "Quality 40+"
+msgstr "Якість 40+"
+
+msgid "Quality 60+"
+msgstr "Якість 60+"
+
+msgid "Quality 80+"
+msgstr "Якість 80+"
+
+msgid "Newest first"
+msgstr "Спершу найновіші"
+
+msgid "Oldest first"
+msgstr "Спершу найстаріші"
+
+msgid "Longest"
+msgstr "Найдовші"
+
+msgid "Load more"
+msgstr "Завантажити ще"
+
+msgid "Nothing matches these filters."
+msgstr "Нічого не відповідає цим фільтрам."
+
+msgid "No recordings yet. They appear here as soon as a transmission ends."
+msgstr "Записів ще немає. Вони з’являються тут одразу після завершення передачі."
+
+msgid "{n} recordings"
+msgstr "Записів: {n}"
+
+msgid "{n} waiting for transcription"
+msgstr "Очікують транскрибування: {n}"
+
+msgid "Ctrl+click to pick several"
+msgstr "Ctrl+клік, щоб вибрати кілька"
+
+msgid "All recordings"
+msgstr "Усі записи"
+
+msgid "Favorites"
+msgstr "Обране"
+
+msgid "Favorite"
+msgstr "Обране"
+
+msgid "{n} selected"
+msgstr "Вибрано: {n}"
+
+msgid "Select all {n}"
+msgstr "Вибрати всі ({n})"
+
+msgid "Transcribe"
+msgstr "Транскрибувати"
+
+msgid "Clear"
+msgstr "Очистити"
+
+msgid "Queued for transcription"
+msgstr "Поставлено в чергу на транскрибування"
+
+msgid "{n} recordings queued for transcription"
+msgstr "Записів поставлено в чергу на транскрибування: {n}"
+
+msgid "Permanently delete this recording?"
+msgstr "Остаточно видалити цей запис?"
+
+msgid "Permanently delete {n} recordings?"
+msgstr "Остаточно видалити записів: {n}?"
+
+msgid "Set your receiver location in Settings first."
+msgstr "Спершу вкажіть місцезнаходження приймача в налаштуваннях."
+
+msgid "Detect language"
+msgstr "Визначити мову"
+
+msgid "Previous"
+msgstr "Попередній"
+
+msgid "Next"
+msgstr "Наступний"
+
+msgid "Add this frequency to the Memory List"
+msgstr "Додати цю частоту до списку пам’яті"
+
+msgid "Flight replay at this moment"
+msgstr "Відтворення польоту на цей момент"
+
+msgid "Download"
+msgstr "Завантажити"
+
+msgid "low confidence"
+msgstr "низька впевненість"
+
+msgid "edited"
+msgstr "відредаговано"
+
+msgid "Edit transcript"
+msgstr "Редагувати транскрипт"
+
+msgid "Save {f} MHz"
+msgstr "Зберегти {f} МГц"
+
+msgid "Saved to the Memory List"
+msgstr "Збережено до списку пам’яті"
+
+msgid "Scanner is still stopping - try again"
+msgstr "Сканер ще зупиняється: спробуйте ще раз"
+
+msgid "Scanner is not running"
+msgstr "Сканер не працює"
+
+msgid "Enter the server address, e.g. http://192.168.1.10:8765"
+msgstr "Введіть адресу сервера, напр. http://192.168.1.10:8765"
+
+msgid "Can't connect: {error}"
+msgstr "Не вдалося під’єднатися: {error}"
+
+msgid "{count} channels in window"
+msgstr "Каналів у вікні: {count}"
+
+msgid "{weak:.4f} MHz looks like a reflection of {strong:.4f} MHz - discarding."
+msgstr "{weak:.4f} МГц схоже на відбиття від {strong:.4f} МГц, відкидаємо."
+
+msgid "Working for the server {url} - press Ctrl+C to stop."
+msgstr "Працює на сервер {url}: натисніть Ctrl+C, щоб зупинити."
+
+msgid "Quit FalconSDR"
+msgstr "Вийти з FalconSDR"
+
+msgid "Stops the scanner and closes the program running in the background. Start it again from the menu or with the same command."
+msgstr "Зупиняє сканер і закриває програму, що працює у фоні. Запустити її знову можна з меню або тією самою командою."
+
+msgid "Stop scanning and close the program?"
+msgstr "Зупинити сканування та закрити програму?"
+
+msgid "Quit"
+msgstr "Вийти"
+
+msgid "Closed. You can close this tab."
+msgstr "Закрито. Можна закрити цю вкладку."
+
+msgid "Folder on that computer"
+msgstr "Папка на цьому комп’ютері"
+
+msgid "Automatic transcription is off above - this computer only gets recordings you queue by hand."
+msgstr "Автоматичне транскрибування вище вимкнено: цей комп’ютер отримує лише записи, які ви ставите в чергу вручну."
+
+msgid "{n} of {total} bands use their own settings instead of the Receiver panel."
+msgstr "Діапазонів із власними налаштуваннями замість панелі «Приймач»: {n} з {total}."
+
+msgid "Use the general settings everywhere"
+msgstr "Використовувати загальні налаштування скрізь"
+
+msgid "Remove the own settings (trigger, times, gain, noise reduction) of all {n} bands? From then on every band follows the Receiver panel."
+msgstr "Прибрати власні налаштування (поріг, час, підсилення, шумозаглушення) у всіх {n} діапазонах? Відтоді кожен діапазон слідуватиме панелі «Приймач»."
+
+msgid "Use general settings"
+msgstr "Використовувати загальні налаштування"
+
+msgid "Use general settings in all bands"
+msgstr "Використовувати загальні налаштування у всіх діапазонах"
+
+msgid "Restore general settings"
+msgstr "Відновити загальні налаштування"
+
+msgid "Own value for this band"
+msgstr "Власне значення для цього діапазону"
+
+msgid "Select"
+msgstr "Вибрати"
+
+msgid "Language & listening"
+msgstr "Мова та прослуховування"
+
+msgid "Play or pause (Space)"
+msgstr "Відтворити або призупинити (пробіл)"
+
+msgid "{freq:.4f} MHz: nothing above the squelch level - recording discarded"
+msgstr "{freq:.4f} МГц: нічого вище рівня шумової відсічки, запис відкинуто"
+
+msgid "Limit of {n} simultaneous recordings reached - {freq:.4f} MHz not recorded"
+msgstr "Досягнуто ліміту одночасних записів ({n}): {freq:.4f} МГц не записано"
+
+msgid "Recording now"
+msgstr "Триває запис"
+
+msgid "appears in the list when the transmission ends"
+msgstr "з’явиться у списку, коли передача завершиться"
+
+msgid "8.33 channel {c}"
+msgstr "канал 8.33 {c}"
+
+msgid "Airband: type the channel as published, e.g. 126.805"
+msgstr "Авіадіапазон: введіть канал так, як він опублікований, напр. 126.805"
+
+msgid "This computer can't keep up with the SDR - {n} blocks of radio data lost (gaps in audio and recordings)."
+msgstr "Цей комп’ютер не встигає за SDR: втрачено блоків радіоданих: {n} (пропуски у звуці та записах)."
+
+msgid "Delete {n} selected channels?"
+msgstr "Видалити вибрані канали ({n})?"
+
+msgid "Browse…"
+msgstr "Огляд…"
+
+msgid "No subfolders"
+msgstr "Немає підпапок"
+
+msgid "Choose this folder"
+msgstr "Вибрати цю папку"
+
+msgid "Start with the system"
+msgstr "Запускати разом із системою"
+
+msgid "Starts FalconSDR in the background when you log in to this computer, without opening the browser."
+msgstr "Запускає FalconSDR у фоні під час входу в систему на цьому комп’ютері, без відкриття браузера."
+
+msgid "RTL-SDR driver for Windows"
+msgstr "Драйвер RTL-SDR для Windows"
+
+msgid "Windows only talks to an RTL-SDR dongle through the WinUSB driver, installed once with the free Zadig tool. If SDR++, SDR# or another SDR program already works with this dongle, the driver is already there."
+msgstr "Windows працює з RTL-SDR лише через драйвер WinUSB, який встановлюється один раз безкоштовною утилітою Zadig. Якщо SDR++, SDR# або інша програма SDR вже працює з цим приймачем, драйвер уже встановлено."
+
+msgid "Plug in the dongle (skip the driver Windows offers to install)."
+msgstr "Під’єднайте приймач (відмовтеся від драйвера, який пропонує Windows)."
+
+msgid "Download Zadig from "
+msgstr "Завантажте Zadig з "
+
+msgid " and run it (allow the administrator prompt)."
+msgstr " і запустіть його (дозвольте запит адміністратора)."
+
+msgid "Menu Options → List All Devices."
+msgstr "Меню Options → List All Devices."
+
+msgid "Pick “Bulk-In, Interface (Interface 0)” or “RTL2838UHIDIR” from the list - not Interface 1, and not your keyboard, mouse or headset."
+msgstr "Оберіть «Bulk-In, Interface (Interface 0)» або «RTL2838UHIDIR» зі списку, а не Interface 1 і не вашу клавіатуру, мишу чи гарнітуру."
+
+msgid "Make sure the target driver on the right is WinUSB, then click Replace Driver (or Install Driver) and wait."
+msgstr "Переконайтеся, що праворуч цільовий драйвер WinUSB, потім натисніть Replace Driver (або Install Driver) і зачекайте."
+
+msgid "Unplug the dongle, plug it back in and press Start here."
+msgstr "Вийміть приймач, вставте його знову та натисніть «Старт» тут."
+
+msgid "The driver is tied to the USB port - plugging the dongle into a different port may need the same steps again."
+msgstr "Драйвер прив’язується до USB-порту: якщо вставити приймач в інший порт, можливо, доведеться повторити ці кроки."
+
+msgid "Is the dongle connected? On Windows it needs the WinUSB driver."
+msgstr "Приймач під’єднано? У Windows йому потрібен драйвер WinUSB."
+
+msgid "How to install it"
+msgstr "Як його встановити"
+
+msgid "Dongle not detected? Driver (Zadig) instructions"
+msgstr "Приймач не виявлено? Інструкція з драйвера (Zadig)"
+
+msgid "uninstalling transcription…"
+msgstr "видалення транскрибування…"
+
+msgid "Uninstall"
+msgstr "Видалити"
+
+msgid "Uninstall transcription"
+msgstr "Видалити транскрибування"
+
+msgid "Removes the transcription software from {name}. Recordings and the transcripts made so far stay."
+msgstr "Видаляє програмне забезпечення транскрибування з {name}. Записи та вже створені транскрипти залишаються."
+
+msgid "Also delete the downloaded Whisper models (several GB)"
+msgstr "Також видалити завантажені моделі Whisper (кілька ГБ)"
+
+msgid "Other programs using the same models would download them again."
+msgstr "Інші програми, що використовують ті самі моделі, завантажать їх знову."
+
+# --- schedule ---
+msgid "Schedule"
+msgstr "Розклад"
+
+msgid "Schedule mode is on - the schedule decides what is scanned."
+msgstr "Режим розкладу увімкнено: сканується те, що визначено розкладом."
+
+msgid "Open the schedule →"
+msgstr "Відкрити розклад →"
+
+msgid "Edit band presets →"
+msgstr "Змінити пресети діапазонів →"
+
+msgid "Schedule mode is on"
+msgstr "Режим розкладу увімкнено"
+
+msgid "Scan by schedule"
+msgstr "Сканувати за розкладом"
+
+
+msgid "Receiver time: {time}"
+msgstr "Час приймача: {time}"
+
+msgid "Now: {names}"
+msgstr "Зараз: {names}"
+
+
+msgid "No time ranges yet."
+msgstr "Часових проміжків ще немає."
+
+msgid "Add time range"
+msgstr "Додати часовий проміжок"
+
+msgid "From"
+msgstr "З"
+
+msgid "To"
+msgstr "До"
+
+msgid "Name (optional)"
+msgstr "Назва (необов’язково)"
+
+msgid "Now"
+msgstr "Зараз"
+
+msgid "Remove time range"
+msgstr "Видалити часовий проміжок"
+
+msgid "Remove “{name}” from the schedule?"
+msgstr "Видалити «{name}» з розкладу?"
+
+msgid "Schedule: now {names}."
+msgstr "Розклад: зараз {names}."
+
+msgid "Schedule: nothing planned right now - scanning paused."
+msgstr "Розклад: зараз нічого не заплановано, сканування призупинено."
+
+msgid "When on, the time ranges below decide what is scanned instead of the switches in Listen → What to scan."
+msgstr "Коли увімкнено, часові проміжки нижче визначають, що сканується, замість перемикачів у «Прослуховування» → «Що сканувати»."
+
+msgid "Outside the time ranges"
+msgstr "Поза часовими проміжками"
+
+msgid "Pause scanning"
+msgstr "Призупинити сканування"
+
+msgid "Scan as usual"
+msgstr "Сканувати як зазвичай"
+
+msgid "Between the ranges the scanner scans what is switched on in Listen → What to scan."
+msgstr "Між проміжками сканер сканує те, що увімкнено в «Прослуховування» → «Що сканувати»."
+
+msgid "Between the ranges the scanner waits and scans nothing."
+msgstr "Між проміжками сканер чекає і нічого не сканує."
+
+msgid "No time range right now - scanning as usual"
+msgstr "Зараз немає часового проміжку: сканування як зазвичай"
+
+msgid "No time range right now - scanning paused"
+msgstr "Зараз немає часового проміжку: сканування призупинено"
+
+msgid "Every day"
+msgstr "Щодня"
+
+msgid "Weekdays"
+msgstr "Будні"
+
+msgid "Weekend"
+msgstr "Вихідні"
+
+msgid "No days selected - this time range never runs."
+msgstr "Дні не вибрано: цей часовий проміжок ніколи не спрацьовуватиме."
+
+msgid "Overlaps with {names} - while both run, everything selected in either is scanned."
+msgstr "Перетинається з {names}: поки діють обидва, сканується все, вибране в будь-якому з них."
+
+msgid "Changes apply to this band everywhere, not only in this time range."
+msgstr "Зміни для цього діапазону діють скрізь, а не лише в цьому часовому проміжку."
+
+msgid "Schedule mode is on - these switches apply only outside its time ranges."
+msgstr "Режим розкладу увімкнено: ці перемикачі діють лише поза його часовими проміжками."
+
+msgid "Schedule: outside the time ranges - scanning as usual."
+msgstr "Розклад: поза часовими проміжками сканування як зазвичай."
+
+msgid "{mod} {freq:.4f} MHz: to {tg} from {src}"
+msgstr "{mod} {freq:.4f} МГц: до {tg} від {src}"
+
+msgid "Digital voice is not available ({error}) - playing {mod} channels as NFM"
+msgstr "Цифровий голос недоступний ({error}): канали {mod} відтворюються як NFM"
+
+msgid "{freq:.4f} MHz: encrypted - not decoded"
+msgstr "{freq:.4f} МГц: зашифровано, не декодується"
+
+msgid "Stop the scanner first"
+msgstr "Спершу зупиніть сканер"
+
+msgid "optional download"
+msgstr "необов’язкове завантаження"
+
+msgid "Digital voice (DMR, C4FM)"
+msgstr "Цифровий голос (DMR, C4FM)"
+
+msgid "Install digital voice"
+msgstr "Встановити цифровий голос"
+
+msgid "Experimental"
+msgstr "Експериментально"
+
+msgid "Digital voice is new in FalconSDR and hasn't been tested with every system and receiver yet."
+msgstr "Цифровий голос у FalconSDR є новою функцією і ще не перевірений з усіма системами та приймачами."
+
+msgid "If something doesn't work, please report it - it helps a lot:"
+msgstr "Якщо щось не працює, будь ласка, повідомте про це: це дуже допомагає."
+
+msgid "Downloads the dsd-fme decoder (about 40 MB) from its authors."
+msgstr "Завантажує декодер dsd-fme (близько 40 МБ) від його авторів."
+
+msgid "Downloads the dsd-fme decoder from its authors and compiles it on this machine - a few minutes."
+msgstr "Завантажує декодер dsd-fme від його авторів і компілює його на цьому комп’ютері: це займе кілька хвилин."
+
+msgid "Uninstall digital voice"
+msgstr "Видалити цифровий голос"
+
+msgid "Removes the dsd-fme decoder. DMR and C4FM channels then play as plain NFM."
+msgstr "Видаляє декодер dsd-fme. Канали DMR і C4FM після цього відтворюються як звичайний NFM."
+
+msgid "Digital voice installed - pick DMR or C4FM as a band's or channel's modulation."
+msgstr "Цифровий голос встановлено: виберіть DMR або C4FM як модуляцію діапазону чи каналу."
+
+msgid "Optional add-on: listens to DMR and Yaesu System Fusion (C4FM) voice using dsd-fme, an independent open-source decoder that FalconSDR downloads from its authors. It runs on the machine that scans. Encrypted calls stay muted - nothing is ever decrypted."
+msgstr "Необов’язкове розширення: слухає голос у DMR та Yaesu System Fusion (C4FM) за допомогою dsd-fme, незалежного декодера з відкритим кодом, який FalconSDR завантажує від його авторів. Працює на комп’ютері, що сканує. Зашифровані виклики залишаються без звуку: їх ніколи не розшифровують."
+
+msgid "Decoder"
+msgstr "Декодер"
+
+msgid "Installed. Choose DMR or C4FM as the modulation of a band or a Memory List channel."
+msgstr "Встановлено. Оберіть DMR або C4FM як модуляцію діапазону чи каналу зі списку пам’яті."
+
+msgid "Installing…"
+msgstr "Встановлення…"
+
+msgid "Not installed."
+msgstr "Не встановлено."
+
+msgid "installed"
+msgstr "встановлено"
+
+msgid "Installation failed: {error}"
+msgstr "Не вдалося встановити: {error}"
+
+msgid "It needs a compiler and a few libraries. Install them with this command (in a terminal on this machine), then press Install again:"
+msgstr "Для цього потрібні компілятор і кілька бібліотек. Встановіть їх цією командою (у терміналі на цьому комп’ютері), а потім натисніть «Встановити» ще раз:"
+
+msgid "{freq:.4f} MHz: no digital voice decoded - recording discarded"
+msgstr "{freq:.4f} МГц: цифровий голос не декодовано, запис відкинуто"
+
+msgid "RTL-SDR #{n} (librtlsdr) SN {serial} - same serial as another dongle"
+msgstr "RTL-SDR №{n} (librtlsdr) SN {serial}: той самий серійний номер, що й в іншого приймача"
+
+msgid "RTL-SDR #{n} (librtlsdr) - in use or no WinUSB driver"
+msgstr "RTL-SDR №{n} (librtlsdr): зайнятий або немає драйвера WinUSB"
+
+msgid "Some dongles share a serial number (often 00000001) and are told apart only by USB order, which can change after replugging. To keep your choice for good, give each one its own serial with rtl_eeprom -s."
+msgstr "Деякі приймачі мають однаковий серійний номер (часто 00000001) і відрізняються лише порядком USB, який може змінитися після перепідключення. Щоб зберегти вибір назавжди, призначте кожному власний серійний номер через rtl_eeprom -s."
+
+msgid "(not connected)"
+msgstr "(не під’єднано)"
+
+msgid "Dongle {n}"
+msgstr "Приймач {n}"
+
+msgid "No other SDR device found - plug it in, then reload this page."
+msgstr "Інших SDR-пристроїв не знайдено: під’єднайте його й перезавантажте цю сторінку."
+
+msgid "Scan with another dongle (experimental)"
+msgstr "Сканувати іншим приймачем (експериментально)"
+
+msgid "The scan plan is split between all dongles - each scans its own share of the windows, so a full cycle is that much shorter. You hear one dongle at a time; the others keep recording."
+msgstr "План сканування розподіляється між усіма приймачами: кожен сканує свою частку вікон, тож повний цикл відповідно коротший. Ви чуєте один приймач за раз, решта продовжують записувати."
+
+msgid "Bias-T is on: the dongle powers its antenna input (until scanning stops)."
+msgstr "Bias-T увімкнено: приймач подає живлення на вхід антени (доки не зупиниться сканування)."
+
+msgid "Bias-T (antenna power)"
+msgstr "Bias-T (живлення антени)"
+
+msgid "On while scanning - powers an LNA or active antenna"
+msgstr "Увімкнено під час сканування: живить LNA або активну антену"
+
+msgid "Turn on Bias-T?"
+msgstr "Увімкнути Bias-T?"
+
+msgid "Bias-T sends about 4.5 V DC up the antenna cable to power an LNA or an active antenna."
+msgstr "Bias-T подає близько 4.5 В постійного струму по антенному кабелю, щоб живити LNA або активну антену."
+
+msgid "Turn it on only when such a device is connected and your dongle supports it (e.g. RTL-SDR Blog V3/V4). A DC-shorted antenna, a splitter or other equipment on the cable can be damaged - and so can the dongle."
+msgstr "Вмикайте лише тоді, коли під’єднано такий пристрій і ваш приймач його підтримує (напр., RTL-SDR Blog V3/V4). Закорочена антена, спліттер або інше обладнання на кабелі можуть пошкодитися, так само як і приймач."
+
+msgid "Turn on"
+msgstr "Увімкнути"
+
+msgid "FalconSDR switches it off whenever scanning stops."
+msgstr "FalconSDR вимикає його щоразу, коли зупиняється сканування."
+
+msgid "Transcription is uninstalled - restart FalconSDR on this computer to remove its files."
+msgstr "Транскрибування видалено: перезапустіть FalconSDR на цьому комп’ютері, щоб прибрати його файли."
+
+msgid "Restart now"
+msgstr "Перезапустити зараз"
+
+msgid "Live spectrum and waterfall of the scanned band. The frequency and state are shown in text above."
+msgstr "Спектр і водоспад сканованого діапазону в реальному часі. Частота та стан показані текстом вище."
+
+msgid "Bands with their own trigger level ignore this slider: {names}."
+msgstr "Діапазони з власним порогом запуску ігнорують цей повзунок: {names}."
+
+msgid "Antenna range (MHz)"
+msgstr "Діапазон антени (МГц)"
+
+
+msgid "Optional. This dongle scans only inside this range - for one on an antenna made for a single band, e.g. 144 to 146 for 2 m. Empty = no limit."
+msgstr "Необов’язково. Цей приймач сканує лише в межах цього діапазону, напр. для антени, зробленої під один діапазон, як 144–146 для 2 м. Порожньо = без обмежень."
+
+msgid "Memory List channels: {n} (e.g. {freq} MHz)"
+msgstr "Канали списку пам’яті: {n} (напр., {freq} МГц)"
+
+msgid "Not scanned - outside the antenna range of every receiver:"
+msgstr "Не скануються: поза діапазоном антени кожного приймача:"
+
+msgid "Change the range under SDR device."
+msgstr "Змініть діапазон у розділі «SDR-пристрій»."
+
+msgid "Nothing for this receiver to scan inside its antenna range ({low}-{high} MHz)."
+msgstr "Для цього приймача в межах його діапазону антени немає що сканувати ({low}–{high} МГц)."
+
+msgid "Can't start recording: {error}"
+msgstr "Не вдалося почати запис: {error}"
+
+msgid "disk almost full"
+msgstr "диск майже заповнено"
+
+msgid "Manual recording stopped: {error}"
+msgstr "Ручний запис зупинено: {error}"
+
+msgid "Raw IQ recording stopped: {error}"
+msgstr "Запис сирого IQ зупинено: {error}"
+
+msgid "{freq:.4f} MHz: can't write the recording ({error}) - not recording"
+msgstr "{freq:.4f} МГц: не вдалося записати ({error}), запис не ведеться"
+
+msgid "Less than 1 GB free on the recordings disk - not recording"
+msgstr "Менше 1 ГБ вільного місця на диску записів: запис не ведеться"
+
+msgid "Fixed language"
+msgstr "Фіксована мова"
+
+msgid "Empty: the language of each recording is detected (best for air traffic control, where languages mix). An ISO code, e.g. pl: always that language, no detection - about 40 % less CPU time."
+msgstr "Порожньо: мова кожного запису визначається автоматично (найкраще для авіадиспетчерського зв’язку, де мови змішуються). Код ISO, напр. pl: завжди ця мова, без визначення; близько 40 % менше часу процесора."
+
+msgid "detect"
+msgstr "визначати"
+
+msgid "best quality, all languages"
+msgstr "найкраща якість, усі мови"
+
+msgid "almost as good, several times faster"
+msgstr "майже так само добре, у кілька разів швидше"
+
+msgid "lighter, all languages"
+msgstr "легша, усі мови"
+
+msgid "for weak computers"
+msgstr "для слабких комп’ютерів"
+
+msgid "rough, very fast"
+msgstr "грубо, дуже швидко"
+
+msgid "None - the main model also does English"
+msgstr "Немає: основна модель працює і з англійською"
+
+msgid "English, tuned for air traffic control"
+msgstr "Англійська, налаштована для авіадиспетчерського зв’язку"
+
+msgid "English only, fast and accurate"
+msgstr "Лише англійська, швидка й точна"
+
+msgid "English only"
+msgstr "Лише англійська"
+
+msgid "English only, for weak computers"
+msgstr "Лише англійська, для слабких комп’ютерів"
+
+msgid "Other…"
+msgstr "Інша…"
+
+msgid "Hugging Face repo (user/name) or a folder"
+msgstr "Репозиторій Hugging Face (user/name) або папка"
+
+msgid "Transcribes every recording and detects its language - English too, unless an English model is set below. A bigger model is more accurate and slower; the first use downloads it."
+msgstr "Транскрибує кожен запис і визначає його мову, зокрема англійську, якщо нижче не вказано англійську модель. Більша модель точніша, але повільніша; під час першого використання її буде завантажено."
+
+msgid "Only for English, e.g. tuned for air traffic control. None: the main model does English too - one download, less memory."
+msgstr "Лише для англійської, напр. налаштована для авіадиспетчерського зв’язку. Немає: основна модель обробляє і англійську, одне завантаження, менше пам’яті."
+
+msgid "downloading the model…"
+msgstr "завантаження моделі…"
+
+msgid "command sent…"
+msgstr "команду надіслано…"
+
+msgid "{name} hasn't answered yet ({s}) - is FalconSDR running there and connected?"
+msgstr "{name} ще не відповів ({s}): чи запущено там FalconSDR і чи під’єднано?"
+
+msgid "Sent to {name} - waiting for it to pick the command up (a few seconds)…"
+msgstr "Надіслано на {name}: очікую, поки він отримає команду (кілька секунд)…"
+
+msgid "Downloading the model {model}: {size} so far - the first transcription waits for it. This can take several minutes."
+msgstr "Завантаження моделі {model}: поки що {size}. Перше транскрибування чекає на неї. Це може тривати кілька хвилин."
+
+msgid "SoapySDR"
+msgstr "SoapySDR"
+
+msgid "librtlsdr"
+msgstr "librtlsdr"
+
+msgid "libhackrf (experimental)"
+msgstr "libhackrf (експериментально)"
+
+msgid "libairspy (experimental)"
+msgstr "libairspy (експериментально)"
+
+msgid "Access method"
+msgstr "Спосіб доступу"
+
+msgid "How FalconSDR talks to this receiver. The first choice is the default; the other one is the fallback when it will not open, and a way to compare."
+msgstr "Як FalconSDR взаємодіє з цим приймачем. Перший вибір є типовим; другий використовується як запасний, коли перший не відкривається, а також для порівняння."
+
+msgid "{name} is plugged in but not listed. Install its SoapySDR module (e.g. soapysdr-module-hackrf), allow USB access (udev rules or the plugdev group), then reload this page."
+msgstr "{name} під’єднано, але його немає в списку. Встановіть його модуль SoapySDR (напр., soapysdr-module-hackrf), дозвольте доступ до USB (правила udev або група plugdev), потім перезавантажте цю сторінку."
+
+msgid "{name} is plugged in, but SoapySDR is not available to FalconSDR (the Python module python3-soapysdr is not visible to it). Install python3-soapysdr and soapysdr-module-<your receiver>, then reinstall with install.sh --from-source, or install libhackrf0 / libairspy0 for the experimental native access."
+msgstr "{name} під’єднано, але SoapySDR недоступний для FalconSDR (модуль Python python3-soapysdr не видно). Встановіть python3-soapysdr і soapysdr-module-<ваш приймач>, потім перевстановіть через install.sh --from-source, або встановіть libhackrf0 / libairspy0 для експериментального прямого доступу."
+
+msgid "The receiver did not open with {method}. Stop the scanner and try {other} under SDR device → Access method."
+msgstr "Приймач не відкрився через {method}. Зупиніть сканер і спробуйте {other} у розділі «SDR-пристрій» → «Спосіб доступу»."
+
+msgid "Add to favorites"
+msgstr "Додати до обраного"
+
+msgid "Remove from favorites"
+msgstr "Видалити з обраного"
+
+msgid "Downloading {n} recordings ({size}) as one ZIP…"
+msgstr "Завантаження {n} записів ({size}) одним ZIP-архівом…"
+
+msgid "same as the first"
+msgstr "такий самий, як перший"
+
+msgid "Receivers with different capture widths split the scan in proportion to their width, and a wide one joins neighbouring windows into one. The processor must keep up: a 30 ms block of a 10 MHz capture takes about 20 ms to analyse."
+msgstr "Приймачі з різною шириною захоплення ділять сканування пропорційно до своєї ширини, а широкий приєднує сусідні вікна в одне. Процесор має встигати: блок 30 мс при захопленні 10 МГц аналізується приблизно 20 мс."
+
+msgid "This receiver captures {actual:.2f} MHz, not {wanted:.2f} MHz - scanning with {actual:.2f} MHz."
+msgstr "Цей приймач захоплює {actual:.2f} МГц, а не {wanted:.2f} МГц: сканування з {actual:.2f} МГц."
+
+msgid "Optional - a name typed here is used instead of the folder above."
+msgstr "Необов’язково: введена тут назва використовується замість папки вище."
+
+msgid "Continuous RTL-SDR reading failed on this receiver ({error}) - switched it off and reconnected."
+msgstr "Безперервне читання RTL-SDR на цьому приймачі не вдалося ({error}): його вимкнено й перепідключено."
+
+msgid "The previous run ended while continuous RTL-SDR reading was on - it stays off for this run."
+msgstr "Попередній запуск завершився, коли було увімкнено безперервне читання RTL-SDR: для цього запуску воно залишиться вимкненим."
+
+msgid "Continuous RTL-SDR reading"
+msgstr "Безперервне читання RTL-SDR"
+
+msgid "While the scanner stays on a frequency, an RTL-SDR read through librtlsdr (Windows, macOS and the receiver) is read as a continuous stream, which removes the buzz caused by lost samples. If it crashes the driver on your receiver, FalconSDR switches it off by itself and says so in the Activity list; the buzz may come back. Takes effect the next time scanning starts."
+msgstr "Поки сканер залишається на частоті, RTL-SDR, який читається через librtlsdr (Windows, macOS і приймач), читається як безперервний потік, що усуває дзижчання від втрачених відліків. Якщо це призводить до збою драйвера на вашому приймачі, FalconSDR вимикає його сама й повідомляє про це у списку «Події»; дзижчання може повернутися. Набуває чинності під час наступного запуску сканування."
+
+msgid "Sort by {col}"
+msgstr "Упорядкувати за: {col}"
+
+msgid "Sort by scanned / not scanned"
+msgstr "Упорядкувати за: сканується / не сканується"
+
+msgid "Network receiver (rtl_tcp)"
+msgstr "Мережевий приймач (rtl_tcp)"
+
+msgid "rtl_tcp address"
+msgstr "Адреса rtl_tcp"
+
+msgid "rtl_tcp"
+msgstr "rtl_tcp"
+
+msgid "The RTL-SDR on another computer, through its rtl_tcp server (host or host:port, default port 1234). It serves one program at a time, the stream is not encrypted - use it on a trusted network. Retuning takes longer than with a local dongle, so scanning many windows is slower."
+msgstr "RTL-SDR на іншому комп’ютері через його сервер rtl_tcp (вузол або вузол:порт, типовий порт 1234). Він обслуговує одну програму за раз, потік не шифрується: використовуйте його лише в довіреній мережі. Перенастроювання триває довше, ніж з локальним приймачем, тож сканування багатьох вікон повільніше."
+
+msgid "No rtl_tcp address set - enter the host (and port) of the rtl_tcp server."
+msgstr "Адресу rtl_tcp не задано: введіть вузол (і порт) сервера rtl_tcp."
+
+msgid "The rtl_tcp port must be a number between 1 and 65535."
+msgstr "Порт rtl_tcp має бути числом від 1 до 65535."
+
+msgid "Can't connect to rtl_tcp at {addr} ({error})."
+msgstr "Не вдалося під’єднатися до rtl_tcp за адресою {addr} ({error})."
+
+msgid "rtl_tcp at {addr} didn't answer - it serves one program at a time; is another one connected?"
+msgstr "rtl_tcp за адресою {addr} не відповів: він обслуговує одну програму за раз. Чи під’єднано іншу?"
+
+msgid "{addr} is not an rtl_tcp server (wrong greeting)."
+msgstr "{addr} не є сервером rtl_tcp (неправильне привітання)."
+
+msgid "rtl_tcp connection lost ({error})"
+msgstr "Втрачено з’єднання з rtl_tcp ({error})"
+
+msgid "rtl_tcp closed the connection"
+msgstr "rtl_tcp закрив з’єднання"
+
+msgid "rtl_tcp sent no data for {s:g} s - connection lost or the server is not responding"
+msgstr "rtl_tcp не надсилав даних протягом {s:g} с: з’єднання втрачено або сервер не відповідає"
+
+msgid "An RTL-SDR captures 0.23-0.30 or 0.90-3.20 MHz; {rate:g} MHz is not possible - change the capture width."
+msgstr "RTL-SDR захоплює 0.23–0.30 або 0.90–3.20 МГц; {rate:g} МГц неможливо: змініть ширину захоплення."
+
+msgid "Add-ons"
+msgstr "Розширення"
+
+msgid "Messages"
+msgstr "Повідомлення"
+
+msgid "Add-on running"
+msgstr "Розширення працює"
+
+msgid "Decoders & tools"
+msgstr "Декодери та інструменти"
+
+msgid "Channels (MHz)"
+msgstr "Канали (МГц)"
+
+msgid "separate program"
+msgstr "окрема програма"
+
+msgid "built in"
+msgstr "вбудований"
+
+msgid "experimental"
+msgstr "експериментально"
+
+msgid "running"
+msgstr "працює"
+
+msgid "not installed"
+msgstr "не встановлено"
+
+msgid "Licence: {license}"
+msgstr "Ліцензія: {license}"
+
+msgid "Read these channels"
+msgstr "Читати ці канали"
+
+msgid "While scanning, a transmission on one of these channels is decoded here instead of being played or recorded. Scan a band that contains them."
+msgstr "Під час сканування передача на одному з цих каналів декодується тут, замість відтворення або запису. Скануйте діапазон, що їх містить."
+
+msgid "Channels heard: {slots} · messages decoded: {events}"
+msgstr "Почуті канали: {slots} · декодовано повідомлень: {events}"
+
+msgid "Experimental, tested on few real signals so far. If channels are heard but nothing is decoded, please report it."
+msgstr "Експериментально: поки що перевірено на небагатьох реальних сигналах. Якщо канали чутно, а нічого не декодується, будь ласка, повідомте про це."
+
+msgid "Path of the program"
+msgstr "Шлях до програми"
+
+msgid "Program"
+msgstr "Програма"
+
+msgid "Where it is installed, if FalconSDR does not find it by itself."
+msgstr "Де її встановлено, якщо FalconSDR не знаходить її самостійно."
+
+msgid "Project page"
+msgstr "Сторінка проєкту"
+
+msgid "Found: {path}"
+msgstr "Знайдено: {path}"
+
+msgid "Extra options, for example -g 40"
+msgstr "Додаткові параметри, наприклад -g 40"
+
+msgid "Extra options"
+msgstr "Додаткові параметри"
+
+msgid "Added to the command line."
+msgstr "Додаються до командного рядка."
+
+msgid "Stop and resume scanning"
+msgstr "Зупинити та відновити сканування"
+
+msgid "Start (pauses the scanner)"
+msgstr "Запустити (призупиняє сканер)"
+
+msgid "It needs the receiver for itself: the scanner stops while it runs."
+msgstr "Їй потрібен приймач лише для себе: сканер зупиняється, поки вона працює."
+
+msgid "Optional decoders. The built-in ones read the channels your scanner stops on; the separate programs are installed by you and use the receiver on their own - FalconSDR only starts and stops them and shows what they decode in Messages."
+msgstr "Необов’язкові декодери. Вбудовані читають канали, на яких зупиняється сканер. Окремі програми встановлюєте ви самі, і вони використовують приймач самостійно. FalconSDR лише запускає і зупиняє їх та показує результати декодування у розділі «Повідомлення»."
+
+msgid "Hear and record data channels too"
+msgstr "Також слухати й записувати канали даних"
+
+msgid "Normally ACARS and APRS channels are only decoded - their buzz is not played or recorded."
+msgstr "Зазвичай канали ACARS і APRS лише декодуються: їхнє дзижчання не відтворюється і не записується."
+
+msgid "Sensors"
+msgstr "Датчики"
+
+msgid "Search…"
+msgstr "Пошук…"
+
+msgid "Pause"
+msgstr "Призупинити"
+
+msgid "Resume"
+msgstr "Відновити"
+
+msgid "Map"
+msgstr "Карта"
+
+msgid "Nothing decoded yet. Turn an add-on on in Add-ons and scan a band that contains its channels."
+msgstr "Поки нічого не декодовано. Увімкніть розширення на вкладці «Розширення» і скануйте діапазон, що містить його канали."
+
+msgid "{name} is using the receiver"
+msgstr "{name} використовує приймач"
+
+msgid "Stop it in Add-ons"
+msgstr "Зупиніть його на вкладці «Розширення»"
+
+msgid "Reads aircraft text messages (ACARS, 131.5-131.9 MHz) from the channels the scanner stops on, instead of recording their buzz."
+msgstr "Читає текстові повідомлення авіації (ACARS, 131.5–131.9 МГц) з каналів, на яких зупиняється сканер, замість запису їхнього дзижчання."
+
+msgid "Reads amateur-radio position reports, weather and messages (APRS, 144.800 MHz) from the channels the scanner stops on."
+msgstr "Читає звіти про положення, погоду та повідомлення аматорського радіо (APRS, 144.800 МГц) з каналів, на яких зупиняється сканер."
+
+msgid "Weather stations, thermometers and other 433/868 MHz sensors, decoded by rtl_433. Needs the receiver for itself while it runs."
+msgstr "Метеостанції, термометри та інші датчики 433/868 МГц, які декодує rtl_433. Потребує приймача лише для себе, поки працює."
+
+msgid "Reads VDL Mode 2 aircraft data link (136.7-137 MHz) with dumpvdl2. Needs the receiver for itself while it runs."
+msgstr "Читає авіаційний канал передачі даних VDL Mode 2 (136.7–137 МГц) за допомогою dumpvdl2. Потребує приймача лише для себе, поки працює."
+
+msgid "Install it from your distribution (for example: sudo apt install rtl-433)."
+msgstr "Встановіть її з дистрибутива (наприклад: sudo apt install rtl-433)."
+
+msgid "Download the Windows or macOS build from the project's releases page and put rtl_433 in {folder}, or set its path below."
+msgstr "Завантажте збірку для Windows або macOS зі сторінки релізів проєкту, покладіть rtl_433 до {folder} або вкажіть шлях нижче."
+
+msgid "dumpvdl2 has no ready Windows build: build it from its source (needs libacars) or use Linux, then put it in {folder} or set its path below."
+msgstr "Готової збірки dumpvdl2 для Windows немає: зберіть її з вихідного коду (потрібен libacars) або використовуйте Linux, потім покладіть до {folder} або вкажіть шлях нижче."
+
+msgid "An add-on is using the receiver - stop it first."
+msgstr "Розширення використовує приймач: спершу зупиніть його."
+
+msgid "Another add-on is running - stop it first."
+msgstr "Інше розширення вже працює: спершу зупиніть його."
+
+msgid "{name} is not installed."
+msgstr "{name} не встановлено."
+
+msgid "{name} works with RTL-SDR receivers only."
+msgstr "{name} працює лише з приймачами RTL-SDR."
+
+msgid "{name} stopped by itself (exit {code}) {tail}"
+msgstr "{name} зупинився сам (код виходу {code}) {tail}"
+
+msgid "{name} started - the scanner is paused while it runs."
+msgstr "{name} запущено: сканер призупинено, поки вона працює."
+
+msgid "APRS (144.800 MHz)"
+msgstr "APRS (144.800 МГц)"
+
+msgid "The European APRS channel: position reports, weather and messages. Turn the APRS add-on on to decode them."
+msgstr "Європейський канал APRS: звіти про положення, погода та повідомлення. Увімкніть розширення APRS, щоб їх декодувати."
+
+msgid "ACARS (Europe, 131.525-131.825 MHz)"
+msgstr "ACARS (Європа, 131.525–131.825 МГц)"
+
+msgid "Aircraft text messages (ACARS). Turn the ACARS add-on on to decode them instead of recording their buzz."
+msgstr "Текстові повідомлення авіації (ACARS). Увімкніть розширення ACARS, щоб декодувати їх замість запису дзижчання."
+
+msgid "The receiver was still busy - trying again."
+msgstr "Приймач ще був зайнятий: пробуємо знову."
+
+msgid "No such receiver"
+msgstr "Немає такого приймача"
+
+msgid "It is downloaded or built from the author's own release; FalconSDR does not ship it."
+msgstr "Його завантажують або збирають із релізу автора; FalconSDR його не постачає."
+
+msgid "Install what the build needs first (this needs administrator rights, so FalconSDR does not run it):"
+msgstr "Спершу встановіть те, що потрібно для збирання (це потребує прав адміністратора, тому FalconSDR не запускає це сама):"
+
+msgid "Receiver 1 (main)"
+msgstr "Приймач 1 (основний)"
+
+msgid "Receiver {n}"
+msgstr "Приймач {n}"
+
+msgid "Receiver to use"
+msgstr "Приймач для використання"
+
+msgid "FalconSDR can build dumpvdl2 for you from the author's source code (a few minutes)."
+msgstr "FalconSDR може зібрати dumpvdl2 за вас із вихідного коду автора (кілька хвилин)."
+
+msgid "FalconSDR can download the ready build the author publishes for this system."
+msgstr "FalconSDR може завантажити готову збірку, яку автор публікує для цієї системи."
+
+msgid "Install it from your distribution (for example: sudo apt install rtl-433), or put the program in {folder} or set its path below."
+msgstr "Встановіть її з дистрибутива (наприклад: sudo apt install rtl-433) або покладіть програму до {folder} чи вкажіть шлях нижче."
+
+msgid "FalconSDR cannot install this one on this computer: put the program in {folder} or set its path below."
+msgstr "FalconSDR не може встановити це на цей комп’ютер: покладіть програму до {folder} або вкажіть шлях нижче."
+
+msgid "Starting…"
+msgstr "Запуск…"
+
+msgid "Starting… the scanner stops first and the receiver needs a moment."
+msgstr "Запуск… спершу зупиняється сканер, а приймачу потрібна мить."
+
+msgid "The scanner is paused: this program has the receiver. What it decodes appears here and in Messages. There is no spectrum while it runs."
+msgstr "Сканер призупинено: ця програма має приймач. Те, що вона декодує, з’являється тут і в «Повідомленнях». Поки вона працює, спектра немає."
+
+msgid "Open Messages"
+msgstr "Відкрити «Повідомлення»"
+
+msgid "running for {time}"
+msgstr "працює {time}"
+
+msgid "{n} messages decoded"
+msgstr "декодовано повідомлень: {n}"
+
+msgid "Waiting for the first message…"
+msgstr "Очікування першого повідомлення…"
+
+msgid "gusts"
+msgstr "пориви"
+
+msgid "battery OK"
+msgstr "батарея в нормі"
+
+msgid "battery low"
+msgstr "батарея розряджена"
+
+msgid "ch"
+msgstr "кан."
+
+msgid "last {time} · {n} readings"
+msgstr "востаннє {time} · показів: {n}"
+
+msgid "Received {n} times:"
+msgstr "Отримано разів: {n}:"
+
+msgid "Hide link-layer frames (acknowledgements, polls)"
+msgstr "Приховати кадри канального рівня (підтвердження, опитування)"
+
+msgid "Fold repeats"
+msgstr "Згортати повтори"
+
+msgid "Transcription, digital voice and decoders moved to"
+msgstr "Транскрибування, цифровий голос і декодери перенесено до"
+
+msgid "Decode these channels"
+msgstr "Декодувати ці канали"
+
+msgid "The scanner does not visit {list} MHz yet, so nothing can be decoded."
+msgstr "Сканер ще не відвідує {list} МГц, тож нічого не можна декодувати."
+
+msgid "Add to scanned bands"
+msgstr "Додати до діапазонів сканування"
+
+msgid "Plays quiet recordings louder and loud ones softer, so they all sound alike. The files are not changed."
+msgstr "Тихі записи відтворюються голосніше, а гучні тихіше, щоб усі звучали однаково. Файли не змінюються."
+
+msgid "FalconSDR, GPL-3.0-or-later"
+msgstr "FalconSDR, GPL-3.0-or-later"
+
+msgid "Messages and data"
+msgstr "Повідомлення та дані"
+
+msgid "All frames"
+msgstr "Усі кадри"
+
+msgid "This program has one receiver; the others keep scanning. What it decodes appears here and in Messages."
+msgstr "Ця програма має один приймач; решта продовжують сканувати. Те, що вона декодує, з’являється тут і в «Повідомленнях»."
+
+msgid "The scanner is paused: this program has the receiver. What it decodes appears here and in Messages."
+msgstr "Сканер призупинено: ця програма має приймач. Те, що вона декодує, з’являється тут і в «Повідомленнях»."
+
+msgid "Any receiver"
+msgstr "Будь-який приймач"
+
+msgid "Decode only what this receiver hears."
+msgstr "Декодувати лише те, що чує цей приймач."
+
+msgid "This program takes this receiver; the others keep scanning."
+msgstr "Ця програма займає цей приймач, решта продовжують сканувати."
+
+msgid "It needs its receiver for itself: that receiver stops scanning while it runs."
+msgstr "Їй потрібен її приймач лише для себе: цей приймач перестає сканувати, поки вона працює."
+
+msgid "Clear list"
+msgstr "Очистити список"
+
+msgid "Hides the messages received so far from this list. Nothing is deleted."
+msgstr "Приховує досі отримані повідомлення зі списку. Нічого не видаляється."
+
+msgid "Last 5 minutes"
+msgstr "Останні 5 хвилин"
+
+msgid "Last hour"
+msgstr "Остання година"
+
+msgid "Last 24 hours"
+msgstr "Останні 24 години"
+
+msgid "Everything"
+msgstr "Усе"
+
+msgid "Time range"
+msgstr "Проміжок часу"
+
+msgid "Most messages first"
+msgstr "Спершу найбільше повідомлень"
+
+msgid "Sort"
+msgstr "Упорядкувати"
+
+msgid "By aircraft / station"
+msgstr "За літаком / станцією"
+
+msgid "All frequencies"
+msgstr "Усі частоти"
+
+msgid "{n} earlier messages are hidden."
+msgstr "Приховано попередніх повідомлень: {n}."
+
+msgid "Show them"
+msgstr "Показати їх"
+
+msgid "Nothing matches the filters."
+msgstr "Нічого не відповідає фільтрам."
+
+msgid "Show only this"
+msgstr "Показати лише це"
+
+msgid "While scanning, a transmission on one of these channels is decoded instead of being played or recorded."
+msgstr "Під час сканування передача на одному з цих каналів декодується, замість відтворення або запису."
+
+msgid "Band"
+msgstr "Діапазон"
+
+msgid "433.92 MHz - most sensors"
+msgstr "433.92 МГц: більшість датчиків"
+
+msgid "868.3 MHz - European 868 MHz sensors"
+msgstr "868.3 МГц: європейські датчики 868 МГц"
+
+msgid "315 MHz"
+msgstr "315 МГц"
+
+msgid "915 MHz"
+msgstr "915 МГц"
+
+msgid "433.92 and 868.3 MHz (switches between them)"
+msgstr "433.92 і 868.3 МГц (перемикається між ними)"
+
+msgid "Own frequencies…"
+msgstr "Власні частоти…"
+
+msgid "Which frequencies to listen to. Most weather stations and thermometers use 433.92 MHz; many European sensors use 868.3 MHz."
+msgstr "Які частоти слухати. Більшість метеостанцій і термометрів використовують 433.92 МГц, а багато європейських датчиків використовують 868.3 МГц."
+
+msgid "Frequencies (MHz)"
+msgstr "Частоти (МГц)"
+
+msgid "Separated by spaces or \"comma and space\"."
+msgstr "Розділяються пробілами або \"кома і пробіл\"."
+
+msgid "Switch every (seconds)"
+msgstr "Перемикати кожні (секунд)"
+
+msgid "With several frequencies the receiver listens to each in turn."
+msgstr "За кількох частот приймач слухає їх по черзі."
+
+msgid "Gain (dB)"
+msgstr "Підсилення (дБ)"
+
+msgid "Leave empty for automatic gain."
+msgstr "Залиште порожнім для автоматичного підсилення."
+
+msgid "auto"
+msgstr "авто"
+
+msgid "Frequency correction (ppm)"
+msgstr "Корекція частоти (ppm)"
+
+msgid "For a receiver whose frequency is off. 0 for most."
+msgstr "Для приймача, частота якого зсунута. У більшості випадків 0."
+
+msgid "Units"
+msgstr "Одиниці"
+
+msgid "As the sensor reports"
+msgstr "Як передає датчик"
+
+msgid "Metric (°C, km/h)"
+msgstr "Метричні (°C, км/год)"
+
+msgid "Imperial (°F, mph)"
+msgstr "Імперські (°F, миль/год)"
+
+msgid "Changes apply the next time it starts."
+msgstr "Зміни застосовуються під час наступного запуску."
+
+msgid "Transcription & add-ons"
+msgstr "Транскрибування та розширення"
+
+msgid "Transcription, digital voice and the decoders (ACARS, APRS, VDL2, rtl_433) now have their own page."
+msgstr "Транскрибування, цифровий голос і декодери (ACARS, APRS, VDL2, rtl_433) тепер мають окрему сторінку."
+
+msgid "Go to transcription settings"
+msgstr "Перейти до налаштувань транскрибування"
+
+msgid "All add-on settings"
+msgstr "Усі налаштування розширень"
+
+msgid "For example: the Whisper model and the computers that transcribe · DMR and C4FM digital voice · ACARS and APRS decoders · rtl_433 sensors on 433 or 868 MHz · VDL2."
+msgstr "Наприклад: модель Whisper і комп’ютери, що транскрибують · цифровий голос DMR та C4FM · декодери ACARS та APRS · датчики rtl_433 на 433 або 868 МГц · VDL2."
+
+msgid "What is this page?"
+msgstr "Що це за сторінка?"
+
+msgid "Whatever the add-on decoders read appears here: aircraft text messages (ACARS and VDL2), amateur radio position reports and messages (APRS) and readings of weather stations and sensors (rtl_433)."
+msgstr "Усе, що читають декодери розширень, з’являється тут: текстові повідомлення авіації (ACARS і VDL2), звіти про положення та повідомлення аматорського радіо (APRS) і показники метеостанцій та датчиків (rtl_433)."
+
+msgid "Switched on: {list}. Waiting for the first message - the scanner has to visit their channels."
+msgstr "Увімкнено: {list}. Очікування першого повідомлення: сканер має відвідати їхні канали."
+
+msgid "No add-on is switched on yet."
+msgstr "Жодне розширення ще не увімкнено."
+
+msgid "Add-on settings"
+msgstr "Налаштування розширень"
+
+msgid "Go to Add-ons and switch one on"
+msgstr "Перейдіть на вкладку «Розширення» і увімкніть одне"
+
+msgid "Voice"
+msgstr "Голос"
+
+msgid "Overview"
+msgstr "Огляд"
+
+msgid "Everything stored"
+msgstr "Усе збережено"
+
+msgid "last {when}"
+msgstr "востаннє {when}"
+
+msgid "nothing yet"
+msgstr "ще нічого"
+
+msgid "{n} acknowledgements and polls not counted"
+msgstr "Підтверджень і опитувань, які не враховано: {n}"
+
+msgid "Messages per hour"
+msgstr "Повідомлень за годину"
+
+msgid "Messages per day"
+msgstr "Повідомлень за день"
+
+msgid "Nothing decoded by {name} in this period."
+msgstr "За цей період {name} нічого не декодував."
+
+msgid "Nothing decoded in this period."
+msgstr "За цей період нічого не декодовано."
+
+msgid "Aircraft"
+msgstr "Літаки"
+
+msgid "Busiest hour"
+msgstr "Найзавантаженіша година"
+
+msgid "Acknowledgements and polls"
+msgstr "Підтвердження та опитування"
+
+msgid "Stations"
+msgstr "Станції"
+
+msgid "Positions"
+msgstr "Позиції"
+
+msgid "Farthest"
+msgstr "Найдальший"
+
+msgid "set your location in Settings"
+msgstr "вкажіть місцезнаходження в налаштуваннях"
+
+msgid "Devices"
+msgstr "Пристрої"
+
+msgid "Warmest"
+msgstr "Найтепліший"
+
+msgid "Coldest"
+msgstr "Найхолодніший"
+
+msgid "Per hour"
+msgstr "За годину"
+
+msgid "Per day"
+msgstr "За день"
+
+msgid "Click a row to see its messages"
+msgstr "Натисніть рядок, щоб побачити його повідомлення"
+
+msgid "Click a row to see its readings"
+msgstr "Натисніть рядок, щоб побачити його показники"
+
+msgid "Share"
+msgstr "Частка"
+
+msgid "Level"
+msgstr "Рівень"
+
+msgid "Message labels"
+msgstr "Мітки повідомлень"
+
+msgid "The two-character ACARS label says what kind of message it is"
+msgstr "Двосимвольна мітка ACARS вказує, який це тип повідомлення"
+
+msgid "Station"
+msgstr "Станція"
+
+msgid "Packets"
+msgstr "Пакети"
+
+msgid "Packet types"
+msgstr "Типи пакетів"
+
+msgid "Type"
+msgstr "Тип"
+
+msgid "Readings"
+msgstr "Показники"
+
+msgid "Temperature min / avg / max"
+msgstr "Температура мін. / сер. / макс."
+
+msgid "Humidity"
+msgstr "Вологість"
+
+msgid "Battery"
+msgstr "Батарея"
+
+msgid "Counts of what was decoded, kept for up to {n} days (the messages themselves for a few days)."
+msgstr "Кількості декодованого зберігаються до {n} днів (самі повідомлення, кілька днів)."
+
+msgid "Stored so far: {n} days."
+msgstr "Збережено наразі: {n} днів."
+
+msgid "Click to see its messages"
+msgstr "Натисніть, щоб побачити його повідомлення"
+
+msgid "Voice: what was heard"
+msgstr "Голос: що чули"
+
+msgid "Add-ons: what was decoded"
+msgstr "Розширення: що декодовано"
+
+msgid "Select all shown"
+msgstr "Вибрати все показане"
+
+msgid "Scan"
+msgstr "Сканувати"
+
+msgid "Don't scan"
+msgstr "Не сканувати"
+
+msgid "Move to folder…"
+msgstr "Перемістити до папки…"
+
+msgid "Delete all"
+msgstr "Видалити все"
+
+msgid "Delete all {n} channels from the Memory List?"
+msgstr "Видалити всі канали ({n}) зі списку пам’яті?"
+
+msgid "Remove all {n} entries from the blacklist?"
+msgstr "Прибрати всі записи ({n}) з чорного списку?"
+
+msgid "Delete all channels"
+msgstr "Видалити всі канали"
+
+msgid "Empty the blacklist"
+msgstr "Очистити чорний список"
+
+msgid "The schedule is off - the switches in Listen → What to scan decide."
+msgstr "Розклад вимкнено: вирішують перемикачі в «Прослуховування» → «Що сканувати»."
+
+msgid "No time range right now"
+msgstr "Зараз немає часового проміжку"
+
+msgid "{name} runs here"
+msgstr "{name} працює тут"
+
+msgid "by the schedule"
+msgstr "за розкладом"
+
+msgid "started by hand"
+msgstr "запущено вручну"
+
+msgid "scanning"
+msgstr "сканування"
+
+msgid "nothing planned"
+msgstr "нічого не заплановано"
+
+msgid "The day at a glance"
+msgstr "День одним поглядом"
+
+msgid "Add-on"
+msgstr "Розширення"
+
+msgid "Empty stretches: scanning as usual"
+msgstr "Порожні проміжки: сканування як зазвичай"
+
+msgid "Empty stretches: nothing is scanned"
+msgstr "Порожні проміжки: нічого не сканується"
+
+msgid "The schedule is off"
+msgstr "Розклад вимкнено"
+
+msgid "Add a scanning time range"
+msgstr "Додати проміжок сканування"
+
+msgid "Add an add-on time range"
+msgstr "Додати проміжок розширення"
+
+msgid "What to do"
+msgstr "Що робити"
+
+msgid "{name} is not installed - this range is ignored until it is. Install it in Add-ons."
+msgstr "{name} не встановлено: цей проміжок ігнорується, доки його не буде встановлено. Встановіть його на вкладці «Розширення»."
+
+msgid "Receivers"
+msgstr "Приймачі"
+
+msgid "As set in Add-ons ({name})"
+msgstr "Як задано у «Розширеннях» ({name})"
+
+msgid "The program holds this receiver while the range runs; the others keep scanning."
+msgstr "Програма тримає цей приймач, поки діє проміжок; решта продовжують сканувати."
+
+msgid "The scanner pauses while the range runs."
+msgstr "Сканер призупиняється, поки діє проміжок."
+
+msgid "Only these receivers scan this range, and they scan nothing else meanwhile."
+msgstr "Лише ці приймачі сканують цей проміжок, і тим часом вони не сканують нічого іншого."
+
+msgid "All receivers share this range: together they scan what it selects."
+msgstr "Усі приймачі ділять цей проміжок: разом вони сканують те, що він вибирає."
+
+msgid "Overlaps with {names} on the same receiver - only the first of them runs."
+msgstr "Перетинається з {names} на тому самому приймачі: працює лише перший із них."
+
+msgid "Add-on settings →"
+msgstr "Налаштування розширень →"
+
+msgid "Schedule: {addon} has this receiver now."
+msgstr "Розклад: {addon} зараз займає цей приймач."
+
+msgid "Schedule: {name} started on receiver {n}."
+msgstr "Розклад: {name} запущено на приймачі {n}."
+
+msgid "Schedule: could not start {name}: {error}"
+msgstr "Розклад: не вдалося запустити {name}: {error}"
+
+msgid "Schedule: {name} stopped."
+msgstr "Розклад: {name} зупинено."
+
+msgid "{name} is already running."
+msgstr "{name} уже працює."
+
+msgid "Receiver {n} is already used by {name} - stop it first."
+msgstr "Приймач {n} уже використовує {name}: спершу зупиніть його."
+
+msgid "{name} are using receivers"
+msgstr "{name} використовують приймачі"
+
+msgid "315 MHz - US sensors and tyre pressure"
+msgstr "315 МГц: датчики США та тиск у шинах"
+
+msgid "345 MHz - security sensors"
+msgstr "345 МГц: датчики безпеки"
+
+msgid "915 MHz - US meters and sensors"
+msgstr "915 МГц: лічильники та датчики США"
+
+msgid "868.95 MHz - wireless M-Bus meters (water, heat)"
+msgstr "868.95 МГц: бездротові лічильники M-Bus (вода, тепло)"
+
+msgid "Capture width"
+msgstr "Ширина захоплення"
+
+msgid "Wider is needed by some meters and tyre sensors; automatic is right for most."
+msgstr "Ширша потрібна деяким лічильникам і датчикам тиску в шинах; для більшості підходить автоматична."
+
+msgid "Show remote controls and key fobs"
+msgstr "Показувати пульти та брелоки"
+
+msgid "Off by default: they belong to somebody's car, garage or door. Their codes are never stored, even when this is on."
+msgstr "Типово вимкнено: вони належать чиємусь авто, гаражу чи дверям. Їхні коди ніколи не зберігаються, навіть коли це увімкнено."
+
+msgid "Extra decoders ({n} switched on)"
+msgstr "Додаткові декодери (увімкнено: {n})"
+
+msgid "These decoders are off by default because they report false alarms more often."
+msgstr "Ці декодери типово вимкнені, бо частіше видають хибні спрацювання."
+
+msgid "The program did not list its decoders."
+msgstr "Програма не показала список своїх декодерів."
+
+msgid "Thermometer"
+msgstr "Термометр"
+
+msgid "Weather station"
+msgstr "Метеостанція"
+
+msgid "Tyre pressure"
+msgstr "Тиск у шинах"
+
+msgid "Power and energy"
+msgstr "Живлення та енергія"
+
+msgid "Utility meter"
+msgstr "Лічильник комунальних послуг"
+
+msgid "Door, motion or alarm"
+msgstr "Двері, рух або сигналізація"
+
+msgid "Remote control"
+msgstr "Пульт керування"
+
+msgid "Tank level"
+msgstr "Рівень у баку"
+
+msgid "Soil"
+msgstr "Ґрунт"
+
+msgid "Air quality"
+msgstr "Якість повітря"
+
+msgid "Lightning"
+msgstr "Блискавка"
+
+msgid "Temperature"
+msgstr "Температура"
+
+msgid "Soil moisture"
+msgstr "Вологість ґрунту"
+
+msgid "Pressure"
+msgstr "Тиск"
+
+msgid "Wind"
+msgstr "Вітер"
+
+msgid "Gusts"
+msgstr "Пориви"
+
+msgid "Wind direction"
+msgstr "Напрямок вітру"
+
+msgid "Rain"
+msgstr "Опади"
+
+msgid "Rain rate"
+msgstr "Інтенсивність опадів"
+
+msgid "UV index"
+msgstr "УФ-індекс"
+
+msgid "Lightning strikes"
+msgstr "Удари блискавки"
+
+msgid "Strike distance"
+msgstr "Відстань до удару"
+
+msgid "PM2.5"
+msgstr "PM2.5"
+
+msgid "PM10"
+msgstr "PM10"
+
+msgid "CO₂"
+msgstr "CO₂"
+
+msgid "Power"
+msgstr "Потужність"
+
+msgid "Energy"
+msgstr "Енергія"
+
+msgid "Voltage"
+msgstr "Напруга"
+
+msgid "Current"
+msgstr "Струм"
+
+msgid "Meter reading"
+msgstr "Показання лічильника"
+
+msgid "Set point"
+msgstr "Задане значення"
+
+msgid "Battery OK"
+msgstr "Батарея в нормі"
+
+msgid "Kinds of device"
+msgstr "Типи пристроїв"
+
+msgid "Kind"
+msgstr "Тип"
+
+msgid "Main reading: min / average / max"
+msgstr "Основний показник: мін. / сер. / макс."
+
+msgid "Notifications"
+msgstr "Сповіщення"
+
+msgid "A decoded message or sensor reading"
+msgstr "Декодоване повідомлення або показник датчика"
+
+msgid "A recording"
+msgstr "Запис"
+
+msgid "A word in a transcript"
+msgstr "Слово у транскрипті"
+
+msgid "Something went wrong"
+msgstr "Щось пішло не так"
+
+msgid "1 minute"
+msgstr "1 хвилина"
+
+msgid "5 minutes"
+msgstr "5 хвилин"
+
+msgid "1 hour"
+msgstr "1 година"
+
+msgid "6 hours"
+msgstr "6 годин"
+
+msgid "24 hours"
+msgstr "24 години"
+
+msgid "Webhook"
+msgstr "Webhook"
+
+msgid "Frost: a sensor below 0 °C"
+msgstr "Заморозок: датчик нижче 0 °C"
+
+msgid "A sensor battery is low"
+msgstr "Розряджена батарея датчика"
+
+msgid "A particular aircraft (fill in the registration)"
+msgstr "Конкретний літак (вкажіть реєстраційний номер)"
+
+msgid "Words in ACARS / VDL2 messages"
+msgstr "Слова в повідомленнях ACARS / VDL2"
+
+msgid "An APRS station within 50 km"
+msgstr "Станція APRS у радіусі 50 км"
+
+msgid "Activity on 121.5 MHz (emergency)"
+msgstr "Активність на 121.5 МГц (аварійна)"
+
+
+msgid "A receiver loses its connection"
+msgstr "Приймач втрачає з’єднання"
+
+msgid "An add-on stops by itself"
+msgstr "Розширення зупиняється само"
+
+msgid "Server"
+msgstr "Сервер"
+
+msgid "Topic"
+msgstr "Тема"
+
+msgid "Access token (if the topic is protected)"
+msgstr "Ключ доступу (якщо тема захищена)"
+
+msgid "Bot token"
+msgstr "Токен бота"
+
+msgid "Chat id"
+msgstr "ID чату"
+
+msgid "Address"
+msgstr "Адреса"
+
+msgid "Header (optional)"
+msgstr "Заголовок (необов’язково)"
+
+msgid "Header value"
+msgstr "Значення заголовка"
+
+msgid "Broker"
+msgstr "Брокер"
+
+msgid "Port"
+msgstr "Порт"
+
+msgid "User name"
+msgstr "Ім’я користувача"
+
+msgid "Encrypted connection (TLS)"
+msgstr "Зашифроване з’єднання (TLS)"
+
+msgid "The test failed: {error}"
+msgstr "Тест не вдався: {error}"
+
+msgid "Test sent - did it arrive?"
+msgstr "Тест надіслано: чи отримано?"
+
+msgid "Send a test"
+msgstr "Надіслати тест"
+
+msgid "only in the app"
+msgstr "лише в застосунку"
+
+msgid "any add-on"
+msgstr "будь-яке розширення"
+
+msgid "containing {words}"
+msgstr "що містить {words}"
+
+msgid "about {who}"
+msgstr "про {who}"
+
+msgid "label {label}"
+msgstr "мітка {label}"
+
+msgid "within {km} km"
+msgstr "у радіусі {km} км"
+
+msgid "a recording on {f} MHz"
+msgstr "запис на {f} МГц"
+
+msgid "any recording"
+msgstr "будь-який запис"
+
+msgid "any transcript"
+msgstr "будь-який транскрипт"
+
+msgid "an add-on stops by itself"
+msgstr "розширення зупиняється само"
+
+msgid "a receiver loses its connection"
+msgstr "приймач втрачає з’єднання"
+
+msgid "When"
+msgstr "Коли"
+
+msgid "none selected = any"
+msgstr "нічого не вибрано = будь-який"
+
+msgid "Contains any of"
+msgstr "Містить будь-що з"
+
+msgid "Aircraft, station or device"
+msgstr "Літак, станція або пристрій"
+
+msgid "ACARS label"
+msgstr "Мітка ACARS"
+
+msgid "Within (km)"
+msgstr "У радіусі (км)"
+
+msgid "Sensor reading"
+msgstr "Показник датчика"
+
+msgid "(any)"
+msgstr "(будь-який)"
+
+msgid "below"
+msgstr "нижче"
+
+msgid "above"
+msgstr "вище"
+
+msgid "0 = any frequency"
+msgstr "0 = будь-яка частота"
+
+msgid "Event"
+msgstr "Подія"
+
+msgid "Send to"
+msgstr "Надіслати до"
+
+msgid "no channel yet"
+msgstr "каналу ще немає"
+
+msgid "It always appears in the app as well."
+msgstr "Воно також завжди з’являється в застосунку."
+
+msgid "At most once per"
+msgstr "Не частіше ніж раз на"
+
+msgid "for the same aircraft, station or device"
+msgstr "для того самого літака, станції або пристрою"
+
+msgid "Add a channel…"
+msgstr "Додати канал…"
+
+msgid "Add a rule…"
+msgstr "Додати правило…"
+
+msgid "Tells you when something is worth knowing: a message that matches, a sensor reading, a recording on a frequency, a word in a transcript, a receiver that fell off. In the app it appears as a notice; the channels below send it to your phone or your home automation."
+msgstr "Повідомляє, коли щось варте уваги: відповідне повідомлення, показник датчика, запис на певній частоті, слово у транскрипті або приймач, що відвалився. У застосунку це з’являється як сповіщення, а канали нижче надсилають його на ваш телефон або до системи домашньої автоматизації."
+
+msgid "Nothing is sent anywhere until you add a channel. The text of a message then goes to that service (ntfy.sh, Telegram...) - use your own server if that matters."
+msgstr "Нічого нікуди не надсилається, доки ви не додасте канал. Текст повідомлення тоді надходить до цього сервісу (ntfy.sh, Telegram тощо). Якщо це важливо, використовуйте власний сервер."
+
+msgid "Where to send"
+msgstr "Куди надсилати"
+
+msgid "Rules"
+msgstr "Правила"
+
+msgid "No rules yet. Start from one of the examples."
+msgstr "Правил ще немає. Почніть з одного з прикладів."
+
+msgid "Recent notifications"
+msgstr "Останні сповіщення"
+
+msgid "sent"
+msgstr "надіслано"
+
+msgid "failed"
+msgstr "не вдалося"
+
+msgid "Nothing yet."
+msgstr "Поки нічого."
+
+msgid "Receiver {n} lost its connection - reconnecting."
+msgstr "Приймач {n} втратив з’єднання: перепідключення."
+
+msgid "30 seconds"
+msgstr "30 секунд"
+
+msgid "A sensor reading crosses a limit (set it below)"
+msgstr "Показник датчика перетинає межу (задайте її нижче)"
+
+msgid "A particular aircraft, station or device (name it below)"
+msgstr "Конкретний літак, станція або пристрій (назвіть його нижче)"
+
+msgid "An APRS station within a distance (set it below)"
+msgstr "Станція APRS на відстані (задайте її нижче)"
+
+msgid "Activity on a chosen frequency (set it below)"
+msgstr "Активність на вибраній частоті (задайте її нижче)"
+
+msgid "Chosen words in a transcript (set them below)"
+msgstr "Вибрані слова в транскрипті (задайте їх нижче)"
+
+msgid "for the same aircraft, station, device or frequency; more matches in that time are counted in the next notice"
+msgstr "для того самого літака, станції, пристрою або частоти; більше збігів за цей час враховуються в наступному сповіщенні"
+
+msgid "(+{n} more since the last notice)"
+msgstr "(ще {n} від останнього сповіщення)"
+
+msgid "Select all"
+msgstr "Вибрати все"
+
+msgid "An extra dongle already uses this receiver."
+msgstr "Додатковий приймач уже використовує цей пристрій."
+
+msgid "This receiver is already used above - it can only be opened once."
+msgstr "Цей приймач уже використовується вище: його можна відкрити лише один раз."
+
+msgid "no limit"
+msgstr "без обмежень"
+
+msgid "Changing a program's path or options needs an access password (Settings) or this computer."
+msgstr "Змінювати шлях або параметри програми можна лише з паролем доступу (у «Налаштуваннях») або з цього комп’ютера."
+
+msgid "Installation is in progress - wait for it to finish."
+msgstr "Встановлення триває: зачекайте, поки воно завершиться."
+
+msgid "“Automatic” follows this device's light or dark setting. Stored in this browser."
+msgstr "«Автоматично» слідує за світлим або темним режимом цього пристрою. Зберігається в цьому браузері."
+
+msgid "clipped {pct}%"
+msgstr "обрізано {pct}%"
+
+msgid "Filter statistics"
+msgstr "Статистика фільтра"
+
+msgid "Scope:"
+msgstr "Охоплення:"
+
+msgid "Show all"
+msgstr "Показати все"
+
+msgid "Open recordings"
+msgstr "Відкрити записи"
+
+msgid "No recordings match this filter."
+msgstr "Жоден запис не відповідає цьому фільтру."
+
+msgid "Show statistics for this frequency"
+msgstr "Показати статистику для цієї частоти"
+
+msgid "Global / band"
+msgstr "Загальні / діапазон"
+
+msgid "Custom settings for this channel"
+msgstr "Власні налаштування для цього каналу"
+
+msgid "Leave empty to use the band or global setting."
+msgstr "Залиште порожнім, щоб використовувати налаштування діапазону або загальні."
+
+msgid "Channel bandwidth (kHz)"
+msgstr "Ширина каналу (кГц)"
+
+msgid "Trigger level (dBFS)"
+msgstr "Поріг запуску (дБФС)"
+
+msgid "Hold after a transmission (s)"
+msgstr "Утримання після передачі (с)"
+
+msgid "Squelch offset (dB)"
+msgstr "Зсув шумової відсічки (дБ)"
+
+msgid "Noise reduction strength (%)"
+msgstr "Сила шумозаглушення (%)"
+
+msgid "Move up"
+msgstr "Перемістити вгору"
+
+msgid "Move down"
+msgstr "Перемістити вниз"
+
+msgid "Drag rows or use the arrows to arrange channels in your own order. Scan priority is controlled by Weight."
+msgstr "Перетягуйте рядки або користуйтеся стрілками, щоб упорядкувати канали у власному порядку. Пріоритет сканування задається вагою."
+
+msgid "Custom order"
+msgstr "Власний порядок"
+
+msgid "Antenna input"
+msgstr "Вхід антени"
+
+msgid "e.g. Antenna A, Antenna B, Hi-Z"
+msgstr "напр., Antenna A, Antenna B, Hi-Z"
+
+msgid "Driver default"
+msgstr "За замовчуванням драйвера"
+
+msgid "Show all {n}"
+msgstr "Показати всі ({n})"
+
+msgid "Top {n} frequencies"
+msgstr "Топ {n} частот"
+
+msgid "Refresh devices"
+msgstr "Оновити пристрої"
+
+msgid "TETRA (experimental)"
+msgstr "TETRA (експериментально)"
+
+msgid "build in Add-ons"
+msgstr "зібрати на вкладці «Розширення»"
+
+msgid "Decodes unencrypted TETRA downlink control channels (MCC/MNC/LA, clear calls, SDS text, LIP GPS). Encrypted networks and calls stay muted and are never decrypted."
+msgstr "Декодує незашифровані канали керування TETRA (MCC/MNC/LA, відкриті виклики, текст SDS, LIP GPS). Зашифровані мережі та виклики залишаються без звуку і ніколи не розшифровуються."
+
+msgid "FalconSDR can compile the bundled Rust TETRA decoder locally (needs cargo/rustc), or put falconsdr-tetra in {folder}."
+msgstr "FalconSDR може зібрати вбудований декодер TETRA на Rust на цьому комп’ютері (потрібні cargo і rustc) або покладіть falconsdr-tetra до {folder}."
+
+msgid "Put falconsdr-tetra in {folder} or set its path below."
+msgstr "Покладіть falconsdr-tetra до {folder} або вкажіть шлях нижче."
+
+msgid "TETRA source code (tetra-rs/) is not present in this installation."
+msgstr "Вихідного коду TETRA (tetra-rs/) у цій інсталяції немає."
+
+msgid "Rust compiler (cargo) was not found."
+msgstr "Компілятора Rust (cargo) не знайдено."
+
+msgid "TETRA decoder is not available ({error}) - playing TETRA channels as NFM"
+msgstr "Декодер TETRA недоступний ({error}): канали TETRA відтворюються як NFM"
+
+msgid "Encrypted network"
+msgstr "Зашифрована мережа"
+
+msgid "Clear network"
+msgstr "Відкрита мережа"
+
+msgid "Encrypted"
+msgstr "Зашифровано"
+
+msgid "Encrypted (muted)"
+msgstr "Зашифровано (без звуку)"
+
+msgid "Build decoder"
+msgstr "Зібрати декодер"
+
+msgid "Clear-mode only: encrypted networks and calls are detected and muted, never decrypted. You can also choose TETRA directly as the modulation of any band or Memory List channel."
+msgstr "Лише відкритий режим: зашифровані мережі та виклики виявляються і приглушуються, але ніколи не розшифровуються. Також TETRA можна вибрати безпосередньо як модуляцію будь-якого діапазону або каналу списку пам’яті."
+
+msgid "Optional: automatically decode these carriers as TETRA even inside an NFM band."
+msgstr "Необов’язково: автоматично декодувати ці несучі як TETRA навіть усередині діапазону NFM."
+
+msgid "Optional path to external ACELP speech codec helper"
+msgstr "Необов’язковий шлях до зовнішнього допоміжного засобу голосового кодека ACELP"
+
+msgid "External ACELP voice codec (optional)"
+msgstr "Зовнішній голосовий кодек ACELP (необов’язково)"
+
+msgid "FalconSDR does not ship a TETRA speech codec. Without one, control channels, SDS text and LIP GPS still decode."
+msgstr "FalconSDR не постачає голосовий кодек TETRA. Без нього канали керування, текст SDS і LIP GPS все одно декодуються."
+
+msgid "Could not switch antenna to \"{antenna}\" ({error})"
+msgstr "Не вдалося перемкнути антену на \"{antenna}\" ({error})"
+
+msgid "TETRA Europe 390-395 MHz (+12.5 kHz grid, experimental)"
+msgstr "TETRA Європа 390–395 МГц (сітка +12.5 кГц, експериментально)"
+
+msgid "TETRA Europe 420-430 MHz (+12.5 kHz grid, experimental)"
+msgstr "TETRA Європа 420–430 МГц (сітка +12.5 кГц, експериментально)"
+
+msgid "Speech codec installed"
+msgstr "Голосовий кодек встановлено"
+
+msgid "Remove the codec"
+msgstr "Прибрати кодек"
+
+msgid "Download the speech codec from ETSI"
+msgstr "Завантажити голосовий кодек з ETSI"
+
+msgid "Clear (unencrypted) calls need ETSI's speech codec. FalconSDR does not contain it: one click downloads it from etsi.org to this computer and compiles it here (a C compiler is needed). ETSI publishes this code for implementers of TETRA, but that covers the code only, not patents - the codec may be patented in your country, check before you use it. Encrypted calls are never decoded."
+msgstr "Відкриті (незашифровані) виклики потребують голосового кодека ETSI. FalconSDR його не містить: одне натискання завантажує його з etsi.org на цей комп’ютер і збирає тут (потрібен компілятор C). ETSI публікує цей код для розробників TETRA, але це стосується лише коду, а не патентів: кодек може бути запатентований у вашій країні, перевірте це, перш ніж користуватися ним. Зашифровані виклики ніколи не декодуються."
+
+msgid "A C compiler (gcc or clang) was not found."
+msgstr "Компілятор C (gcc або clang) не знайдено."
+
+msgid "The codec front end (tetra-rs/codec/) is not present in this installation."
+msgstr "Фронтенду кодека (tetra-rs/codec/) у цій інсталяції немає."
+
+msgid "A C compiler is needed to build the codec and none was found. Install one (below), then try again."
+msgstr "Для збирання кодека потрібен компілятор C, але його не знайдено. Встановіть його (нижче), потім спробуйте ще раз."
+
+msgid "Could not download from etsi.org ({error}). Check the internet connection and try again."
+msgstr "Не вдалося завантажити з etsi.org ({error}). Перевірте інтернет-з’єднання та спробуйте ще раз."
+
+msgid "The file from etsi.org is not the version FalconSDR was tested with, so it was not used."
+msgstr "Файл з etsi.org не є версією, з якою тестувалася FalconSDR, тому його не використано."
+
+msgid "Building the codec failed. The last lines are above; you can also build it yourself from ETSI's code and enter the program's path below."
+msgstr "Збирання кодека не вдалося. Останні рядки журналу вище; ви також можете зібрати його самостійно з коду ETSI і вказати шлях до програми нижче."
+
+msgid "Could not download a small C compiler ({error}). Check the internet connection, or install one yourself (below) and try again."
+msgstr "Не вдалося завантажити невеликий компілятор C ({error}). Перевірте інтернет-з’єднання або встановіть компілятор самостійно (нижче) і спробуйте ще раз."
+
+msgid "The compiler download is not the version FalconSDR was tested with, so it was not used."
+msgstr "Завантажений компілятор не є версією, з якою тестувалася FalconSDR, тому його не використано."
+
+msgid "Nothing in this time range, but {n} older messages are stored."
+msgstr "У цьому часовому проміжку нічого немає, але збережено старіших повідомлень: {n}."
+
+msgid "Show everything"
+msgstr "Показати все"
+
+msgid "Probably no speech (data or noise)"
+msgstr "Ймовірно, мовлення немає (дані або шум)"
+
+msgid "Receiver health"
+msgstr "Стан приймача"
+
+msgid "Losing data"
+msgstr "Втрата даних"
+
+msgid "Check"
+msgstr "Перевірити"
+
+msgid "Lost IQ blocks"
+msgstr "Втрачені блоки IQ"
+
+msgid "Lost samples"
+msgstr "Втрачені відліки"
+
+msgid "not measured yet"
+msgstr "ще не виміряно"
+
+msgid "Slowest read"
+msgstr "Найповільніше читання"
+
+msgid "one block"
+msgstr "один блок"
+
+msgid "slower"
+msgstr "повільніше"
+
+msgid "Queue"
+msgstr "Черга"
+
+msgid "Real-time priority"
+msgstr "Пріоритет реального часу"
+
+msgid "granted"
+msgstr "надано"
+
+msgid "not granted - check “ulimit -r”"
+msgstr "не надано: перевірте «ulimit -r»"
+
+msgid "Test the receiver"
+msgstr "Перевірити приймач"
+
+msgid "Copy report"
+msgstr "Копіювати звіт"
+
+msgid "Shown while the scanner is running."
+msgstr "Показується, поки працює сканер."
+
+msgid "Testing… step {n} of {m} · {s} s"
+msgstr "Тестування… крок {n} з {m} · {s} с"
+
+msgid "Starting the test… {s} s"
+msgstr "Запуск тесту… {s} с"
+
+msgid "Copied"
+msgstr "Скопійовано"
+
+msgid "Could not copy - select the text and copy it by hand."
+msgstr "Не вдалося скопіювати: виділіть текст і скопіюйте його вручну."
+
+msgid "Stop the scanner first. Measures the gain steps, retuning and lost samples in about a minute. “Report a problem” opens a bug report on GitHub with this report filled in - nothing is sent until you submit it there."
+msgstr "Спершу зупиніть сканер. Вимірює кроки підсилення, перенастроювання та втрачені відліки приблизно за хвилину. «Повідомити про проблему» відкриває звіт про помилку на GitHub із заповненим цим звітом; нічого не надсилається, доки ви не подасте його там."
+
+msgid "The receiver test is still running - wait for it to finish."
+msgstr "Тест приймача ще триває: зачекайте, поки він завершиться."
+
+msgid "The receiver test is already running."
+msgstr "Тест приймача вже виконується."
+
+msgid "Report a problem"
+msgstr "Повідомити про проблему"
+
+msgid "Test the receiver first?"
+msgstr "Спершу перевірити приймач?"
+
+msgid "The test measures your receiver in about a minute and answers most of the questions we would otherwise have to ask you. It helps us the most."
+msgstr "Тест вимірює ваш приймач приблизно за хвилину і відповідає на більшість питань, які інакше довелося б ставити вам. Це найбільше допомагає нам."
+
+msgid "The scanner stops for the test and starts again afterwards."
+msgstr "Сканер зупиняється на час тесту, а потім запускається знову."
+
+msgid "Report without the test"
+msgstr "Повідомити без тесту"
+
+msgid "Test the receiver first"
+msgstr "Спершу перевірити приймач"
+
+msgid "Test finished - now click “Report a problem”."
+msgstr "Тест завершено: тепер натисніть «Повідомити про проблему»."
+
+msgid "Updates"
+msgstr "Оновлення"
+
+msgid "Check for updates?"
+msgstr "Перевіряти наявність оновлень?"
+
+msgid "FalconSDR can check once a day whether a new version is out and tell you here."
+msgstr "FalconSDR може раз на день перевіряти, чи вийшла нова версія, і повідомляти про це тут."
+
+msgid "It only asks GitHub (github.com) for the number of the latest version - nothing about you, your receiver or your recordings is sent. You can change this any time in Settings → Updates."
+msgstr "Він лише запитує в GitHub (github.com) номер останньої версії: нічого про вас, ваш приймач або ваші записи не надсилається. Змінити це можна будь-коли в «Налаштування» → «Оновлення»."
+
+msgid "Don't check"
+msgstr "Не перевіряти"
+
+msgid "Check for updates"
+msgstr "Перевірити оновлення"
+
+msgid "FalconSDR {version} is available"
+msgstr "Доступна FalconSDR {version}"
+
+msgid "Installed with the Windows installer: FalconSDR downloads the new installer, checks it and installs it. Recordings in progress are closed first, settings and recordings are kept."
+msgstr "Встановлено через інсталятор Windows: FalconSDR завантажує новий інсталятор, перевіряє його та встановлює. Записи, що тривають, спершу закриваються; налаштування та записи зберігаються."
+
+msgid "AppImage: FalconSDR downloads the new version, checks it, replaces its own file and starts again. Settings and recordings are kept."
+msgstr "AppImage: FalconSDR завантажує нову версію, перевіряє її, замінює свій файл і запускається знову. Налаштування та записи зберігаються."
+
+msgid "Portable ZIP: download it, quit FalconSDR and unpack it over the old folder. Settings and recordings are kept."
+msgstr "Portable ZIP: завантажте його, закрийте FalconSDR і розпакуйте поверх старої папки. Налаштування та записи зберігаються."
+
+msgid "Download it, quit FalconSDR and replace the app with the new one. Settings and recordings are kept."
+msgstr "Завантажте його, закрийте FalconSDR і замініть застосунок новим. Налаштування та записи зберігаються."
+
+msgid "Download the package, then install it from its folder with:"
+msgstr "Завантажте пакет, а потім встановіть його з папки командою:"
+
+msgid "Update it with your AUR helper:"
+msgstr "Оновіть її своїм помічником AUR:"
+
+msgid "Get the new version, then restart FalconSDR:"
+msgstr "Отримайте нову версію, потім перезапустіть FalconSDR:"
+
+msgid "Download the new version from the release page."
+msgstr "Завантажте нову версію зі сторінки релізу."
+
+msgid "Downloading… {n} %"
+msgstr "Завантаження… {n} %"
+
+msgid "Installing - FalconSDR restarts by itself in a moment."
+msgstr "Встановлення: FalconSDR сама перезапуститься за мить."
+
+msgid "The update failed"
+msgstr "Не вдалося оновити"
+
+msgid "Install and restart"
+msgstr "Встановити і перезапустити"
+
+msgid "Copy"
+msgstr "Копіювати"
+
+msgid "Open the release page"
+msgstr "Відкрити сторінку релізу"
+
+msgid "Installed"
+msgstr "Встановлено"
+
+msgid "Could not check"
+msgstr "Не вдалося перевірити"
+
+msgid "This is the newest version."
+msgstr "Це найновіша версія."
+
+msgid "Checked"
+msgstr "Перевірено"
+
+msgid "Once a day FalconSDR asks GitHub (github.com) for the number of the latest version. Nothing about you, your receiver or your recordings is sent."
+msgstr "Раз на день FalconSDR запитує в GitHub (github.com) номер останньої версії. Нічого про вас, ваш приймач або ваші записи не надсилається."
+
+msgid "Version"
+msgstr "Версія"
+
+msgid "Check now"
+msgstr "Перевірити зараз"
+
+msgid "All changes on GitHub"
+msgstr "Усі зміни на GitHub"
+
+msgid "Updates are installed on the computer FalconSDR runs on."
+msgstr "Оновлення встановлюються на комп’ютері, де працює FalconSDR."
+
+msgid "You have {current}. See what is new and how to update."
+msgstr "У вас {current}. Перегляньте, що нового, і як оновитися."
+
+msgid "See what's new"
+msgstr "Що нового"
+
+msgid "Later"
+msgstr "Пізніше"
+
+msgid "Skip this version"
+msgstr "Пропустити цю версію"
+
+msgid "SDRplay API (experimental)"
+msgstr "SDRplay API (експериментально)"
+
+msgid "The SDRplay API is installed but lists no receiver. Is the RSP connected, and not open in another program (SDRconnect, SDR++)?"
+msgstr "API SDRplay встановлено, але приймачів у ньому немає. Чи під’єднано RSP і чи не відкрито його в іншій програмі (SDRconnect, SDR++)?"
+
+msgid "An SDRplay receiver is plugged in. FalconSDR talks to it through the free SDRplay API: install it once from sdrplay.com (it brings the driver too, no Zadig needed), then reload this page."
+msgstr "Під’єднано приймач SDRplay. FalconSDR працює з ним через безплатний API SDRplay: встановіть його один раз з sdrplay.com (драйвер входить до нього, Zadig не потрібен), потім перезавантажте цю сторінку."
+
+msgid "Download the SDRplay API"
+msgstr "Завантажити API SDRplay"
+
+msgid "Installed as a headless receiver: run its install line again on that computer - settings and recordings are kept."
+msgstr "Встановлено як приймач без графічного інтерфейсу: запустіть його команду встановлення ще раз на цьому комп’ютері. Налаштування та записи зберігаються."

@@ -39,6 +39,7 @@ AUTO = "auto"
 LANGUAGE_NAMES: dict[str, str] = {
     "en": "English",
     "pl": "Polski",
+    "uk": "Українська",
 }
 
 _ESCAPES = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
