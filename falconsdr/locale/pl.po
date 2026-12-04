@@ -3970,7 +3970,7 @@ msgid "TETRA (experimental)"
 msgstr "TETRA (eksperymentalne)"
 
 msgid "FM (wide)"
-msgstr "FM (szerokie)"
+msgstr "FM (szerokie, ±5 kHz)"
 
 msgid "build in Add-ons"
 msgstr "zbuduj w Dodatkach"

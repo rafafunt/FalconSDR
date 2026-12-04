@@ -51,7 +51,7 @@
     "start_hz": 144000000,
     "stop_hz": 146000000,
     "step_hz": 12500,
-    "modulation": "FM"
+    "modulation": "NFM"
   },
   {
     "id": "ham_70cm",
@@ -60,7 +60,7 @@
     "start_hz": 430000000,
     "stop_hz": 440000000,
     "step_hz": 12500,
-    "modulation": "FM"
+    "modulation": "NFM"
   },
   {
     "id": "aprs_144800",
