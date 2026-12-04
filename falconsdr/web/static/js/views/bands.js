@@ -2,10 +2,10 @@
 import { carrierHz, fmtChannel, fmtMHz, formDialog, h, icon, mount, select, slider, t, toggle } from '../core.js';
 import { S, cfg } from '../state.js';
 
-export const MODULATIONS = ['AM', 'NFM', 'WFM', 'SSB', 'DMR', 'YSF', 'TETRA'];
+export const MODULATIONS = ['AM', 'NFM', 'FM', 'WFM', 'SSB', 'DMR', 'YSF', 'TETRA'];
 const DIGITAL = ['DMR', 'YSF'];
 export const isDigitalMod = (m) => ['DMR', 'YSF', 'TETRA'].includes(m);
-export const modLabel = (m) => (m === 'YSF' ? 'C4FM (YSF)' : m === 'TETRA' ? t('TETRA (experimental)') : m);
+export const modLabel = (m) => (m === 'YSF' ? 'C4FM (YSF)' : m === 'FM' ? t('FM (wide)') : m === 'TETRA' ? t('TETRA (experimental)') : m);
 
 // Digital voice is an optional add-on (Settings → Digital voice): until it is
 // installed DMR/C4FM show greyed out, and picking one leads there instead.

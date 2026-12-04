@@ -19,6 +19,7 @@ class ScannerState(str, Enum):
 class Modulation(str, Enum):
     AM = "AM"
     NFM = "NFM"
+    FM = "FM"    # wide FM (+/-5 kHz deviation, 16 kHz channel): amateur 2 m/70 cm, GMRS, marine - see dsp._demod_fm
     WFM = "WFM"
     SSB = "SSB"  # user-facing only - resolve_ssb_sideband() turns this into USB/LSB
     USB = "USB"

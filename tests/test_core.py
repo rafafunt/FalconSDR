@@ -3687,5 +3687,104 @@ class QualityScoreTest(_LibCase):
         self.assertEqual([r.quality for r in recs], before)
 
 
+class WideFmTest(unittest.TestCase):
+    """FM (wide): discriminated at 25 kS/s behind a 16 kHz channel filter, so +/-5 kHz deviation (amateur, GMRS,
+    marine) is not cut by NFM's 12.5 kS/s decimation; narrowband signals come out the same as NFM."""
+    FS, BLK, AUDIO = 600_000, 18_000, 12500
+
+    def _demod(self, mod, dev, secs=2.0, tone=1000.0, offset=5000.0, interferer=None):
+        import numpy as np
+        from falconsdr.dsp import Demodulator
+        rng = np.random.default_rng(1)
+        n = int(self.FS * secs) // self.BLK * self.BLK
+        t = np.arange(n) / self.FS
+        iq = 0.3 * np.exp(1j * (2 * np.pi * offset * t + (dev / tone) * np.sin(2 * np.pi * tone * t)))
+        if interferer is not None:                          # (offset from the wanted carrier in Hz, amplitude)
+            df, amp = interferer
+            iq = iq + amp * np.exp(1j * (2 * np.pi * (offset + df) * t + (2500 / 700.0) * np.sin(2 * np.pi * 700.0 * t)))
+        iq = (iq + 0.002 * (rng.standard_normal(n) + 1j * rng.standard_normal(n))).astype(np.complex64)
+        d = Demodulator(self.FS, self.AUDIO)
+        out = np.concatenate([d.demod(iq[i:i + self.BLK], mod, offset) for i in range(0, n, self.BLK)])
+        return out[self.AUDIO // 2:]                        # skip the AGC settling
+
+    @staticmethod
+    def _thd(audio, tone=1000.0, rate=12500):
+        import numpy as np
+        spec = np.abs(np.fft.rfft(audio * np.hanning(audio.size))) ** 2
+        f = np.fft.rfftfreq(audio.size, 1 / rate)
+        band = lambda c: spec[np.abs(f - c) < 25].sum()
+        return float(100 * np.sqrt(sum(band(k * tone) for k in range(2, 6)) / band(tone)))
+
+    def test_wide_deviation_is_not_distorted(self) -> None:
+        from falconsdr.models import Modulation
+        nfm, fm = self._thd(self._demod(Modulation.NFM, 5000)), self._thd(self._demod(Modulation.FM, 5000))
+        self.assertLess(fm, 1.0, (nfm, fm))
+        self.assertGreater(nfm, 2 * fm, (nfm, fm))          # the case FM exists for
+
+    def test_narrowband_sounds_the_same_as_nfm(self) -> None:
+        import numpy as np
+        from falconsdr.models import Modulation
+        a, b = self._demod(Modulation.NFM, 2500), self._demod(Modulation.FM, 2500)
+        self.assertLess(self._thd(b), 1.0)
+        rms = lambda x: 20 * np.log10(np.sqrt(np.mean(x ** 2)))
+        self.assertLess(abs(rms(a) - rms(b)), 1.0, (rms(a), rms(b)))   # same level after the AGC
+
+    def test_a_channel_two_steps_away_stays_out(self) -> None:
+        """A neighbour 25 kHz away, 10 dB stronger, must not capture the discriminator."""
+        from falconsdr.models import Modulation
+        clean = self._thd(self._demod(Modulation.FM, 5000))
+        with_neighbour = self._thd(self._demod(Modulation.FM, 5000, interferer=(25_000, 0.95)))
+        self.assertLess(with_neighbour, max(2.0, 3 * clean), (clean, with_neighbour))
+
+    def test_silence_reset_and_switching_modulation_stay_finite(self) -> None:
+        import numpy as np
+        from falconsdr.dsp import Demodulator
+        from falconsdr.models import Modulation
+        d = Demodulator(2_400_000, 12_500)
+        for mod in (Modulation.FM, Modulation.AM, Modulation.FM, Modulation.NFM, Modulation.FM):
+            out = d.demod(np.zeros(8192, dtype=np.complex64), mod, 5000.0)
+            self.assertTrue(np.all(np.isfinite(out)))
+        d.reset()
+        self.assertTrue(np.all(np.isfinite(d.demod(np.zeros(8192, dtype=np.complex64), Modulation.FM, 0.0))))
+
+    def test_a_strong_neighbour_15_khz_away_does_no_worse_than_nfm(self) -> None:
+        """US 2 m spacing: a neighbour 20 dB stronger must not hurt FM more than NFM (the filter cutoff trade-off)."""
+        import numpy as np
+        from falconsdr.models import Modulation
+
+        def sinad(audio, tone=1000.0, rate=12500):
+            spec = np.abs(np.fft.rfft(audio * np.hanning(audio.size))) ** 2
+            f = np.fft.rfftfreq(audio.size, 1 / rate)
+            fund = spec[np.abs(f - tone) < 25].sum()
+            return float(10 * np.log10(fund / (spec[(f > 100) & (f < 3500)].sum() - fund)))
+        nb = (15_000, 10.0)                                  # +20 dB
+        nfm, fm = sinad(self._demod(Modulation.NFM, 5000, interferer=nb)), sinad(self._demod(Modulation.FM, 5000, interferer=nb))
+        self.assertGreaterEqual(fm, nfm - 1.0, (nfm, fm))
+
+    def test_switching_between_wfm_and_fm_keeps_block_lengths(self) -> None:
+        """WFM and FM resample their audio from different rates: they must not share one resampler."""
+        import numpy as np
+        from falconsdr.dsp import Demodulator
+        from falconsdr.models import Modulation
+        fs, blk = 2_400_000, 72_000                          # 30 ms -> 375 audio samples
+        iq = (0.3 * np.exp(1j * 2 * np.pi * 5000 * np.arange(blk * 8) / fs)).astype(np.complex64)
+        d = Demodulator(fs, 12_500)
+        lengths = [d.demod(iq[i * blk:(i + 1) * blk], mod, 5000.0).size
+                   for i, mod in enumerate((Modulation.WFM,) * 2 + (Modulation.FM,) * 3 + (Modulation.WFM,) * 3)]
+        # The first block after a switch is a little short while that resampler fills (as for any modulation change);
+        # a shared resampler gave 47 or 3000 samples per block.
+        self.assertTrue(all(abs(n - 375) <= 25 for n in lengths), lengths)
+        self.assertTrue(all(abs(n - 375) <= 2 for n in lengths[3:5] + lengths[6:]), lengths)
+
+    def test_a_tiny_block_returns_empty_audio(self) -> None:
+        import numpy as np
+        from falconsdr.dsp import Demodulator
+        from falconsdr.models import Modulation
+        d = Demodulator(2_400_000, 12_500)
+        for n in (1, 50, 72_000, 1):
+            out = d.demod(np.ones(n, dtype=np.complex64), Modulation.FM, 0.0)
+            self.assertTrue(np.all(np.isfinite(out)))
+
+
 if __name__ == "__main__":
     unittest.main()

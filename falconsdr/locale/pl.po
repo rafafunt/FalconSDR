@@ -3969,6 +3969,9 @@ msgstr "Odśwież listę urządzeń"
 msgid "TETRA (experimental)"
 msgstr "TETRA (eksperymentalne)"
 
+msgid "FM (wide)"
+msgstr "FM (szerokie)"
+
 msgid "build in Add-ons"
 msgstr "zbuduj w Dodatkach"
 
