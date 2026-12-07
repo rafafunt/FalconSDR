@@ -25,14 +25,14 @@ import numpy as np
 
 from . import __version__, antenna_range, autostart, digital_voice, i18n, military_presets, schedule, sdr_probe, storage
 from .audio_transcode import ffmpeg_available
-from .config import DEFAULT_RECORDINGS_DIR, AppConfig, ScheduleEntry, VfoRangeConfig, _from_dict
+from .config import CONFIG_DIR, DEFAULT_RECORDINGS_DIR, AppConfig, ScheduleEntry, VfoRangeConfig, _from_dict
 from .models import BlacklistEntry, Channel, Modulation, snap_airband_hz
 from .playback.index import Library
 from .playback.transcription_availability import is_transcription_installed
 from . import sdr_native
 from .addons.manager import AddonManager
 from .addons import tetra as tetra_addon
-from .notifier import Notifier, clean_channel, clean_rule, mask
+from .notifier import Notifier, clean_channel, clean_options, clean_rule, mask, normalize, place, preview
 from .updates import UpdateChecker
 from .scanner_engine import AUDIO_RATE, ScannerEngine, SharedFrequencies
 from .sdr_backend import HAVE_SOAPY, RTLTCP_DRIVER, device_family, device_method, enumerate_devices
@@ -43,6 +43,18 @@ _AUDIO_QUEUE_SIZE = 50
 _LOG_SIZE = 100
 _SPECTRUM_POINTS = 600
 _WORKER_STALE_S = 30.0
+
+
+def _lan_ip() -> str:
+    """This computer's address in its local network (the interface a default route would use); no packet is sent."""
+    import socket
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("10.255.255.255", 1))
+            ip = sock.getsockname()[0]
+        return "" if ip.startswith("127.") else ip
+    except OSError:
+        return ""
 
 
 def _coerce(current: Any, value: Any) -> Any:
@@ -155,10 +167,15 @@ class Controller:
         self.library = Library(self.config, self.open_recording_paths, self.freq_names)
         self.addons = AddonManager(self.config, self.log, self._addon_ended)
         self.updates = UpdateChecker(self.config)
-        self.notifier = Notifier(self.config, lambda: (float(self.config.location.home_lat or 0), float(self.config.location.home_lon or 0)))
+        self.web: dict = {}      # {"mode": "local"|"server", "host", "port"} - main.py; notification links are built from it
+        normalize(self.config.notify)
+        self.notifier = Notifier(self.config, self._home, folders=self._folder_freqs, link_base=self.notify_link_base,
+                                 recording_info=self.library.recording_info, transcriber_ready=self._transcriber_ready,
+                                 probe=self._notify_probe, state_file=CONFIG_DIR / "notify_state.json")
         self.addons.hub.on_event = self.notifier.on_message
-        self.addons.on_failed = lambda _id, why: self.notifier.on_system("addon_failed", why)
-        self.library.on_transcript = self.notifier.on_transcript
+        self.addons.on_failed = lambda _id, why: self.notifier.on_system("addon_failed", why, _id)
+        self.library.on_transcript = lambda freq_hz, text, rel, status: self.notifier.on_transcript(
+            freq_hz, text, str(self.library.root / rel), rel, status, self.freq_names().get(round(freq_hz / 1000), ""))
         self._held: set[int] = set()            # receivers an external add-on holds (antenna_range.device_ranges reads it)
         self.config._held_dongles = self._held
         self._addon_dongles: dict[str, int] = {}     # running external add-on -> the receiver it holds
@@ -521,13 +538,17 @@ class Controller:
 
     # -- engine signal handlers (engine threads) ------------------------------
     def _set_live(self, k: int, **values: Any) -> None:
-        lost = False
+        lost = back = False
         with self._lock:
             if k < len(self._lives):
-                lost = values.get("state") == "RECONNECTING" and self._lives[k].get("state") != "RECONNECTING"
+                before = self._lives[k].get("state")
+                lost = values.get("state") == "RECONNECTING" and before != "RECONNECTING"
+                back = before == "RECONNECTING" and values.get("state") in ("CALCULATE_NEXT_FREQ", "TUNING", "SCANNING", "SIGNAL_DETECTED", "LINGER")
                 self._lives[k].update(values)
         if lost:
-            self.notifier.on_system("receiver_lost", i18n.tr("Receiver {n} lost its connection - reconnecting.").format(n=k + 1))
+            self.notifier.on_system("receiver_lost", i18n.tr("Receiver {n} lost its connection - reconnecting.").format(n=k + 1), f"receiver {k + 1}")
+        elif back:
+            self.notifier.on_system("receiver_back", i18n.tr("Receiver {n} is working again.").format(n=k + 1), f"receiver {k + 1}")
 
     def _notify_recording(self, path: str) -> None:
         from .playback.organizer import parse_filename
@@ -535,7 +556,11 @@ class Controller:
         if parsed is None or not parsed.freq_khz:
             return
         names = self.freq_names()
-        self.notifier.on_recording(parsed.freq_khz * 1000, names.get(parsed.freq_khz, ""), str(path))
+        try:
+            rel = self.library.relative(Path(path))
+        except ValueError:
+            rel = ""
+        self.notifier.on_recording(parsed.freq_khz * 1000, names.get(parsed.freq_khz, ""), str(path), rel)
 
     def _on_spectrum(self, k: int, freqs: Any, db: Any, trigger_dbfs: float, custom: bool) -> None:
         if k != self._audible:
@@ -674,7 +699,99 @@ class Controller:
     # -- notifications (notifier.py) ---------------------------------------------------------------------------
     def notify_state(self) -> dict:
         n = self.config.notify
-        return {"enabled": n.enabled, "channels": mask(n.channels), "rules": n.rules, "recent": self.notifier.since(0)[-30:]}
+        auto_url, auto_label = self.notify_link_base(automatic=True)
+        return {"enabled": n.enabled, "channels": mask(n.channels), "rules": n.rules, "options": n.options,
+                "recent": self.notifier.since(0)[-30:], "counts": self.notifier.counts(),
+                "link_auto": {"url": auto_url, "label": auto_label, "mode": self.web.get("mode", "local")},
+                "folders": sorted({c.folder for c in self.channels if c.folder}, key=str.lower),
+                "transcription": self.config.transcription.enabled, "transcriber_online": self._transcriber_ready()}
+
+    def _home(self) -> tuple[float, float]:
+        return float(self.config.location.home_lat or 0), float(self.config.location.home_lon or 0)
+
+    def _folder_freqs(self) -> dict[str, list[int]]:
+        out: dict[str, list[int]] = {}
+        for c in self.channels:
+            if c.folder:
+                out.setdefault(c.folder, []).append(int(c.freq_hz))
+        return out
+
+    def _transcriber_ready(self) -> bool:
+        """Some computer with Whisper is online and transcribes for this library: a recording's notice may wait for it."""
+        if not self.config.transcription.enabled:
+            return False
+        now = time.time()
+        with self._lock:
+            infos = dict(self.workers)
+        return any(now - info.get("last_seen", 0) < _WORKER_STALE_S and info.get("installed") and self.worker_settings(name)["transcribe"]
+                   for name, info in infos.items())
+
+    def _notify_probe(self) -> dict:
+        """What the notifier checks once a minute: free space for the recordings and the transcribing computers."""
+        import shutil
+        try:
+            free = shutil.disk_usage(self.library.root).free / 1e9
+        except OSError:
+            free = None
+        now = time.time()
+        with self._lock:
+            infos = dict(self.workers)
+        workers = {name: now - info.get("last_seen", 0) < _WORKER_STALE_S for name, info in infos.items()
+                   if not info.get("embedded") and info.get("installed") and self.worker_settings(name)["transcribe"]}
+        return {"disk_free_gb": free, "workers": workers}
+
+    def remember_address(self, url: str) -> None:
+        """Kept in the config so the links are right after a restart too, before any device has come by."""
+        o = self.config.notify.options
+        if o.get("seen") != url:
+            o["seen"] = url
+            self.config.save()
+
+    def notify_link_base(self, automatic: bool = False) -> tuple[str, str]:
+        """(address, label) for the "listen" link in notifications. A server is reached at its address in the
+        home network; a local FalconSDR only on its own computer; a custom address (a VPN) wherever that works."""
+        o = self.config.notify.options or {}
+        if not automatic:
+            if o.get("link") == "off":
+                return "", ""
+            if o.get("link") == "custom" and o.get("link_url"):
+                return o["link_url"], i18n.tr("Listen in FalconSDR")
+        port = self.web.get("port")
+        if not port:
+            return "", ""
+        if self.web.get("mode") != "server":
+            return f"http://127.0.0.1:{port}", i18n.tr("Listen in FalconSDR (on this computer)")
+        if o.get("seen"):          # where a device last opened the Notifications page (server.py _note_address)
+            return o["seen"], i18n.tr("Listen in FalconSDR (home network)")
+        host = self.web.get("host", "")
+        ip = host if host not in ("", "0.0.0.0", "::") else _lan_ip()
+        return (f"http://{ip}:{port}", i18n.tr("Listen in FalconSDR (home network)")) if ip else ("", "")
+
+    def notify_preview(self, raw: dict) -> dict:
+        """What a rule would have done in the last 24 hours (the rule editor's "Try it")."""
+        rule = clean_rule(raw, {c["id"] for c in self.config.notify.channels})
+        since = time.time() - 86400
+        source = rule["source"]
+        if source == "message":
+            history = [(float(e.get("ts", 0)), e) for e in self.addons.hub.since(0, limit=100000) if float(e.get("ts", 0)) >= since]
+        elif source in ("recording", "transcript"):
+            names = self.freq_names()
+            history = []
+            for ts, e in self.library.recent_events(since):
+                e["name"] = names.get(round(e["freq_hz"] / 1000), "")
+                if source == "transcript":
+                    if not e.get("transcript"):
+                        continue
+                    e["text"] = e["transcript"]
+                    e["summary"] = f"{place(e['freq_hz'], e['name'])}: {e['text'][:200]}"
+                else:
+                    e["summary"] = place(e["freq_hz"], e["name"])
+                history.append((ts, e))
+        else:
+            return {"available": False, "hours": 24}
+        history.sort(key=lambda h: h[0])
+        folders = self._folder_freqs() if rule.get("folder") else {}
+        return {"available": True, "hours": 24, "events": len(history), **preview(rule, history, self._home(), folders)}
 
     def notify_save(self, body: dict) -> dict:
         n = self.config.notify
@@ -682,7 +799,9 @@ class Controller:
         channels = [clean_channel(c, old.get(c.get("id"))) for c in body.get("channels", []) if isinstance(c, dict)][:20]
         ids = {c["id"] for c in channels}
         rules = [clean_rule(r, ids) for r in body.get("rules", []) if isinstance(r, dict)][:50]
-        n.enabled, n.channels, n.rules = bool(body.get("enabled", n.enabled)), channels, rules
+        options = clean_options(body["options"]) if isinstance(body.get("options"), dict) else n.options
+        options["seen"] = n.options.get("seen", "")          # the server's own observation, never the page's copy
+        n.enabled, n.channels, n.rules, n.options = bool(body.get("enabled", n.enabled)), channels, rules, options
         self.config.save()
         return self.notify_state()
 

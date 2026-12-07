@@ -974,9 +974,10 @@ class NotifyTest(unittest.TestCase):
         sent = []
         import threading
         done = threading.Event()
-        def sender(channel, title, message, payload):
+        def sender(channel, title, message, payload, extras=None):
             sent.append((channel["name"], title, message))
             done.set()
+            return ""
         return cfg, Notifier(cfg, sender=sender), sent, done
 
     def test_a_match_is_sent_once_per_cooldown_and_per_device(self) -> None:
@@ -1016,10 +1017,12 @@ class NotifyTest(unittest.TestCase):
         n = Notifier(cfg, sender=lambda *a: None)
         for _ in range(8):                                                  # eight transmissions in a few seconds
             n.on_recording(121_500_000, "", "/x.wav")
+        n.settle()
         self.assertEqual(len(n.since(0)), 1)
         for key in list(n._cooldown):                                       # the quiet period passes
             n._cooldown[key] -= MIN_COOLDOWN_S + 1
         n.on_recording(121_500_000, "", "/x.wav")
+        n.settle()
         items = n.since(0)
         self.assertEqual(len(items), 2)
         self.assertIn("+7 ", items[1]["message"])             # in whichever language is set
@@ -1034,6 +1037,31 @@ class NotifyTest(unittest.TestCase):
         own = webhook_body("http://192.168.1.5:8123/hook", "Alert", "m", {"rule": "x"})
         self.assertEqual((own["title"], own["rule"]), ("Alert", "x"))
         self.assertIn("title", webhook_body("https://discord.com.evil.example/api/webhooks/1/a", "t", "m", {}))   # not Discord
+        self.assertIn("text", webhook_body("https://chat.example.org/hooks/x", "t", "m", {}, {"format": "slack"}))   # Mattermost etc.
+        self.assertIn("title", webhook_body("https://hooks.slack.com/services/x", "t", "m", {}, {"format": "falconsdr"}))
+        card = webhook_body("https://x.example/wf", "Alert", "m", {}, {"format": "teams"})["attachments"][0]
+        self.assertEqual((card["contentType"], card["content"]["body"][1]["text"]), ("application/vnd.microsoft.card.adaptive", "m"))
+
+    def test_pagerduty_channel(self) -> None:
+        from falconsdr.notifier import PAGERDUTY_URL, clean_channel, webhook_body
+        with self.assertRaises(ValueError):
+            clean_channel({"type": "webhook", "settings": {"format": "pagerduty"}})            # no integration key
+        c = clean_channel({"type": "webhook", "settings": {"format": "pagerduty", "secret": "R0UT", "severity": "bogus"}})
+        self.assertEqual((c["settings"]["url"], c["settings"]["severity"]), (PAGERDUTY_URL, "warning"))
+        body = webhook_body(c["settings"]["url"], "Fuel", "SP-LWA", {"rule": "r", "source": "message", "event": {"x": 1}}, c["settings"])
+        self.assertEqual((body["routing_key"], body["event_action"], body["payload"]["summary"], body["payload"]["severity"]),
+                         ("R0UT", "trigger", "Fuel: SP-LWA", "warning"))
+        self.assertEqual(webhook_body("u", "t", "m", {"source": "test"}, c["settings"])["payload"]["severity"], "info")
+
+    def test_json_template_is_checked_and_filled_safely(self) -> None:
+        from falconsdr.notifier import clean_channel, webhook_body
+        for bad in ("", "{not json", '{"a": "{{nope}}"}'):
+            with self.assertRaises(ValueError, msg=bad):
+                clean_channel({"type": "webhook", "settings": {"url": "http://h/x", "format": "template", "template": bad}})
+        s = clean_channel({"type": "webhook", "settings": {"url": "http://h/x", "format": "template", "secret": "K",
+                           "template": '{"t": "{{title}}: {{message}}", "f": "{{frequency_mhz}}", "e": "{{event}}", "k": ["{{ secret }}"]}'}})["settings"]
+        body = webhook_body("http://h/x", 'A "quote" }', "{{secret}}", {"rule": "r", "source": "recording", "event": {"freq_hz": 121_500_000}}, s)
+        self.assertEqual(body, {"t": 'A "quote" }: {{secret}}', "f": 121.5, "e": {"freq_hz": 121_500_000}, "k": ["K"]})   # a message never expands a field
 
     def test_channels_are_checked_and_secrets_stay_masked(self) -> None:
         from falconsdr.notifier import MASK, clean_channel, mask
@@ -1047,6 +1075,9 @@ class NotifyTest(unittest.TestCase):
         again = clean_channel({**shown}, saved)                            # the browser sends the mask back unchanged
         self.assertEqual(again["settings"]["token"], "123:ABC")
         self.assertEqual(clean_channel({**shown, "settings": {**shown["settings"], "token": "999:NEW"}}, saved)["settings"]["token"], "999:NEW")
+        pd = clean_channel({"type": "webhook", "settings": {"format": "pagerduty", "secret": "R0UT"}})
+        self.assertEqual(mask([pd])[0]["settings"]["secret"], MASK)
+        self.assertEqual(clean_channel(mask([pd])[0], pd)["settings"]["secret"], "R0UT")
 
     def test_the_http_channels_post_what_the_service_expects(self) -> None:
         import json
@@ -1073,6 +1104,153 @@ class NotifyTest(unittest.TestCase):
         self.assertEqual((p1, b1["topic"], b1["message"], h1["Authorization"]), ("/", "falcon", "Zażółć gęślą", "Bearer tk"))
         self.assertEqual((p2, b2["chat_id"], b2["text"]), ("/bot1:AB/sendMessage", "42", "T\nM"))
         self.assertEqual((p3, b3["rule"], h3["X-Key"]), ("/hook", "r", "s3"))
+
+    def test_rules_of_older_versions_and_typed_frequencies(self) -> None:
+        from falconsdr.notifier import matches, mhz, parse_freqs
+        old = self._rule(name="Odczyt czujnika przekracza wartość (ustaw ją poniżej)", freq_mhz=121.5)
+        self.assertEqual((old["name"], old["freqs"], old["delivery"], old["importance"]), ("Odczyt czujnika przekracza wartość", [121.5], "now", "normal"))
+        self.assertEqual(self._rule(name="Activity (set it below)")["name"], "Activity")
+        self.assertEqual(parse_freqs("121,5; 126.8, 130.875"), [121.5, 126.8, 130.875])
+        self.assertEqual((mhz(121_500_000), mhz(118_008_300)), ("121.500", "118.0083"))
+        r = self._rule(source="recording", freqs=[121.5], folder="TWR")
+        folders = {"TWR": [126_800_000]}
+        self.assertTrue(matches(r, "recording", {"freq_hz": 126_801_000}, folders=folders))      # a folder's channel
+        self.assertTrue(matches(r, "recording", {"freq_hz": 121_500_000}, folders=folders))      # or a listed frequency
+        self.assertFalse(matches(r, "recording", {"freq_hz": 130_000_000}, folders=folders))
+        disk = self._rule(source="system", event="disk_low", disk_gb=5)
+        self.assertTrue(matches(disk, "system", {"event": "disk_low", "free_gb": 3}))
+        self.assertFalse(matches(disk, "system", {"event": "disk_low", "free_gb": 30}))
+        lost = self._rule(source="system", event="receiver_lost")
+        self.assertTrue(matches(lost, "system", {"event": "receiver_back"}))
+        self.assertFalse(matches({**lost, "also_back": False}, "system", {"event": "receiver_back"}))
+
+    def _live(self, rules, **kw):
+        from falconsdr.config import AppConfig
+        from falconsdr.notifier import Notifier, clean_channel
+        cfg = AppConfig()
+        cfg.notify.enabled = True
+        cfg.notify.channels = [clean_channel({"id": "c1", "type": "webhook", "name": "hook", "settings": {"url": "http://127.0.0.1:9/x"}})]
+        cfg.notify.rules = rules
+        sent = []
+        return cfg, Notifier(cfg, sender=lambda c, title, msg, payload, extras=None: sent.append((title, msg, extras)) or "", **kw), sent
+
+    def test_speech_filter_and_waiting_for_the_transcript(self) -> None:
+        import time
+        info = {"/a.wav": {"duration": 6.0, "speech": 0.9}, "/noise.wav": {"duration": 9.0, "speech": 0.1}}
+        rule = self._rule(id="r1", name="Speech", source="recording", speech_only=True, transcript_wait_s=60, attach_audio=True)
+        cfg, n, sent = self._live([rule], recording_info=lambda path, measure: info.get(path, {}), transcriber_ready=lambda: True)
+        n.on_recording(121_500_000, "TWR", "/noise.wav", "noise.wav")
+        n.on_recording(121_500_000, "TWR", "/a.wav", "a.wav")
+        n.settle()
+        self.assertEqual(n.since(0), [])                                   # noise dropped, speech waits for its transcript
+        n.on_transcript(121_500_000, "LOT123 cleared to land", "/a.wav", "a.wav", "ok", "TWR")
+        time.sleep(0.2)
+        [item] = n.since(0)
+        self.assertIn("TWR · 121.500 MHz · 6 s", item["message"])
+        self.assertIn("LOT123 cleared to land", item["message"])
+        self.assertTrue(item["audio"])
+        self.assertEqual(sent[0][2]["audio"], "/a.wav")
+        n._cooldown.clear()                                                # the quiet period passes
+        n.on_recording(121_500_000, "TWR", "/a.wav", "b.wav")              # a transcript that never comes: sent when the wait ends
+        n.settle()
+        for waits in n._pending.values():
+            waits[0] = (*waits[0][:4], 0.0)
+        n._expire_waits(time.monotonic())
+        self.assertEqual(len(n.since(0)), 2)
+        from falconsdr.i18n import tr
+        self.assertIn(tr("(no transcript in time)"), n.since(0)[-1]["message"])
+        n._cooldown.clear()                                                # Whisper answered "no speech": not "late"
+        n.on_recording(121_500_000, "TWR", "/a.wav", "c.wav")
+        n.settle()
+        n.on_transcript(121_500_000, "", "/a.wav", "c.wav", "no_speech", "TWR")
+        self.assertNotIn(tr("(no transcript in time)"), n.since(0)[-1]["message"])
+
+    def test_quiet_hours_importance_and_summaries(self) -> None:
+        import time
+        from datetime import datetime
+        from falconsdr.notifier import in_quiet_hours
+        night = {"quiet": True, "quiet_from": "22:00", "quiet_to": "07:00", "quiet_mode": "skip"}
+        self.assertTrue(in_quiet_hours(night, datetime(2026, 1, 1, 23, 30)))
+        self.assertTrue(in_quiet_hours(night, datetime(2026, 1, 1, 6, 59)))
+        self.assertFalse(in_quiet_hours(night, datetime(2026, 1, 1, 7, 0)))
+        normal, high = self._rule(id="n", name="N", text_any="fuel"), self._rule(id="h", name="H", text_any="mayday", importance="high")
+        cfg, n, sent = self._live([normal, high])
+        cfg.notify.options = {**night, "quiet_from": "00:00", "quiet_to": "23:59"}
+        n.on_message({"addon": "acars", "text": "FUEL LOW", "summary": "a"})
+        n.on_message({"addon": "acars", "text": "MAYDAY", "summary": "b"})
+        time.sleep(0.2)
+        self.assertEqual([i["quiet"] for i in n.since(0)], [True, False])    # only the important one leaves the app
+        self.assertEqual([s[0] for s in sent], ["H"])
+        self.assertEqual(n.counts()["n"], {"matched": 1, "sent": 0})       # kept in the app is not "sent"
+        disk = self._rule(id="disk", name="Disk", source="system", event="disk_low", cooldown_s=3600)
+        cfg.notify.rules, cfg.notify.options = [disk], {}
+        for _minute in range(3):                                           # checked every minute while the disk stays low
+            n._dispatch("system", {"event": "disk_low", "free_gb": 1.0, "name": "disk"})
+        self.assertEqual(n.counts()["disk"], {"matched": 1, "sent": 1})
+        cfg.notify.options = {}
+        daily = self._rule(id="d", name="Activity", source="recording", delivery="daily")
+        cfg.notify.rules = [daily]
+        for f in (121_500_000, 121_500_000, 126_800_000):
+            n.on_recording(f, "", "/x.wav", "x.wav")
+        n.settle()
+        self.assertEqual(len(n.since(0)), 3)                                # counted, not sent one by one
+        self.assertTrue(n._flush_digest("daily", "Daily summary"))
+        time.sleep(0.2)
+        self.assertIn("Activity: 3× - 121.500 MHz ×2, 126.800 MHz", n.since(0)[-1]["message"])
+        self.assertIn("121.500 MHz ×2", sent[-1][2]["text"])
+
+    def test_a_long_recording_is_never_read_to_be_attached(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from falconsdr.notifier import TooLarge, audio_file
+        with tempfile.TemporaryDirectory() as d:
+            big = Path(d) / "2026-12-07_121500.wav"
+            with open(big, "wb") as f:
+                f.truncate(200 << 20)                                      # sparse: 200 MB on paper, nothing on disk
+            with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("read whole")), \
+                    mock.patch("falconsdr.audio_transcode.ffmpeg_exe", return_value=None), \
+                    mock.patch("subprocess.run", side_effect=AssertionError("transcoded")):
+                with self.assertRaises(TooLarge):
+                    audio_file(str(big), want_mp3=True, limit=50 << 20)
+
+    def test_a_refused_recording_still_sends_the_text(self) -> None:
+        import json
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from falconsdr.notifier import _test_tone, clean_channel, send
+        got = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                got.append((self.path, self.headers["Content-Type"], body))
+                refuse = self.path.endswith("sendAudio") or self.path.endswith("sendDocument")
+                self.send_response(413 if refuse else 200); self.end_headers(); self.wfile.write(b"too big" if refuse else b"{}")
+            def log_message(self, *a): pass
+        srv = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            ch = clean_channel({"type": "telegram", "settings": {"token": "1:AB", "chat_id": "42", "api_base": f"http://127.0.0.1:{srv.server_address[1]}"}})
+            note = send(ch, "T", "M", {}, {"audio": ("x.wav", _test_tone()), "link": "http://h:8765/#/recordings?play=a", "link_label": "Listen", "silent": True})
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        (p1, t1, b1), (p2, _t2, b2) = got
+        self.assertTrue(t1.startswith("multipart/form-data") and b'name="chat_id"' in b1)
+        self.assertIn("413", note)                                          # said in the results, the text went anyway
+        text = json.loads(b2)
+        self.assertEqual((p2, text["disable_notification"]), ("/bot1:AB/sendMessage", True))
+        self.assertIn("Listen: http://h:8765/#/recordings?play=a", text["text"])
+
+    def test_trying_a_rule_on_the_past(self) -> None:
+        from falconsdr.notifier import preview
+        rule = self._rule(source="recording", freqs=[121.5], speech_only=True, cooldown_s=300)
+        history = [(t, {"freq_hz": 121_500_000, "speech": s, "summary": "121.500 MHz", "rel": f"{t}.wav"})
+                   for t, s in ((0, 0.9), (60, 0.9), (120, 0.1), (400, 0.8))]
+        p = preview(rule, history)
+        self.assertEqual((p["matched"], p["sent"]), (3, 2))                 # noise out; the second one inside the cooldown
+        self.assertEqual(p["examples"][0]["rel"], "400.wav")
 
     def test_mqtt_publish_speaks_enough_of_the_protocol(self) -> None:
         import socket

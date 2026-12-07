@@ -343,6 +343,7 @@ class NotifyConfig:
     enabled: bool = False
     channels: list = field(default_factory=list)    # {id, type, name, enabled, settings}
     rules: list = field(default_factory=list)       # {id, name, enabled, source, channels, cooldown_s, ...}
+    options: dict = field(default_factory=dict)     # quiet hours, links, daily summary time (notifier.clean_options)
 
 
 @dataclass

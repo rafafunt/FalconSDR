@@ -12,6 +12,7 @@ Bearer token.
 from __future__ import annotations
 
 import hmac
+import re
 import json
 import mimetypes
 import os
@@ -162,6 +163,17 @@ def make_handler(app: App):
                 raise ValueError("Request too large")
             raw = self.rfile.read(length) if length else b""
             return json.loads(raw or b"{}")
+
+        def _note_address(self) -> None:
+            """The address another device opened the Notifications page at (not this computer): notification links use
+            it - a machine in several networks cannot tell which one the phone is in. Only there, not on every request:
+            two devices on two addresses polling would flip it (and write config.json) several times a second."""
+            host = self.headers.get("Host", "")
+            if (app.controller is None or app.mode != "server" or self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+                    or _host_without_port(host) in _LOOPBACK_HOSTS or not re.fullmatch(r"[A-Za-z0-9.\-]+(:\d{1,5})?|\[[0-9a-fA-F:]+\](:\d{1,5})?", host)):
+                return
+            scheme = "https" if self.headers.get("X-Forwarded-Proto") == "https" else "http"
+            app.controller.remember_address(f"{scheme}://{host}")
 
         def _route(self, method: str) -> None:
             url = urlparse(self.path)
@@ -417,6 +429,8 @@ def make_handler(app: App):
             if action == "recent":
                 self._json({"items": ctl.notifier.since(int((query.get("since") or ["0"])[0]))})
                 return
+            if self.command == "GET":
+                self._note_address()
             if self.command == "POST":
                 body = self._body()
                 if action == "save":
@@ -424,6 +438,9 @@ def make_handler(app: App):
                     return
                 if action == "test":
                     self._json({"error": ctl.notify_test(str(body.get("id", "")), body.get("channel"))})
+                    return
+                if action == "preview":
+                    self._json(ctl.notify_preview(body.get("rule") or {}))
                     return
             self._json(ctl.notify_state())
 
@@ -505,6 +522,14 @@ def make_handler(app: App):
                             offset=int(_qs(query, "offset", 0)), limit=min(int(_qs(query, "limit", 100)), 500)),
                 "pending": lib.pending_count(),
             })
+
+        def library_item(self, query: dict) -> None:
+            """One recording by id - a notification's "listen" link opens it."""
+            rel = str(_qs(query, "id", ""))
+            rec = lib.get(rel)
+            if rec is None:
+                return self._error(404, "No such recording")
+            self._json(lib.item(rel, rec, ctl.freq_names()))
 
         def library_ids(self, query: dict) -> None:
             self._json(lib.ids(**self._filters(query)))
@@ -760,6 +785,7 @@ def make_handler(app: App):
         ("GET", "/api/notify/recent"): Handler.notify,
         ("POST", "/api/notify/save"): Handler.notify,
         ("POST", "/api/notify/test"): Handler.notify,
+        ("POST", "/api/notify/preview"): Handler.notify,
         ("GET", "/api/addons"): Handler.addons,
         ("GET", "/api/addons/events"): Handler.addons,
         ("GET", "/api/addons/stats"): Handler.addons,
@@ -778,6 +804,7 @@ def make_handler(app: App):
         ("GET", "/api/client/status"): Handler.client_status,
         ("POST", "/api/client/disconnect"): Handler.client_disconnect,
         ("GET", "/api/library"): Handler.library,
+        ("GET", "/api/library/item"): Handler.library_item,
         ("GET", "/api/library/ids"): Handler.library_ids,
         ("GET", "/api/library/facets"): Handler.facets,
         ("GET", "/api/library/stats"): Handler.stats,

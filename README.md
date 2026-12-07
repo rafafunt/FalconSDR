@@ -45,9 +45,10 @@ headless receiver you listen to from any phone or PC on your network.
   **rtl_433** sensors (weather stations, thermometers, tyre pressure, meters,
   door and alarm sensors…) as separate programs. Everything decoded lands on
   the **Messages** page with search, filters, a map link and statistics.
-- **Notifications** with rules ("a sensor below 0 °C", "a word in an ACARS
-  message", "a receiver lost") to ntfy, Telegram, Discord/Slack and other
-  webhooks or MQTT. Nothing is sent until you add a channel.
+- **Notifications** with rules ("speech on 121.5", "a word in a transcript", "a sensor
+  below 0 °C", "a receiver lost") to ntfy, Telegram, Discord, Slack, Microsoft Teams,
+  PagerDuty, any webhook with your own JSON template (Gotify, Pushover, Signal...) or MQTT -
+  with the recording attached, the transcript, a link to listen, quiet hours and summaries. Nothing is sent until you add a channel.
 - A **schedule** per receiver: scan some bands in some hours, run an add-on in
   others. Details: [docs/addons.md](docs/addons.md).
 

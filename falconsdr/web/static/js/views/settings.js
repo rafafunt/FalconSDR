@@ -10,10 +10,10 @@ import { modLabel, modOptions } from './bands.js';
 
 // Transcription and digital voice are add-ons: they live on the Add-ons page (same component, scope 'addons').
 const ADDON_SECTIONS = [
-  ['decoders', () => t('Decoders & tools')],
-  ['transcription', () => t('Transcription & computers')],
-  ['digital', () => t('Digital voice (DMR, C4FM)')],
-  ['notify', () => t('Notifications')],
+  ['decoders', () => t('Decoders & tools'), 'tower'],
+  ['transcription', () => t('Transcription & computers'), 'mic'],
+  ['digital', () => t('Digital voice (DMR, C4FM)'), 'binary'],
+  ['notify', () => t('Notifications'), 'bell'],
 ];
 const SECTIONS = [
   ['recording', () => t('Recording')],
@@ -88,7 +88,7 @@ export function settingsView(root, hash, scope = 'settings') {
   let dead = false;
   const cards = {};
   const visible = (scope === 'addons' ? ADDON_SECTIONS : SECTIONS).filter(([k]) => (k !== 'connect' || S.settings.mode === 'local') && (k !== 'updates' || !S.settings.capabilities.demo));   // the online demo has nothing to update
-  const nav = h('nav', visible.map(([k, label]) => h('a', { href: `#/${scope}/${k}`, onclick: (e) => { e.preventDefault(); cards[k].scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, label())));
+  const nav = h('nav', visible.map(([k, label, ic]) => h('a', { href: `#/${scope}/${k}`, onclick: (e) => { e.preventDefault(); cards[k].scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, ic ? icon(ic) : null, label())));
   const content = h('div.col', { style: { gap: '16px' } });
   mount(root, h('div.page', h('div.page-head', h('h1', scope === 'addons' ? t('Add-ons') : t('Settings'))),
     h('div.settings', nav, content)));

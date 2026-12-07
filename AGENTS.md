@@ -561,7 +561,13 @@ Gotchas 1, 2 and 26 are retired (Qt UI, PortAudio playback) and their numbers ar
     there is no "no limit"), 6/min per rule; swallowed matches are counted in the next notice; sends run on the notifier's
     own thread, never on a decoder, engine or HTTP thread. **Channels hold secrets**: `token`/`password`/`header_value` are
     masked (`MASK`) on the way out and an unchanged mask keeps the stored value, so `notify` is not patchable through
-    `/api/config` or `/api/settings` (own `/api/notify*`). Discord/Slack webhooks get their own JSON (`webhook_body`).
+    `/api/config` or `/api/settings` (own `/api/notify*`). A webhook's `format` picks its JSON (`webhook_body`: auto/Slack/Discord/Teams/PagerDuty/own template); a template is
+    filled in the *parsed* JSON, never as text, and a filled value is never expanded again (else a decoded message could pull `{{secret}}`).
+    **Recording notices are prepared on the notifier's timer thread** (speech/length via `Library.recording_info`, waiting for
+    the transcript via `on_transcript` of every status), never on an engine thread. An attached recording (Telegram, ntfy,
+    Discord only) that the service refuses with a 4xx falls back to the text; the "listen" link is the LAN address only in
+    server mode (local mode = this computer only, a custom address for a VPN). An attachment is sized before it is read
+    (gotcha 52). The rule editor updates its objects in place on every save: `tests/notify_ui/run.sh` (real Chrome).
     rtl_433: `sensors.py` classifies devices and names readings so Messages, Statistics and the rule editor need no per-type
     code. **Remote controls and key fobs are dropped unless `remotes` is on, and their codes (`SECRET`) are never stored.**
     `ALIASES`: Nexus-T is read as `Rubicson-Temperature` (one device). `-R` means "only these", so the defaults are named

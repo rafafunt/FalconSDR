@@ -67,7 +67,7 @@ class Library:
         freq_names: Callable[[], dict[int, str]],
     ) -> None:
         self.config = config
-        self.on_transcript = None     # (freq_hz, text, relative path): the Notifier
+        self.on_transcript = None     # (freq_hz, text, relative path, status) of every finished transcription: the Notifier
         self._open_paths = open_paths
         self._freq_names = freq_names
         self._lock = threading.RLock()
@@ -331,6 +331,53 @@ class Library:
             with self._lock:
                 self._version += 1
                 self._stats_version += 1
+
+    # -- for notifications (notifier.py) ------------------------------------------
+    def relative(self, path: Path) -> str:
+        """A recording's library id; ValueError if it is not under the recordings folder."""
+        return self._rel(path)
+
+    def recording_info(self, path: str, measure: bool) -> dict:
+        """duration/speech (measured now when `measure` and not yet done - a notification rule waits for it) and the
+        transcript status/text if there is one. Called on the notifier's thread, never the engine's."""
+        try:
+            rel = self._rel(Path(path))
+        except (ValueError, OSError):
+            return {}
+        with self._lock:
+            rec = self._recs.get(rel)
+        if rec is None:
+            return {}
+        q = rec.quality
+        if measure and (q is None or q.version < ANALYSIS_VERSION):
+            q = analyze_wav(rec.path)
+            with self._lock:
+                rec.quality = q
+                self.quality.put(rec.key, q)
+                self._dirty = True
+                self._version += 1
+                self._stats_version += 1
+        out: dict = {}
+        if q is not None and q.readable:
+            out.update(duration=q.duration_sec, speech=q.speech_prob)
+        t = rec.transcript
+        if t is not None:
+            out.update(transcript_status=t.status, transcript=t.text if t.status in ("ok", "low_confidence") else "")
+        return out
+
+    def recent_events(self, since: float) -> list[tuple[float, dict]]:
+        """Recordings since a unix time as notification events (a rule's "try it on the last 24 hours")."""
+        with self._lock:
+            recs = [(rel, r) for rel, r in self._recs.items() if r.dt_utc.timestamp() >= since and r.freq_khz != MANUAL_FREQ_KHZ]
+        out = []
+        for rel, r in recs:
+            e = {"freq_hz": r.freq_khz * 1000, "rel": rel}
+            if r.quality is not None and r.quality.readable:
+                e.update(duration=r.quality.duration_sec, speech=r.quality.speech_prob)
+            if r.transcript is not None and r.transcript.status in ("ok", "low_confidence"):
+                e["transcript"] = r.transcript.text
+            out.append((r.dt_utc.timestamp(), e))
+        return out
 
     # -- reading ----------------------------------------------------------
     def get(self, rel: str) -> Optional[Recording]:
@@ -707,9 +754,9 @@ class Library:
             if rec.transcript.status != "error" and rec.transcript.language != old_lang:
                 self._version += 1
             done = (rec.freq_khz, rec.transcript.text, rec.transcript.status) if self.on_transcript else None
-        if done and done[2] in ("ok", "low_confidence") and done[1]:
+        if done:
             try:
-                self.on_transcript(done[0] * 1000, done[1], rel)
+                self.on_transcript(done[0] * 1000, done[1], rel, done[2])
             except Exception:  # noqa: BLE001 - a listener must never break the worker protocol
                 pass
         return True

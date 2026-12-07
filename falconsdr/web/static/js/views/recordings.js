@@ -35,6 +35,12 @@ export function transcriptStatus(tr, queued) {
 
 export function recordingsView(root) {
   const offs = [];
+  // #/recordings?play=<id>: a notification's "listen" link - this recording, at the top of an unfiltered list.
+  const playId = (location.hash.match(/[?&]play=([^&]+)/) || [])[1];
+  if (playId) {
+    Object.assign(F, { sel: [], q: '', range: 'all', minq: 0, sort: 'new' });
+    history.replaceState(null, '', '#/recordings');
+  }
   const preset = sessionStorage.getItem('openFreq');  // from Statistics
   if (preset) {
     F.sel = [preset];
@@ -68,6 +74,12 @@ export function recordingsView(root) {
   const main = h('section.card', toolbar, statusLine, recordingNow, bulk, list, more, player);
 
   mount(root, h('div.page', h('div.page-head', h('h1', t('Recordings'))), h('div.library', aside, main)));
+
+  if (playId) {
+    api.get('/api/library/item' + qs({ id: decodeURIComponent(playId) }))
+      .then((it) => { if (!document.contains(list)) return; if (!list.querySelector(`.rec[data-id="${CSS.escape(it.id)}"]`)) list.prepend(row(it)); open(it); })
+      .catch(() => toast(t('This recording is no longer in the library.')));
+  }
 
   const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting) && items.length < total) load(); });
   io.observe(more);

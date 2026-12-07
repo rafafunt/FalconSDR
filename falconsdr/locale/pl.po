@@ -4283,3 +4283,516 @@ msgstr "Pobierz SDRplay API"
 
 msgid "Installed as a headless receiver: run its install line again on that computer - settings and recordings are kept."
 msgstr "Zainstalowany jako odbiornik-serwer: uruchom ponownie jego polecenie instalacji na tym komputerze - ustawienia i nagrania zostają."
+
+msgid "Automatic (Discord and Slack by the address, otherwise FalconSDR JSON)"
+msgstr "Automatycznie (Discord i Slack po adresie, inaczej JSON FalconSDR)"
+
+msgid "FalconSDR JSON"
+msgstr "JSON FalconSDR"
+
+msgid "Slack, Mattermost, Rocket.Chat, Google Chat"
+msgstr "Slack, Mattermost, Rocket.Chat, Google Chat"
+
+msgid "Your own JSON template"
+msgstr "Własny szablon JSON"
+
+msgid "Webhook (Home Assistant, n8n, Node-RED…)"
+msgstr "Webhook (Home Assistant, n8n, Node-RED…)"
+
+msgid "Webhook with your own JSON (Gotify, Pushover, Signal…)"
+msgstr "Webhook z własnym JSON (Gotify, Pushover, Signal…)"
+
+msgid "Signal (signal-cli-rest-api)"
+msgstr "Signal (signal-cli-rest-api)"
+
+msgid "Apprise API (100+ services)"
+msgstr "Apprise API (ponad 100 usług)"
+
+msgid "Webhook address"
+msgstr "Adres webhooka"
+
+msgid "Workflow address (HTTP POST URL)"
+msgstr "Adres przepływu (HTTP POST URL)"
+
+msgid "Integration key (routing key)"
+msgstr "Klucz integracji (routing key)"
+
+msgid "Events API address"
+msgstr "Adres Events API"
+
+msgid "Secret (optional) - use it as {{secret}}"
+msgstr "Sekret (opcjonalnie) - wstaw go jako {{secret}}"
+
+msgid "Sends title, message, rule, source and the event details as JSON - Home Assistant, n8n, Node-RED and Zapier take it as it is."
+msgstr "Wysyła tytuł, treść, regułę, źródło i szczegóły zdarzenia jako JSON - Home Assistant, n8n, Node-RED i Zapier przyjmą go bez zmian."
+
+msgid "An incoming webhook. Mattermost, Rocket.Chat, Google Chat and Zulip accept the same format."
+msgstr "Przychodzący webhook (incoming webhook). Mattermost, Rocket.Chat, Google Chat i Zulip przyjmują ten sam format."
+
+msgid "Server settings → Integrations → Webhooks → New webhook → Copy webhook URL."
+msgstr "Ustawienia serwera → Integracje → Webhooki → Nowy webhook → Kopiuj adres URL webhooka."
+
+msgid "In Teams: Workflows → \"Post to a channel when a webhook request is received\", then paste the address it gives."
+msgstr "W Teams: Przepływy pracy (Workflows) → „Opublikuj w kanale po odebraniu żądania elementu webhook”, potem wklej podany adres."
+
+msgid "In PagerDuty: a service → Integrations → Events API v2, then paste its integration key. Every notice opens an alert; the test too (severity info)."
+msgstr "W PagerDuty: usługa → Integrations → Events API v2, potem wklej jej klucz integracji. Każde powiadomienie otwiera alert, test też (ważność info)."
+
+msgid "The JSON you write here is sent with the fields filled in. Put a key or token in Secret, not in the template: the template is visible to anyone who opens this page."
+msgstr "Wysyłany jest JSON wpisany tutaj, z wypełnionymi polami. Klucz lub token wpisz w polu Sekret, nie w szablonie: szablon widzi każdy, kto otworzy tę stronę."
+
+msgid "Format"
+msgstr "Format"
+
+msgid "Severity"
+msgstr "Ważność"
+
+msgid "Info"
+msgstr "Informacja"
+
+msgid "Warning"
+msgstr "Ostrzeżenie"
+
+msgid "Error"
+msgstr "Błąd"
+
+msgid "Critical"
+msgstr "Krytyczny"
+
+msgid "JSON template"
+msgstr "Szablon JSON"
+
+msgid "Start from an example…"
+msgstr "Zacznij od przykładu…"
+
+msgid "Insert a field:"
+msgstr "Wstaw pole:"
+
+msgid "Write a field inside quotes. A value that is only one field keeps its type: a number for the frequency, an object for the event. Quotes in a decoded message cannot break the JSON."
+msgstr "Pole wpisuj w cudzysłowie. Wartość, która jest tylko jednym polem, zachowuje swój typ: liczba dla częstotliwości, obiekt dla zdarzenia. Cudzysłowy w zdekodowanej wiadomości nie zepsują JSON."
+
+msgid "The rule name"
+msgstr "Nazwa reguły"
+
+msgid "The notice text"
+msgstr "Treść powiadomienia"
+
+msgid "message, recording, transcript or system"
+msgstr "message, recording, transcript lub system"
+
+msgid "Frequency in MHz (a number), empty if none"
+msgstr "Częstotliwość w MHz (liczba), puste jeśli brak"
+
+msgid "Date and time (ISO 8601)"
+msgstr "Data i godzina (ISO 8601)"
+
+msgid "Every detail of the event, as an object"
+msgstr "Wszystkie szczegóły zdarzenia, jako obiekt"
+
+msgid "The Secret field above"
+msgstr "Pole Sekret powyżej"
+
+msgid "The template is empty."
+msgstr "Szablon jest pusty."
+
+msgid "Not valid JSON: {error}"
+msgstr "Niepoprawny JSON: {error}"
+
+msgid "Unknown field: {name}"
+msgstr "Nieznane pole: {name}"
+
+msgid "Valid JSON"
+msgstr "Poprawny JSON"
+
+msgid "(from {lo} to {hi})"
+msgstr "(od {lo} do {hi})"
+
+msgid "(no transcript in time)"
+msgstr "(transkrypcja nie zdążyła)"
+
+msgid "(none)"
+msgstr "(brak)"
+
+msgid "1. Where to send"
+msgstr "1. Dokąd wysyłać"
+
+msgid "2. When to send"
+msgstr "2. Kiedy wysyłać"
+
+msgid "A particular aircraft, station or device"
+msgstr "Konkretny samolot, stacja lub urządzenie"
+
+msgid "A sensor reading crosses a limit"
+msgstr "Odczyt czujnika przekracza wartość"
+
+msgid "A transcribing computer stops responding"
+msgstr "Komputer transkrybujący przestaje odpowiadać"
+
+msgid "A transmission is recorded"
+msgstr "Nagrano transmisję"
+
+msgid "Activity on chosen frequencies"
+msgstr "Aktywność na wybranych częstotliwościach"
+
+msgid "Add the transcript"
+msgstr "Dołącz transkrypcję"
+
+msgid "Also when it is back"
+msgstr "Także gdy wróci"
+
+msgid "An APRS station within a distance"
+msgstr "Stacja APRS w zadanej odległości"
+
+msgid "Attach recordings"
+msgstr "Dołączaj nagrania"
+
+msgid "Attach the recording"
+msgstr "Dołącz nagranie"
+
+msgid "Automatic - not known here"
+msgstr "Automatycznie - adres nieznany"
+
+msgid "Automatic - this computer only"
+msgstr "Automatycznie - tylko ten komputer"
+
+msgid "Automatic - {url}"
+msgstr "Automatycznie - {url}"
+
+msgid "Chosen words in a transcript"
+msgstr "Wybrane słowa w transkrypcji"
+
+msgid "Daily summary"
+msgstr "Podsumowanie dnia"
+
+msgid "Daily summary at"
+msgstr "Podsumowanie dnia o"
+
+msgid "Daily summary of what was heard"
+msgstr "Dzienne podsumowanie tego, co było słychać"
+
+msgid "Enter the address your phone reaches FalconSDR at - e.g. its address in a VPN (Tailscale, WireGuard). Then the link works away from home too."
+msgstr "Wpisz adres, pod którym telefon widzi FalconSDR - np. jego adres w VPN (Tailscale, WireGuard). Wtedy link działa także poza domem."
+
+msgid "FalconSDR runs in local mode: only this computer can open it, so a link on your phone will not work. Run it as a server to listen from other devices, or attach the recording."
+msgstr "FalconSDR działa w trybie lokalnym: otworzy go tylko ten komputer, więc link na telefonie nie zadziała. Uruchom go jako serwer, żeby słuchać z innych urządzeń, albo dołączaj nagranie."
+
+msgid "GB free"
+msgstr "GB wolnego"
+
+msgid "Goes to: {names}"
+msgstr "Trafi do: {names}"
+
+msgid "Importance"
+msgstr "Ważność"
+
+msgid "Important"
+msgstr "Ważne"
+
+msgid "In a summary every hour"
+msgstr "W podsumowaniu co godzinę"
+
+msgid "In the daily summary"
+msgstr "W podsumowaniu dnia"
+
+msgid "In the last 24 hours it matched {m} times; all of them would have gone into the summary."
+msgstr "W ostatnich 24 godzinach pasowało {m} razy; wszystko trafiłoby do podsumowania."
+
+msgid "In the last 24 hours it matched {m} times; that would have been {s} notifications."
+msgstr "W ostatnich 24 godzinach pasowało {m} razy; byłoby z tego {s} powiadomień."
+
+msgid "In the last 24 hours nothing matched ({n} checked)."
+msgstr "W ostatnich 24 godzinach nic nie pasowało (sprawdzono {n})."
+
+msgid "Include"
+msgstr "Co dołączyć"
+
+msgid "Length"
+msgstr "Długość"
+
+msgid "Link to listen"
+msgstr "Link do odsłuchu"
+
+msgid "Listen in FalconSDR"
+msgstr "Odsłuchaj w FalconSDR"
+
+msgid "Listen in FalconSDR (home network)"
+msgstr "Odsłuchaj w FalconSDR (sieć domowa)"
+
+msgid "Listen in FalconSDR (on this computer)"
+msgstr "Odsłuchaj w FalconSDR (na tym komputerze)"
+
+msgid "My own address"
+msgstr "Własny adres"
+
+msgid "No"
+msgstr "Nie"
+
+msgid "No computer is transcribing right now - the notice then goes without waiting."
+msgstr "Żaden komputer teraz nie transkrybuje - powiadomienie pójdzie wtedy bez czekania."
+
+msgid "No link to listen in FalconSDR (turned off in Options below)."
+msgstr "Bez linku do odsłuchu w FalconSDR (wyłączony w Opcjach poniżej)."
+
+msgid "No link to listen in FalconSDR: its address in your network is not known."
+msgstr "Bez linku do odsłuchu w FalconSDR: jego adres w sieci jest nieznany."
+
+msgid "Normal"
+msgstr "Zwykła"
+
+msgid "Nothing leaves this computer until you add a channel. The text (and a recording, if a rule attaches it) then goes to that service - use your own server if that matters."
+msgstr "Nic nie opuszcza tego komputera, dopóki nie dodasz kanału. Tekst (i nagranie, jeśli reguła je dołącza) trafia wtedy do tej usługi - jeśli to ma znaczenie, użyj własnego serwera."
+
+msgid "Notifications are off - turn them on above."
+msgstr "Powiadomienia są wyłączone - włącz je powyżej."
+
+msgid "Notifications carry no link."
+msgstr "Powiadomienia nie mają linku."
+
+msgid "Only the link goes to: {names}"
+msgstr "Sam link trafi do: {names}"
+
+msgid "Only with speech"
+msgstr "Tylko z mową"
+
+msgid "Only {gb} GB left on the recordings disk."
+msgstr "Na dysku z nagraniami zostało tylko {gb} GB."
+
+msgid "Pick a channel below."
+msgstr "Wybierz kanał poniżej."
+
+msgid "Quiet hours"
+msgstr "Ciche godziny"
+
+msgid "Quiet hours: shown here only"
+msgstr "Ciche godziny: pokazane tylko tutaj"
+
+msgid "Receiver {n} is working again."
+msgstr "Odbiornik {n} znów działa."
+
+msgid "Remove channel"
+msgstr "Usuń kanał"
+
+msgid "Remove rule"
+msgstr "Usuń regułę"
+
+msgid "Remove this channel?"
+msgstr "Usunąć ten kanał?"
+
+msgid "Remove this rule?"
+msgstr "Usunąć tę regułę?"
+
+msgid "Right away"
+msgstr "Od razu"
+
+msgid "Rules marked Important still ring. Summaries wait until the quiet hours end."
+msgstr "Reguły oznaczone jako Ważne nadal dzwonią. Podsumowania czekają do końca cichych godzin."
+
+msgid "Rules that send to it will no longer do so."
+msgstr "Reguły, które do niego wysyłają, przestaną to robić."
+
+msgid "Send"
+msgstr "Wysyłaj"
+
+msgid "Send recordings out of this computer?"
+msgstr "Wysyłać nagrania poza ten komputer?"
+
+msgid "Silent"
+msgstr "Cicha"
+
+msgid "Silent: no sound on the phone. Important: with sound even in quiet hours."
+msgstr "Cicha: bez dźwięku na telefonie. Ważne: z dźwiękiem nawet w ciche godziny."
+
+msgid "Something needs attention"
+msgstr "Coś wymaga uwagi"
+
+msgid "Speech on a chosen frequency, with the recording"
+msgstr "Mowa na wybranej częstotliwości, z nagraniem"
+
+msgid "Summary of the last hour"
+msgstr "Podsumowanie ostatniej godziny"
+
+msgid "Telegram, ntfy and Discord can carry it; you can then listen anywhere, also away from home."
+msgstr "Telegram, ntfy i Discord mogą je przenieść; odsłuchasz je wtedy wszędzie, także poza domem."
+
+msgid "Tells you when something is worth knowing: speech on a frequency, a word in a transcript, a message that matches, a sensor reading, a receiver that fell off - with the recording to listen to, if you like."
+msgstr "Daje znać, gdy dzieje się coś wartego uwagi: mowa na częstotliwości, słowo w transkrypcji, pasująca wiadomość, odczyt czujnika, odbiornik, który odpadł - jeśli chcesz, z nagraniem do odsłuchania."
+
+msgid "Test notification - it works."
+msgstr "Powiadomienie testowe - działa."
+
+msgid "The address to listen in FalconSDR, empty when links are off"
+msgstr "Adres do odsłuchu w FalconSDR, pusty gdy linki są wyłączone"
+
+msgid "The computer {name} is back."
+msgstr "Komputer {name} znów odpowiada."
+
+msgid "The computer {name} stopped responding - nothing is transcribed there."
+msgstr "Komputer {name} przestał odpowiadać - nic się na nim nie transkrybuje."
+
+msgid "The link opens FalconSDR on any device in your home network. Away from home it will not open (unless you use a VPN) - an attached recording still plays anywhere."
+msgstr "Link otwiera FalconSDR na każdym urządzeniu w sieci domowej. Poza domem się nie otworzy (chyba że przez VPN) - dołączone nagranie odtworzysz wszędzie."
+
+msgid "The notice waits for the transcript, at most this long."
+msgstr "Powiadomienie czeka na transkrypcję najwyżej tyle."
+
+msgid "The recording goes to the service of the channel (Telegram, ntfy, Discord) and is stored there. In many countries passing on radio traffic you heard to other people is not allowed - send it only to yourself."
+msgstr "Nagranie trafia do usługi kanału (Telegram, ntfy, Discord) i jest tam przechowywane. W wielu krajach przekazywanie innym osobom usłyszanej łączności radiowej jest zabronione - wysyłaj je tylko do siebie."
+
+msgid "The recordings disk is almost full"
+msgstr "Dysk z nagraniami jest prawie pełny"
+
+msgid "The text arrived, but {why}."
+msgstr "Tekst doszedł, ale: {why}."
+
+msgid "There is no history to try this kind of rule on."
+msgstr "Dla tego rodzaju reguły nie ma historii do sprawdzenia."
+
+msgid "This channel can carry the recording itself when a rule attaches it."
+msgstr "Ten kanał może przenieść samo nagranie, jeśli reguła je dołącza."
+
+msgid "This channel gets the text and the link to listen; it cannot carry a recording."
+msgstr "Ten kanał dostaje tekst i link do odsłuchu; nagrania nie przeniesie."
+
+msgid "This recording is no longer in the library."
+msgstr "Tego nagrania nie ma już w bibliotece."
+
+msgid "Today: matched {m}, sent {s}"
+msgstr "Dziś: pasowało {m}, wysłano {s}"
+
+msgid "Today: nothing yet"
+msgstr "Dziś: jeszcze nic"
+
+msgid "Today: {n} for the summary"
+msgstr "Dziś: {n} do podsumowania"
+
+msgid "Transcription is off (Settings → Transcription)."
+msgstr "Transkrypcja jest wyłączona (Ustawienia → Transkrypcja)."
+
+msgid "Try it on the last 24 hours"
+msgstr "Sprawdź na ostatnich 24 godzinach"
+
+msgid "What"
+msgstr "Co"
+
+msgid "Where and how"
+msgstr "Dokąd i jak"
+
+msgid "With a link to listen in FalconSDR ({url}) - it opens where your phone reaches this server: at home or over a VPN."
+msgstr "Z linkiem do odsłuchu w FalconSDR ({url}) - otworzy się tam, gdzie telefon widzi ten serwer: w domu albo przez VPN."
+
+msgid "With a link to listen in FalconSDR - it opens only on this computer."
+msgstr "Z linkiem do odsłuchu w FalconSDR - otworzy się tylko na tym komputerze."
+
+msgid "With a link to listen in FalconSDR: {url}"
+msgstr "Z linkiem do odsłuchu w FalconSDR: {url}"
+
+msgid "Words in a transcript"
+msgstr "Słowa w transkrypcji"
+
+msgid "Yes - wait up to 1 minute"
+msgstr "Tak - czekaj do 1 minuty"
+
+msgid "Yes - wait up to 15 minutes"
+msgstr "Tak - czekaj do 15 minut"
+
+msgid "Yes - wait up to 5 minutes"
+msgstr "Tak - czekaj do 5 minut"
+
+msgid "a recording on {f}"
+msgstr "nagranie na {f}"
+
+msgid "any - or e.g. 121.5, 126.8"
+msgstr "dowolna - albo np. 121.5, 126.8"
+
+msgid "any length"
+msgstr "dowolna długość"
+
+msgid "at least 10 s"
+msgstr "co najmniej 10 s"
+
+msgid "at least 2 s"
+msgstr "co najmniej 2 s"
+
+msgid "at least 30 s"
+msgstr "co najmniej 30 s"
+
+msgid "at least 5 s"
+msgstr "co najmniej 5 s"
+
+msgid "at least {s} s"
+msgstr "co najmniej {s} s"
+
+msgid "at {time} (Options below)"
+msgstr "o {time} (Opcje poniżej)"
+
+msgid "daily summary"
+msgstr "podsumowanie dnia"
+
+msgid "do not send (only in the app)"
+msgstr "nie wysyłaj (tylko w aplikacji)"
+
+msgid "folder {name}"
+msgstr "folder {name}"
+
+msgid "for rules set to \"In the daily summary\""
+msgstr "dla reguł ustawionych na „W podsumowaniu dnia”"
+
+msgid "from"
+msgstr "od"
+
+msgid "hourly summary"
+msgstr "podsumowanie co godzinę"
+
+msgid "important"
+msgstr "ważne"
+
+msgid "low, normal or high"
+msgstr "low, normal lub high"
+
+msgid "no channel yet - add one above"
+msgstr "brak kanału - dodaj go powyżej"
+
+msgid "or a Memory List folder"
+msgstr "albo folder z Listy pamięci"
+
+msgid "quiet hours"
+msgstr "ciche godziny"
+
+msgid "recording too large to attach ({mb} MB)"
+msgstr "nagranie za duże do załączenia ({mb} MB)"
+
+msgid "send without sound"
+msgstr "wysyłaj bez dźwięku"
+
+msgid "sent without the recording"
+msgstr "wysłano bez nagrania"
+
+msgid "silent"
+msgstr "ciche"
+
+msgid "skips recordings of noise and data bursts"
+msgstr "pomija nagrania szumu i paczek danych"
+
+msgid "the recording is no longer there"
+msgstr "nagrania już nie ma"
+
+msgid "the service refused the recording ({why})"
+msgstr "usługa odrzuciła nagranie ({why})"
+
+msgid "to"
+msgstr "do"
+
+msgid "with speech"
+msgstr "z mową"
+
+msgid "with the recording"
+msgstr "z nagraniem"
+
+msgid "with the transcript"
+msgstr "z transkrypcją"
+
+msgid "Listen to it"
+msgstr "Odsłuchaj"
+
+msgid "Fill in this channel above first."
+msgstr "Najpierw uzupełnij ten kanał powyżej."

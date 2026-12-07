@@ -1307,9 +1307,10 @@ function axSince(after, addon) {
 }
 
 // -- notifications: rules are checked against the simulated messages, but nothing is ever sent -----------------------------------
-const AX_MASK = '••••••••', AX_SECRETS = ['token', 'password', 'header_value'];
+const AX_MASK = '••••••••', AX_SECRETS = ['token', 'password', 'header_value', 'secret'];
 const axNotifyMasked = (channels) => channels.map((c) => ({ ...c, settings: Object.fromEntries(Object.entries(c.settings).map(([k, v]) => [k, AX_SECRETS.includes(k) && v ? AX_MASK : v])) }));
-const axNotifyState = () => ({ enabled: st.config.notify.enabled, channels: axNotifyMasked(st.config.notify.channels), rules: st.config.notify.rules, recent: ax.notices.slice(-30) });
+const axNotifyState = () => ({ enabled: st.config.notify.enabled, channels: axNotifyMasked(st.config.notify.channels), rules: st.config.notify.rules, recent: ax.notices.slice(-30),
+  options: st.config.notify.options || {}, counts: {}, link_auto: { url: '', label: '', mode: 'local' }, folders: [], transcription: true, transcriber_online: false });
 function axNotifySave(body) {
   const n = st.config.notify, old = Object.fromEntries(n.channels.map((c) => [c.id, c]));
   const rnd = () => Math.random().toString(16).slice(2, 10);
@@ -1317,6 +1318,7 @@ function axNotifySave(body) {
   const ids = new Set(n.channels.map((c) => c.id));
   n.rules = (body.rules || []).slice(0, 50).map((r) => ({ ...r, id: r.id || rnd(), channels: (r.channels || []).filter((id) => ids.has(id)), cooldown_s: Math.min(86400, Math.max(30, +r.cooldown_s || 300)) }));
   n.enabled = !!body.enabled;
+  if (body.options && typeof body.options === 'object') n.options = body.options;
   save();
   return axNotifyState();
 }
@@ -1475,6 +1477,7 @@ const ROUTES = {
   'GET /api/notify/recent': (req, q) => ({ items: ax.notices.filter((n) => n.id > +(q.get('since') || 0)) }),
   'POST /api/notify/save': async (req) => axNotifySave(await body(req)),
   'POST /api/notify/test': () => ({ error: tr('Not available in the online demo - download FalconSDR to use it.') }),
+  'POST /api/notify/preview': () => ({ available: false, hours: 24 }),
   'GET /api/settings': () => settings(),
   'GET /api/health': () => health(),
   'GET /api/probe': () => probeState(),
@@ -1536,6 +1539,7 @@ const ROUTES = {
   'POST /api/client/connect': notInDemo,
   'GET /api/library': (req, q) => query(q),
   'GET /api/library/ids': (req, q) => select(q).map((e) => e.id),
+  'GET /api/library/item': (req, q) => { const e = st.library.find((x) => x.id === q.get('id')); if (!e) throw new Error('No such recording'); return item(e, names()); },
   'GET /api/library/facets': () => facets(),
   'GET /api/library/stats': (req, q) => stats(q),
   'GET /api/library/storage': () => {
