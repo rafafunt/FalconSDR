@@ -173,8 +173,9 @@ Description: Wideband SDR ATC/radio scanner (self-contained build)
  Scans a radio band (default: airband 118-136 MHz) and records audio only
  for transmissions the scanner actually stops on. Recordings are searchable,
  scored for speech and can be transcribed; decoders for ACARS, APRS, VDL2
- and rtl_433 sensors, notifications (ntfy, Telegram, webhooks, MQTT), a
- schedule and several receivers at once are built in.
+ and rtl_433 sensors, notifications with the recording attached (ntfy,
+ Telegram, Discord, Slack, Teams, PagerDuty, webhooks, MQTT), a schedule
+ and several receivers at once are built in.
  .
  The interface runs in the web browser (http://127.0.0.1:8765), which the
  app opens on start; other devices on the network can use it too when run

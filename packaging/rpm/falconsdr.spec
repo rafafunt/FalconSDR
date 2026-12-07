@@ -1,5 +1,5 @@
 Name:           falconsdr
-Version:        1.7.0
+Version:        1.8.0
 Release:        1%{?dist}
 Summary:        Wideband SDR ATC/radio scanner (self-contained build)
 License:        GPL-3.0-or-later
@@ -31,8 +31,9 @@ Requires(post): /usr/bin/udevadm
 Scans a radio band (default: airband 118-136 MHz) and records audio only
 for transmissions the scanner actually stops on. Recordings are searchable,
 scored for speech and can be transcribed; decoders for ACARS, APRS, VDL2
-and rtl_433 sensors, notifications (ntfy, Telegram, webhooks, MQTT), a
-schedule and several receivers at once are built in.
+and rtl_433 sensors, notifications with the recording attached (ntfy,
+Telegram, Discord, Slack, Teams, PagerDuty, webhooks, MQTT), a schedule
+and several receivers at once are built in.
 
 The interface runs in the web browser (http://127.0.0.1:8765), which the
 app opens on start; other devices on the network can use it too when run
@@ -127,6 +128,9 @@ fi
 %{_modprobedir}/blacklist-rtl-dvb.conf
 
 %changelog
+* Mon Dec 07 2026 rafafunt - 1.8.0-1
+- 1.8.0: notifications with the recording attached, the transcript and a link that opens the recording, only-with-speech and per-folder recording rules, quiet hours, importance and summaries, webhook formats for Slack, Discord, Microsoft Teams, PagerDuty and own JSON templates; FM (wide) modulation; transcription on AMD Radeon GPUs (ROCm) and a model precision setting; fixes (library entries during mp3 transcoding, rtl_tcp Bias-T off on close).
+
 * Tue Nov 24 2026 rafafunt - 1.7.0-1
 - 1.7.0: update check (asked once, a reminder per new version, one-click update for the Windows installer and the AppImage), receiver health and a receiver test in Settings with a ready bug report, SDRplay receivers through the SDRplay API (experimental), a speech-aware recording quality score, security fixes (client mode, worker uploads).
 
