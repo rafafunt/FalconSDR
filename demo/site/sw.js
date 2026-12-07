@@ -169,7 +169,7 @@ function freshState(old) {
       channel(132.85, 'Falcon Radar', 'AM'), channel(446.03125, 'PMR 3', 'NFM'), channel(145.5, '2 m calling', 'NFM'),
       channel(99.9, 'Radio Demo FM', 'WFM'), channel(103.7, 'Falcon FM', 'WFM'),
       channel(138.775, 'Range Control', 'AM'), channel(251.15, 'Falcon Ops', 'AM'),
-      channel(156.8, 'Marine 16', 'NFM'), channel(156.625, 'Marine 72', 'NFM'), channel(438.725, 'SR0DEMO repeater', 'NFM'),
+      channel(156.8, 'Marine 16', 'FM'), channel(156.625, 'Marine 72', 'FM'), channel(438.725, 'SR0DEMO repeater', 'NFM'),
     ],
     blacklist: [],
     presets: clone(FX.presets),
@@ -463,6 +463,7 @@ function closeSlot(slot) {
   if (slot.src.loop) e.offset = Math.floor((slot.startT * RATE) % CLIPS.clips[e.loopClip].samples);
   st.library.push(e);
   queueTranscript(e);
+  axRecorded(e);
   save();
 }
 
@@ -669,8 +670,9 @@ function queueTranscript(e) {
 function finishTranscripts() {
   let changed = false;
   for (const e of st.library) {
-    if (e.queuedAt && Date.now() - e.queuedAt > 3500) { e.queuedAt = 0; e.transcript = transcriptFor(e); changed = true; }
+    if (e.queuedAt && Date.now() - e.queuedAt > 3500) { e.queuedAt = 0; e.transcript = transcriptFor(e); changed = true; axTranscribed(e); }
   }
+  axExpireWaits();
   if (changed) save();
 }
 
@@ -1005,7 +1007,7 @@ const AX_PROTOCOLS = [
   { id: 222, name: 'Rubicson Pool Thermometer 48942', default: true }, { id: 242, name: 'Baldr / RainPoint rain gauge.', default: false },
 ];
 
-const ax = { ring: [], link: [], nextId: Date.now(), hours: new Map(), running: null, since: 0, byTimer: false, resume: false, genAt: 0, next: [], counts: {}, notices: [], seq: Date.now(), cool: new Map(), sensors: null };
+const ax = { ring: [], link: [], nextId: Date.now(), hours: new Map(), running: null, since: 0, byTimer: false, resume: false, genAt: 0, next: [], counts: {}, notices: [], seq: Date.now(), cool: new Map(), sensors: null, ncounts: {}, waits: [] };
 
 function axRng(seed) {   // mulberry32: the same history every time the worker starts
   let a = seed >>> 0;
@@ -1306,44 +1308,165 @@ function axSince(after, addon) {
   return [...ax.ring, ...ax.link].filter((e) => e.id > after && (!addon || e.addon === addon)).sort((a, b) => a.id - b.id).slice(-500);
 }
 
-// -- notifications: rules are checked against the simulated messages, but nothing is ever sent -----------------------------------
+// -- notifications: rules are checked like the app's (notifier.py) against simulated messages, recordings and transcripts,
+// but nothing ever leaves the browser -----------------------------------------------------------------------------------------
 const AX_MASK = '••••••••', AX_SECRETS = ['token', 'password', 'header_value', 'secret'];
+const AX_SPEECH = 0.5, AX_NOT_HERE = () => tr('Not available in the online demo - download FalconSDR to use it.');
+const axBase = () => self.registration.scope.replace(/\/$/, '');
+const axMhz = (hz) => { const s = (hz / 1e6).toFixed(4); return s.endsWith('0') ? s.slice(0, -1) : s; };
+const axPlace = (hz, name) => (name ? `${name} · ${axMhz(hz)} MHz` : `${axMhz(hz)} MHz`);
+// Rules saved by an older demo: one freq_mhz, and an example's "(set it below)" left in the name (notifier.clean_rule).
+const axRule = (r) => ({ folder: '', speech_only: false, min_duration_s: 0, attach_audio: false, transcript_wait_s: 0, importance: 'normal', delivery: 'now',
+  event: 'receiver_lost', also_back: true, disk_gb: 5, ...r, freqs: Array.isArray(r.freqs) ? r.freqs : r.freq_mhz ? [+r.freq_mhz] : [],
+  name: String(r.name || '').replace(/\s*\([^)]*(?:below|poniżej)\)\s*$/, '') });
+const axOptions = () => ({ quiet: false, quiet_from: '22:00', quiet_to: '07:00', quiet_mode: 'silent', link: 'auto', link_url: '', digest_at: '08:00', ...(st.config.notify.options || {}) });
 const axNotifyMasked = (channels) => channels.map((c) => ({ ...c, settings: Object.fromEntries(Object.entries(c.settings).map(([k, v]) => [k, AX_SECRETS.includes(k) && v ? AX_MASK : v])) }));
-const axNotifyState = () => ({ enabled: st.config.notify.enabled, channels: axNotifyMasked(st.config.notify.channels), rules: st.config.notify.rules, recent: ax.notices.slice(-30),
-  options: st.config.notify.options || {}, counts: {}, link_auto: { url: '', label: '', mode: 'local' }, folders: [], transcription: true, transcriber_online: false });
+function axFolders() {
+  const out = {};
+  for (const c of st.channels) if (c.folder) (out[c.folder] ||= []).push(c.freq_hz);
+  return out;
+}
+function axCounts() {
+  const day = new Date().toDateString();
+  return Object.fromEntries(Object.entries(ax.ncounts).filter(([, c]) => c.day === day).map(([id, c]) => [id, { matched: c.matched, sent: c.sent }]));
+}
+const axNotifyState = () => ({ enabled: st.config.notify.enabled, channels: axNotifyMasked(st.config.notify.channels), rules: st.config.notify.rules.map(axRule),
+  recent: ax.notices.slice(-30), options: axOptions(), counts: axCounts(), link_auto: { url: axBase(), label: tr('Listen in FalconSDR'), mode: 'server' },
+  folders: Object.keys(axFolders()).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())),
+  transcription: !!st.config.transcription.enabled, transcriber_online: !!(st.config.transcription.enabled && st.worker.transcribe) });
 function axNotifySave(body) {
   const n = st.config.notify, old = Object.fromEntries(n.channels.map((c) => [c.id, c]));
   const rnd = () => Math.random().toString(16).slice(2, 10);
   n.channels = (body.channels || []).slice(0, 20).map((c) => ({ ...c, id: c.id || rnd(), settings: Object.fromEntries(Object.entries(c.settings || {}).map(([k, v]) => [k, v === AX_MASK && old[c.id] ? old[c.id].settings[k] : v])) }));
   const ids = new Set(n.channels.map((c) => c.id));
-  n.rules = (body.rules || []).slice(0, 50).map((r) => ({ ...r, id: r.id || rnd(), channels: (r.channels || []).filter((id) => ids.has(id)), cooldown_s: Math.min(86400, Math.max(30, +r.cooldown_s || 300)) }));
+  n.rules = (body.rules || []).slice(0, 50).map((r) => axRule({ ...r, id: r.id || rnd(), channels: (r.channels || []).filter((id) => ids.has(id)), cooldown_s: Math.min(86400, Math.max(30, +r.cooldown_s || 300)) }));
   n.enabled = !!body.enabled;
-  if (body.options && typeof body.options === 'object') n.options = body.options;
+  if (body.options && typeof body.options === 'object') n.options = { ...body.options };
   save();
   return axNotifyState();
 }
-function axNotify(e) {
-  const n = st.config.notify;
-  if (!n.enabled) return;
-  const text = [e.summary, e.text, e.registration, e.flight, e.source, e.model, e.label, e.src, e.dst].filter(Boolean).join(' ').toLowerCase();
-  for (const rule of n.rules) {
-    if (!rule.enabled || rule.source !== 'message' || (rule.addons.length && !rule.addons.includes(e.addon))) continue;
+function axFreqOk(rule, hz) {
+  const targets = rule.freqs.map((f) => f * 1e6);
+  if (rule.folder) targets.push(...(axFolders()[rule.folder] || []));
+  else if (!targets.length) return true;
+  return targets.some((f) => Math.abs(hz - f) <= 4200);
+}
+const axWho = (e) => String(e.registration || e.source || e.model || e.name || e.freq_hz || '');
+function axMatches(rule, source, e) {
+  if (rule.source !== source) return false;
+  if (source === 'message' && rule.addons.length && !rule.addons.includes(e.addon)) return false;
+  if (!axFreqOk(rule, e.freq_hz || 0)) return false;
+  if (source === 'message' || source === 'transcript') {
+    const text = source === 'message' ? [e.summary, e.text, e.registration, e.flight, e.source, e.model, e.label, e.src, e.dst].filter(Boolean).join(' ').toLowerCase() : String(e.text || '').toLowerCase();
     const words = (rule.text_any || '').toLowerCase().split(',').map((w) => w.trim()).filter(Boolean);
-    if (words.length && !words.some((w) => text.includes(w))) continue;
-    if (rule.who && !`${e.registration || ''} ${e.flight || ''} ${e.source || ''} ${e.model || ''} #${e.device_id} ${e.src || ''}`.toLowerCase().includes(rule.who.toLowerCase())) continue;
-    if (rule.label && e.label !== rule.label) continue;
-    if (rule.freq_mhz && Math.abs((e.freq_hz || 0) - rule.freq_mhz * 1e6) > 4200) continue;
+    if (words.length && !words.some((w) => text.includes(w))) return false;
+  }
+  if (source === 'message') {
+    if (rule.who && !`${e.registration || ''} ${e.flight || ''} ${e.source || ''} ${e.model || ''} #${e.device_id} ${e.src || ''}`.toLowerCase().includes(rule.who.toLowerCase())) return false;
+    if (rule.label && e.label !== rule.label) return false;
     if (rule.metric) {
       const v = e.kind === 'sensor' ? (e.fields || {})[rule.metric] : undefined;
-      if (typeof v !== 'number' || !(rule.op === '<' ? v < rule.value : v > rule.value)) continue;
+      if (typeof v !== 'number' || !(rule.op === '<' ? v < rule.value : v > rule.value)) return false;
     }
-    const key = `${rule.id}|${e.registration || e.source || e.model || e.freq_hz}`;
+  }
+  if (source === 'recording') {
+    if (rule.min_duration_s && (e.duration || 0) < rule.min_duration_s) return false;
+    if (rule.speech_only && (e.speech || 0) < AX_SPEECH) return false;
+  }
+  return true;
+}
+// A demo recording as the notifier sees it: speech = a recording made of voice clips (the app measures it).
+function axRecEvent(e) {
+  const name = names().get(khz(e)) || '';
+  const spoken = e.transcript && ['ok', 'low_confidence'].includes(e.transcript.status) ? e.transcript.text : '';
+  return { freq_hz: e.f, name, rel: e.id, duration: e.samples / RATE, speech: e.kind === 'clips' && e.parts.length ? 0.9 : 0.1, transcript: spoken, summary: axPlace(e.f, name) };
+}
+function axCount(id, matched, sent) {
+  const day = new Date().toDateString();
+  const c = ax.ncounts[id] && ax.ncounts[id].day === day ? ax.ncounts[id] : (ax.ncounts[id] = { day, matched: 0, sent: 0 });
+  c.matched += matched;
+  c.sent += sent;
+}
+function axQuiet(o) {
+  if (!o.quiet) return false;
+  const d = new Date(), now = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return o.quiet_from <= o.quiet_to ? o.quiet_from <= now && now < o.quiet_to : now >= o.quiet_from || now < o.quiet_to;
+}
+function axDispatch(source, e) {
+  const n = st.config.notify;
+  if (!n.enabled) return;
+  for (const rule of n.rules.map(axRule)) {
+    if (!rule.enabled || !axMatches(rule, source, e)) continue;
+    axCount(rule.id, 1, 0);
+    if (rule.delivery !== 'now') continue;                 // counted for the hourly/daily summary, which the demo does not send
+    const key = `${rule.id}|${axWho(e)}`;
     if ((ax.cool.get(key) || 0) + rule.cooldown_s * 1000 > Date.now()) continue;
     ax.cool.set(key, Date.now());
-    const results = Object.fromEntries(n.channels.filter((c) => rule.channels.includes(c.id) && c.enabled).map((c) => [c.name, `error: ${tr('Not available in the online demo - download FalconSDR to use it.')}`]));
-    ax.notices.push({ id: ++ax.seq, ts: Math.round(Date.now()) / 1000, rule: rule.name, title: rule.name, message: e.summary.slice(0, 200), source: 'message', results });
-    if (ax.notices.length > 100) ax.notices.shift();
+    if (source === 'recording' && rule.transcript_wait_s && !e.transcript && st.config.transcription.enabled && st.worker.transcribe) {
+      ax.waits.push({ rule, e: { ...e }, until: Date.now() + rule.transcript_wait_s * 1000 });
+      continue;
+    }
+    axFire(rule, source, { ...e });
   }
+}
+function axFire(rule, source, e) {
+  let message = String(e.summary || e.text || '').slice(0, 500);
+  if (source === 'recording' && e.duration) message += ` · ${Math.round(e.duration)} s`;
+  if (e.transcript) message += `\n${tr('Transcript')}: ${String(e.transcript).slice(0, 600)}`;
+  else if (source === 'recording' && rule.transcript_wait_s && e.waited) message += `\n${tr('(no transcript in time)')}`;
+  const o = axOptions();
+  const skip = rule.importance !== 'high' && axQuiet(o) && o.quiet_mode === 'skip';
+  const base = o.link === 'off' ? '' : o.link === 'custom' && o.link_url ? o.link_url : axBase();
+  const link = base && base + (source !== 'message' && e.rel ? `/#/recordings?play=${encodeURIComponent(e.rel)}` : source === 'message' ? '/#/messages' : '/#/listen');
+  const results = skip ? {} : Object.fromEntries(st.config.notify.channels.filter((c) => rule.channels.includes(c.id) && c.enabled).map((c) => [c.name, `error: ${AX_NOT_HERE()}`]));
+  ax.notices.push({ id: ++ax.seq, ts: Math.round(Date.now()) / 1000, rule: rule.name, rule_id: rule.id, title: rule.name, message, source, link,
+    audio: !!(rule.attach_audio && source !== 'message'), quiet: skip, results });
+  if (ax.notices.length > 100) ax.notices.shift();
+  if (!skip) axCount(rule.id, 0, 1);
+}
+const axNotify = (e) => axDispatch('message', e);
+function axRecorded(entry) {
+  if (entry.f) axDispatch('recording', axRecEvent(entry));
+}
+// A finished transcription releases the notices waiting for it and is an event of its own for transcript rules.
+function axTranscribed(entry) {
+  const ev = axRecEvent(entry);
+  ax.waits = ax.waits.filter((w) => {
+    if (w.e.rel !== entry.id) return true;
+    axFire(w.rule, 'recording', { ...w.e, transcript: ev.transcript });
+    return false;
+  });
+  if (ev.transcript) axDispatch('transcript', { ...ev, text: ev.transcript, summary: `${ev.summary}: ${ev.transcript.slice(0, 200)}` });
+}
+function axExpireWaits() {
+  const now = Date.now();
+  ax.waits = ax.waits.filter((w) => (w.until > now ? true : (axFire(w.rule, 'recording', { ...w.e, waited: true }), false)));
+}
+// "Try it on the last 24 hours": notifier.preview() over the simulated messages and the demo's recordings.
+function axPreview(raw) {
+  const rule = axRule({ ...raw, enabled: true, addons: raw.addons || [], cooldown_s: Math.min(86400, Math.max(30, +raw.cooldown_s || 300)) });
+  const since = Date.now() / 1000 - 86400;
+  let hist;
+  if (rule.source === 'message') hist = ax.ring.filter((e) => e.ts >= since).map((e) => [e.ts, e]);
+  else if (rule.source === 'recording' || rule.source === 'transcript') {
+    hist = st.library.filter((e) => e.f && e.ts / 1000 >= since).map((e) => [e.ts / 1000, axRecEvent(e)]);
+    if (rule.source === 'transcript') hist = hist.filter(([, e]) => e.transcript).map(([ts, e]) => [ts, { ...e, text: e.transcript, summary: `${e.summary}: ${e.transcript.slice(0, 200)}` }]);
+  } else return { available: false, hours: 24 };
+  hist.sort((a, b) => a[0] - b[0]);
+  let matched = 0, sent = 0;
+  const examples = [], last = new Map(), minute = [];
+  for (const [ts, e] of hist) {
+    if (!axMatches(rule, rule.source, e)) continue;
+    matched += 1;
+    const key = axWho(e);
+    while (minute.length && ts - minute[0] > 60) minute.shift();
+    if (ts - (last.has(key) ? last.get(key) : -1e12) < rule.cooldown_s || minute.length >= 6) continue;
+    last.set(key, ts);
+    minute.push(ts);
+    sent += 1;
+    examples.push({ ts, text: String(e.summary || e.text || '').slice(0, 160), rel: e.rel || '' });
+  }
+  return { available: true, hours: 24, events: hist.length, matched, sent: rule.delivery === 'now' ? sent : 0, examples: examples.slice(-5).reverse() };
 }
 
 // What every receiver does now, for the Schedule page.
@@ -1477,7 +1600,7 @@ const ROUTES = {
   'GET /api/notify/recent': (req, q) => ({ items: ax.notices.filter((n) => n.id > +(q.get('since') || 0)) }),
   'POST /api/notify/save': async (req) => axNotifySave(await body(req)),
   'POST /api/notify/test': () => ({ error: tr('Not available in the online demo - download FalconSDR to use it.') }),
-  'POST /api/notify/preview': () => ({ available: false, hours: 24 }),
+  'POST /api/notify/preview': async (req) => axPreview((await body(req)).rule || {}),
   'GET /api/settings': () => settings(),
   'GET /api/health': () => health(),
   'GET /api/probe': () => probeState(),
@@ -1635,6 +1758,8 @@ async function handle(req, url) {
     ax.link.length = 0;
     ax.hours.clear();
     ax.notices.length = 0;
+    ax.ncounts = {};
+    ax.waits = [];
     ax.counts = {};
     ax.cool.clear();
     ax.suppressed = false;
