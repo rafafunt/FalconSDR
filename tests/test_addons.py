@@ -1487,6 +1487,22 @@ class Rtl433OptionsTest(unittest.TestCase):
         raw = ddc_b.process_cs16(sig_86895[:n])
         self.assertEqual(len(raw), (n // 2) * 4)
 
+        # live_tuning reports both simultaneous channels in mux mode and exact tuned freq in direct hopping mode.
+        from types import SimpleNamespace
+        mux_runner = spec_near(lambda *a: None, lambda c: None)
+        m._runs["rtl_433"] = {"runner": mux_runner, "since": 0.0, "cancelled": False, "timer": None}
+        lt = m.live_tuning("rtl_433")
+        self.assertEqual(lt["active_freqs_hz"], [868_300_000, 868_950_000])
+        self.assertEqual(lt["center_hz"], 868_625_000)
+        self.assertEqual(lt["window_count"], 1)
+        m.configure("rtl_433", {"options": {"bands": ["433", "wmbus"]}})
+        fake_direct = SimpleNamespace(stderr_lines=lambda: ["Tuned to 868.950MHz."])
+        m._runs["rtl_433"] = {"runner": fake_direct, "since": 0.0, "cancelled": False, "timer": None}
+        lt2 = m.live_tuning("rtl_433")
+        self.assertEqual(lt2["active_freqs_hz"], [868_950_000])
+        self.assertEqual((lt2["window_index"], lt2["window_count"]), (1, 2))
+        m._runs.clear()
+
     def test_the_protocol_list_is_read_from_the_program(self) -> None:
         import stat
         import sys

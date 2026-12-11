@@ -188,8 +188,26 @@ class Rtl433MuxRunner:
         self._ddcs: dict[int, ChannelDDC] = {}
         self._thread: threading.Thread | None = None
         self._acq: AcquisitionThread | None = None
+        self._cur_win_idx = 0
+        self._switched_at = 0.0
         self._exited = False
         self._exit_lock = threading.Lock()
+
+    def live_tuning(self) -> dict:
+        """Currently tuned capture window and active channel frequencies (for the Listen UI)."""
+        if not self.windows:
+            return {"active_freqs_hz": [], "all_freqs_hz": [], "center_hz": 0, "window_index": 0, "window_count": 0, "hop_s": self._hop_s}
+        idx = self._cur_win_idx % len(self.windows)
+        win = self.windows[idx]
+        all_f = [f for w in self.windows for f in w.freqs_hz]
+        return {
+            "active_freqs_hz": list(win.freqs_hz),
+            "all_freqs_hz": all_f,
+            "center_hz": win.center_hz,
+            "window_index": idx,
+            "window_count": len(self.windows),
+            "hop_s": self._hop_s,
+        }
 
     def stderr_lines(self) -> list[str]:
         with self._stderr_lock:
@@ -234,15 +252,17 @@ class Rtl433MuxRunner:
                     env=system_env(), **kwargs,
                 )
                 self._procs[f] = proc
-                threading.Thread(target=self._read_stdout, args=(proc,), name=f"rtl433-out-{f}", daemon=True).start()
+                threading.Thread(target=self._read_stdout, args=(proc, f), name=f"rtl433-out-{f}", daemon=True).start()
                 threading.Thread(target=self._read_stderr, args=(proc,), name=f"rtl433-err-{f}", daemon=True).start()
 
-    def _read_stdout(self, proc: subprocess.Popen) -> None:
+    def _read_stdout(self, proc: subprocess.Popen, freq_hz: int) -> None:
         assert proc.stdout is not None
         for raw in proc.stdout:
             line = raw.decode("utf-8", errors="replace").strip()
             if line:
                 try:
+                    self._on_line(line, freq_hz)
+                except TypeError:
                     self._on_line(line)
                 except Exception:  # noqa: BLE001
                     pass
@@ -309,17 +329,21 @@ class Rtl433MuxRunner:
 
             win_idx = 0
             cur_win = self.windows[win_idx]
+            self._cur_win_idx = win_idx
             self._acq.set_frequency(self._tuned_center(cur_win.center_hz))
             switched_at = time.monotonic()
+            self._switched_at = switched_at
 
             while not self._stop_evt.is_set():
                 if len(self.windows) > 1 and time.monotonic() - switched_at >= self._hop_s:
                     win_idx = (win_idx + 1) % len(self.windows)
                     cur_win = self.windows[win_idx]
+                    self._cur_win_idx = win_idx
                     for f in cur_win.freqs_hz:
                         self._ddcs[f].reset()
                     self._acq.set_frequency(self._tuned_center(cur_win.center_hz))
                     switched_at = time.monotonic()
+                    self._switched_at = switched_at
                 iq = self._acq.read(_CHUNK_SIZE)
                 if iq.size == 0:
                     continue

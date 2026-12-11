@@ -683,6 +683,7 @@ class Controller:
                 "audio_rate": AUDIO_RATE,
                 "addon": self.addons.running_external,
                 "addons": [{"id": a, "receiver": d} for a, d in self._addon_dongles.items()],
+                "addon_tuning": self.addons.live_tuning(),
                 "notify_seq": self.notifier.seq,
                 "addon_since": self.addons.started_at,
                 "schedule_now": self.schedule_now() if self.config.schedule.enabled else [],

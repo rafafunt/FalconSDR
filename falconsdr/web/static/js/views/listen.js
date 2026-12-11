@@ -105,11 +105,13 @@ export function listenView(root) {
   // program decodes right now, and the way back.
   const addonRecent = h('div.col');
   const addonTitle = h('div.row.wrap');
+  const addonTuner = h('div.addon-tuner.hidden');
   const addonNote = h('p.muted', { style: { margin: '4px 0 8px' } });
   const addonFilter = h('div.row.wrap');
   const addonBars = h('div.col', { style: { gap: '4px' } });
   const addonPanel = h('section.card.addon-panel.hidden',
     addonTitle,
+    addonTuner,
     addonNote,
     h('div.row.wrap', h('button.primary.big', { onclick: async () => { try { await api.post('/api/addons/stop', {}); } catch (e) { errorToast(e); } } }, icon('stop'), t('Stop and resume scanning')),
       h('a.btn.ghost', { href: '#/messages' }, t('Open Messages'))),
@@ -161,6 +163,32 @@ export function listenView(root) {
     mount(addonTitle, h('span.chip.good.live', h('span.dot'), running.length > 1 ? t('{name} are using receivers', { name: running.join(', ') }) : t('{name} is using the receiver', { name: names[live.addon] || live.addon })),
       h('span.faint.small', t('running for {time}', { time: clock })), h('span.spacer'),
       h('span.faint.small', t('{n} messages decoded', { n: addonSeen.length })));
+    const tun = live.addon_tuning;
+    const activeFreqs = (tun && Array.isArray(tun.active_freqs_hz)) ? tun.active_freqs_hz : [];
+    addonTuner.classList.toggle('hidden', !activeFreqs.length);
+    if (activeFreqs.length) {
+      const fmtF = (hz) => ((hz % 1000 === 0) ? (hz / 1e6).toFixed(3) : (hz / 1e6).toFixed(4));
+      const allFreqs = Array.isArray(tun.all_freqs_hz) ? tun.all_freqs_hz : activeFreqs;
+      const waiting = allFreqs.filter((f) => !activeFreqs.includes(f));
+      const mainReadout = activeFreqs.length === 1
+        ? h('div.freq', fmtF(activeFreqs[0]), h('small', 'MHz'))
+        : h('div.addon-freqs', ...activeFreqs.map((f, i) => [i ? h('span.sep', '·') : null, h('span.freq', fmtF(f), h('small', 'MHz'))]).flat());
+      const subParts = [];
+      if (activeFreqs.length > 1) {
+        subParts.push(tun.center_hz
+          ? t('Simultaneous capture · center {f} MHz', { f: fmtF(tun.center_hz) })
+          : t('Simultaneous capture'));
+      }
+      if (tun.window_count > 1) {
+        subParts.push(t('Window {i}/{n} · switches every {s} s', { i: (tun.window_index || 0) + 1, n: tun.window_count, s: tun.hop_s || 30 }));
+      }
+      mount(addonTuner,
+        mainReadout,
+        subParts.length ? h('div.faint.small', subParts.join(' · ')) : null,
+        waiting.length ? h('div.row.wrap', { style: { gap: '6px' } },
+          h('span.faint.small', t('Next:')),
+          ...waiting.map((f) => h('span.chip.mono', `${fmtF(f)} MHz`))) : null);
+    }
     const groups = fold(shown).slice(-8).reverse();
     mount(addonRecent, ...(groups.length ? groups.map((g) => eventLine(g.last, g.count))
       : [h('div.empty', t('Waiting for the first message…'))]));

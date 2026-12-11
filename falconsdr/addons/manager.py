@@ -263,6 +263,50 @@ class AddonManager:
         with self._lock:
             return next((r["since"] for r in self._runs.values()), 0.0)
 
+    def live_tuning(self, addon_id: str = "") -> dict | None:
+        """Live frequency info for a running external add-on (for the Listen page readout)."""
+        with self._lock:
+            aid = addon_id or next(iter(self._runs), "")
+            run = self._runs.get(aid) if aid else None
+            runner = run["runner"] if run else None
+            since = run["since"] if run else 0.0
+        if not aid or run is None:
+            return None
+        if runner is not None and hasattr(runner, "live_tuning"):
+            info = runner.live_tuning()
+            return {"addon": aid, **info}
+        cfg = self._config.addons
+        if aid == "rtl_433":
+            opts = clean_options("rtl_433", cfg.options.get("rtl_433", {}), {})
+            freqs_hz = [int(round(f * 1_000_000)) for f in self._rtl433_freqs(opts)]
+            hop_s = max(1, int(opts["hop_s"]))
+            active = freqs_hz[:1]
+            idx = 0
+            if len(freqs_hz) > 1:
+                # Prefer the exact frequency rtl_433 itself logged ("Tuned to 433.920MHz."), else estimate from hop_s.
+                tuned = None
+                if runner is not None:
+                    for line in reversed(runner.stderr_lines()):
+                        m = re.search(r"Tuned to\s+([0-9.]+)\s*(MHz|kHz|Hz)", line, re.I)
+                        if m:
+                            val = float(m.group(1))
+                            unit = m.group(2).lower()
+                            tuned = int(round(val * (1_000_000 if unit == "mhz" else 1_000 if unit == "khz" else 1)))
+                            break
+                if tuned is not None:
+                    idx = min(range(len(freqs_hz)), key=lambda i: abs(freqs_hz[i] - tuned))
+                else:
+                    idx = int(max(0.0, time.time() - since) // hop_s) % len(freqs_hz)
+                active = [freqs_hz[idx]]
+            return {"addon": aid, "active_freqs_hz": active, "all_freqs_hz": freqs_hz,
+                    "center_hz": active[0] if active else 0, "window_index": idx, "window_count": len(freqs_hz), "hop_s": hop_s}
+        if aid == "vdl2":
+            freqs_hz = [int(f) for f in cfg.vdl2_frequencies_hz]
+            return {"addon": aid, "active_freqs_hz": freqs_hz, "all_freqs_hz": freqs_hz,
+                    "center_hz": (min(freqs_hz) + max(freqs_hz)) // 2 if freqs_hz else 0,
+                    "window_index": 0, "window_count": 1 if freqs_hz else 0, "hop_s": 0}
+        return None
+
     def can_run(self, addon_id: str) -> bool:
         """Could the schedule start this add-on? (An installed external program that did not just fail.)"""
         spec = SPECS.get(addon_id)
@@ -473,10 +517,17 @@ class AddonManager:
         spec = SPECS[addon_id]
         started = time.monotonic()
 
-        def on_line(line: str) -> None:
+        def on_line(line: str, freq_hz: int = 0) -> None:
             parsed = parse(line)
             if parsed is not None:
                 event, summary = parsed
+                if "freq_hz" not in event:
+                    if freq_hz:
+                        event = {**event, "freq_hz": int(freq_hz)}
+                    else:
+                        lt = self.live_tuning(addon_id)
+                        if lt and len(lt.get("active_freqs_hz") or ()) == 1:
+                            event = {**event, "freq_hz": int(lt["active_freqs_hz"][0])}
                 self.hub.publish(addon_id, event, summary)
                 self._stats[addon_id]["events"] += 1
 

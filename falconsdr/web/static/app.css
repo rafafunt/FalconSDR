@@ -541,6 +541,14 @@ button.band-pick.on span { opacity: .88; }
 .sensor .big { font-size: 28px; font-weight: 600; letter-spacing: -.01em; }
 .sensor-history { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--separator); display: flex; flex-direction: column; gap: 2px; }
 .addon-panel .msg-line { padding: 5px 0; border-top: 1px solid var(--separator); }
+.addon-tuner { background: var(--instrument); color: #e8e8ea; border: 1px solid var(--instrument-line); border-radius: 10px; padding: 14px 18px; display: flex; flex-direction: column; gap: 6px; }
+.addon-tuner .faint { color: #8e8e93; }
+.addon-tuner .chip { background: rgba(255,255,255,.08); color: #c7c7cc; }
+.addon-tuner .freq { font: 600 clamp(36px, 7vw, 56px)/1 var(--mono); letter-spacing: -.02em; color: var(--amber); text-shadow: 0 0 18px rgba(255, 179, 64, .26); font-variant-numeric: tabular-nums; }
+.addon-tuner .freq small { font-size: .32em; color: var(--amber-dim); margin-left: 6px; font-weight: 500; text-shadow: none; letter-spacing: .04em; }
+.addon-tuner .addon-freqs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.addon-tuner .addon-freqs .freq { font-size: clamp(24px, 4.5vw, 38px); }
+.addon-tuner .addon-freqs .sep { color: #5a5a60; font: 600 22px/1 var(--mono); }
 .switch.small { font-size: 13px; }
 .msg-detail { margin: 8px 0 0; padding: 8px 10px; background: var(--fill); border-radius: var(--radius-s); font: 12px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
 @media (pointer: coarse) {

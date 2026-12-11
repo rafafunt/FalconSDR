@@ -4958,3 +4958,15 @@ msgstr "Wszystkie wybrane częstotliwości mieszczą się w jednym oknie przechw
 
 msgid "Switches between {n} capture windows; nearby frequencies inside a window are received simultaneously."
 msgstr "Przełącza się między {n} oknami przechwytu; bliskie częstotliwości w tym samym oknie odbierane są jednocześnie."
+
+msgid "Simultaneous capture · center {f} MHz"
+msgstr "Jednoczesny odbiór · środek {f} MHz"
+
+msgid "Simultaneous capture"
+msgstr "Jednoczesny odbiór"
+
+msgid "Window {i}/{n} · switches every {s} s"
+msgstr "Okno {i}/{n} · przełącza co {s} s"
+
+msgid "Next:"
+msgstr "Kolejne:"
