@@ -121,6 +121,17 @@ export function decodersCard(box) {
     ['345', '345 MHz', t('security sensors')],
     ['915', '915 MHz', t('US meters & sensors')],
   ];
+  const BAND_MHZ = { '433': 433.92, '868': 868.3, wmbus: 868.95, '315': 315, '345': 345, '915': 915 };
+  const countWindows = (mhzList) => {
+    const sorted = [...new Set(mhzList.map(Number).filter((x) => x > 0))].sort((a, b) => a - b);
+    let n = 0;
+    for (let i = 0; i < sorted.length;) {
+      const start = sorted[i];
+      n += 1;
+      while (i < sorted.length && sorted[i] - start <= 1.8) i += 1;
+    }
+    return n;
+  };
   const selectedBands = (o) => {
     if (Array.isArray(o.bands)) return o.bands;
     if (o.band === '433+868') return ['433', '868'];
@@ -189,12 +200,23 @@ export function decodersCard(box) {
         return h('button.band-pick', { type: 'button', class: on ? 'on' : '', 'aria-pressed': String(on), onclick: () => toggleBand(id) },
           h('b', freq), h('span', hint));
       }));
-      rowsOut.push(setting(t('Bands'), t('Select one or more bands. With several chosen, rtl_433 switches between them automatically and widens capture when wM-Bus (868.95 MHz) is included.'), picks));
+      rowsOut.push(setting(t('Bands'), t('Select one or more bands. Nearby bands (like 868.3 and 868.95 MHz) are received simultaneously in one capture window; distant bands switch automatically.'), picks));
+      const allMhz = [...active.map((id) => BAND_MHZ[id]).filter(Boolean), ...custom.map((v) => parseFloat(v.replace(',', '.'))).filter((x) => x > 0)];
+      const uniqueMhz = [...new Set(allMhz)];
+      const winCount = countWindows(uniqueMhz);
+      if (uniqueMhz.length > 1 && winCount === 1) {
+        rowsOut.push(h('p.faint.small', { style: { margin: 0 } },
+          t('All selected frequencies fit in one capture window — received simultaneously without switching.')));
+      }
       const input = h('input', { value: o.custom_mhz, placeholder: '868.5, 433.42', style: { width: '220px' }, 'aria-label': t('Extra frequencies (MHz)') });
       rowsOut.push(setting(t('Extra frequencies (MHz)'), t('Optional: added alongside the selected bands (separated by spaces or "comma and space").'),
         h('div.row.wrap', input, h('button', { onclick: () => setOption(a, 'custom_mhz', input.value) }, t('Save')))));
-      if (active.length + custom.length > 1) {
-        rowsOut.push(setting(t('Switch every (seconds)'), t('With several frequencies the receiver listens to each in turn.'), numberOption(a, 'hop_s', { min: 1, max: 3600 })));
+      if (winCount > 1) {
+        rowsOut.push(setting(t('Switch every (seconds)'),
+          uniqueMhz.length > winCount
+            ? t('Switches between {n} capture windows; nearby frequencies inside a window are received simultaneously.', { n: winCount })
+            : t('With several frequencies the receiver listens to each in turn.'),
+          numberOption(a, 'hop_s', { min: 1, max: 3600 })));
       }
     }
     if (a.id === 'rtl_433') {

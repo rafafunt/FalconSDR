@@ -4949,3 +4949,12 @@ msgstr "Deszcz 24h"
 
 msgid "Rain 1h"
 msgstr "Deszcz 1h"
+
+msgid "Select one or more bands. Nearby bands (like 868.3 and 868.95 MHz) are received simultaneously in one capture window; distant bands switch automatically."
+msgstr "Wybierz jedno lub kilka pasm. Bliskie pasma (np. 868,3 i 868,95 MHz) odbierane są jednocześnie w jednym oknie; odległe przełączają się automatycznie."
+
+msgid "All selected frequencies fit in one capture window — received simultaneously without switching."
+msgstr "Wszystkie wybrane częstotliwości mieszczą się w jednym oknie przechwytu — odbierane są jednocześnie bez przełączania."
+
+msgid "Switches between {n} capture windows; nearby frequencies inside a window are received simultaneously."
+msgstr "Przełącza się między {n} oknami przechwytu; bliskie częstotliwości w tym samym oknie odbierane są jednocześnie."

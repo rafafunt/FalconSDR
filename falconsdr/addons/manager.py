@@ -24,6 +24,7 @@ from .stats import StatsStore
 from ..sdr_backend import SoapyBackend
 from . import install as installer
 from .external import BIN_DIR, ExternalRunner, find_program, list_rtl433_protocols, parse_rtl_433, parse_vdl2
+from .rtl433_mux import Rtl433MuxRunner, should_use_mux
 
 _BUSY_RETRY_S = 3.0               # pause before starting a program again after "receiver busy"
 CLAIM_TOLERANCE_HZ = 4200          # half the 8.333 kHz airband grid: one grid point per claimed channel
@@ -381,15 +382,7 @@ class AddonManager:
             return ["--rtlsdr", ident or "0"]
         return ["-d", (":" + ident) if args.get("serial") else ident] if ident else []
 
-    def _argv(self, addon_id: str, program: str, device: dict):
-        cfg = self._config.addons
-        opts = clean_options(addon_id, cfg.options.get(addon_id, {}), {})
-        extra = shlex.split(str(cfg.extra_args.get(addon_id, "")), posix=os.name != "nt")      # posix mode would eat the backslashes of a Windows path
-        gain = [] if opts["gain"] == "" else [("--gain" if addon_id == "vdl2" else "-g"), f"{float(opts['gain']):g}"]
-        ppm = [] if not opts["ppm"] else [("--correction" if addon_id == "vdl2" else "-p"), str(int(opts["ppm"]))]
-        if addon_id == "vdl2":
-            return [program, "--output", "decoded:json:file:path=-", *self._device_args(addon_id, device), *gain, *ppm, *extra,
-                    *[str(int(f)) for f in cfg.vdl2_frequencies_hz]], parse_vdl2
+    def _rtl433_freqs(self, opts: dict) -> list[float]:
         freqs: list[float] = []
         for b in opts["bands"]:
             for f in RTL433_BANDS.get(b, ()):
@@ -399,23 +392,57 @@ class AddonManager:
             f = float(v)
             if f not in freqs:
                 freqs.append(f)
-        if not freqs:
-            freqs = list(RTL433_BANDS["433"])
+        return freqs or list(RTL433_BANDS["433"])
+
+    def _rtl433_decoders(self, program: str, opts: dict) -> list[str]:
+        if not opts["extra_decoders"]:   # -R means "only these", so the default set is named too (from the program itself)
+            return []
+        known = list_rtl433_protocols(program)
+        if not known:
+            return []
+        ids = sorted({p["id"] for p in known if p["default"]} | set(opts["extra_decoders"]))
+        return [x for n in ids for x in ("-R", str(n))]
+
+    def _argv(self, addon_id: str, program: str, device: dict):
+        cfg = self._config.addons
+        opts = clean_options(addon_id, cfg.options.get(addon_id, {}), {})
+        extra = shlex.split(str(cfg.extra_args.get(addon_id, "")), posix=os.name != "nt")      # posix mode would eat the backslashes of a Windows path
+        gain = [] if opts["gain"] == "" else [("--gain" if addon_id == "vdl2" else "-g"), f"{float(opts['gain']):g}"]
+        ppm = [] if not opts["ppm"] else [("--correction" if addon_id == "vdl2" else "-p"), str(int(opts["ppm"]))]
+        if addon_id == "vdl2":
+            return [program, "--output", "decoded:json:file:path=-", *self._device_args(addon_id, device), *gain, *ppm, *extra,
+                    *[str(int(f)) for f in cfg.vdl2_frequencies_hz]], parse_vdl2
+        freqs = self._rtl433_freqs(opts)
         band = [x for f in freqs for x in ("-f", f"{f:g}M")] + (["-H", str(int(opts["hop_s"]))] if len(freqs) > 1 else [])
         units = [] if opts["units"] == "native" else ["-C", opts["units"]]
         needs_wide = "wmbus" in opts["bands"] or any(abs(f - 868.95) < 0.05 for f in freqs)
         rate = opts["sample_rate"] or ("1200k" if needs_wide else "")        # wireless M-Bus needs a wide capture
         sample = ["-s", rate] if rate else []
-        decoders: list[str] = []
-        if opts["extra_decoders"]:       # -R means "only these", so the default set is named too (from the program itself)
-            known = list_rtl433_protocols(program)
-            if known:
-                ids = sorted({p["id"] for p in known if p["default"]} | set(opts["extra_decoders"]))
-                decoders = [x for n in ids for x in ("-R", str(n))]
+        decoders = self._rtl433_decoders(program, opts)
         allow = bool(opts["remotes"])
         # "-F log" as well: without it rtl_433 says nothing about why it failed
         return ([program, "-F", "json", "-F", "log", *self._device_args(addon_id, device), *band, *sample, *gain, *ppm, *units, *decoders, *extra],
                 lambda line: parse_rtl_433(line, allow))
+
+    def _runner_spec(self, addon_id: str, program: str, device: dict):
+        """Return (argv_or_factory, parse). Uses Rtl433MuxRunner only when >=2 rtl_433 freqs share one capture window."""
+        if addon_id == "rtl_433":
+            cfg = self._config.addons
+            opts = clean_options("rtl_433", cfg.options.get("rtl_433", {}), {})
+            freqs = self._rtl433_freqs(opts)
+            if should_use_mux(freqs):
+                extra = shlex.split(str(cfg.extra_args.get("rtl_433", "")), posix=os.name != "nt")
+                units = [] if opts["units"] == "native" else ["-C", opts["units"]]
+                decoders = self._rtl433_decoders(program, opts)
+                allow = bool(opts["remotes"])
+                child_flags = [*units, *decoders, *extra]
+                factory = lambda on_line, on_exit: Rtl433MuxRunner(  # noqa: E731
+                    program, device, freqs, hop_s=int(opts["hop_s"]), gain=opts["gain"],
+                    ppm=int(opts["ppm"]), explicit_rate=opts["sample_rate"],
+                    child_flags=child_flags, on_line=on_line, on_exit=on_exit,
+                )
+                return factory, lambda line: parse_rtl_433(line, allow)
+        return self._argv(addon_id, program, device)
 
     def start_external(self, addon_id: str, device: dict) -> None:
         spec = SPECS.get(addon_id)
@@ -424,7 +451,7 @@ class AddonManager:
         program = self.program(addon_id)
         if program is None:
             raise RuntimeError(tr("{name} is not installed.").format(name=spec.name))
-        argv, parse = self._argv(addon_id, program, device)
+        argv, parse = self._runner_spec(addon_id, program, device)
         with self._lock:
             if addon_id in self._runs:
                 raise RuntimeError(tr("{name} is already running.").format(name=spec.name))
@@ -487,7 +514,7 @@ class AddonManager:
                 self.on_failed(addon_id, f"{spec.name} stopped by itself (exit {code})")
             self._on_stopped(addon_id)
 
-        runner = ExternalRunner(argv, on_line, on_exit)
+        runner = argv(on_line, on_exit) if callable(argv) else ExternalRunner(argv, on_line, on_exit)
         with self._lock:
             run = self._runs.get(addon_id)
             if run is None or run["cancelled"]:

@@ -1437,6 +1437,56 @@ class Rtl433OptionsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.configure("rtl_433", {"options": {"bands": ["nope"]}})
 
+    def test_rtl433_mux_window_planning_selection_and_ddc_isolation(self) -> None:
+        from falconsdr.addons import manager as mgr
+        from falconsdr.addons.rtl433_mux import ChannelDDC, channel_decimation, plan_rtl433_windows, should_use_mux
+        from falconsdr.config import AppConfig
+
+        # Single frequency or all-distant frequencies stay on direct rtl_433 (zero extra CPU).
+        self.assertFalse(should_use_mux([433.92]))
+        self.assertFalse(should_use_mux([868.95]))
+        self.assertFalse(should_use_mux([433.92, 868.95]))
+        # Nearby 868.3 + 868.95 share one window -> simultaneous DDC without hopping.
+        self.assertTrue(should_use_mux([868.3, 868.95]))
+        wins = plan_rtl433_windows([868.3, 868.95])
+        self.assertEqual(len(wins), 1)
+        self.assertEqual(wins[0].center_hz, 868_625_000)
+        self.assertEqual(wins[0].freqs_hz, (868_300_000, 868_950_000))
+        # Adding distant 433.92 makes 2 windows: 433.92 alone + simultaneous [868.3, 868.95].
+        wins3 = plan_rtl433_windows([433.92, 868.3, 868.95])
+        self.assertEqual([w.freqs_hz for w in wins3], [(433_920_000,), (868_300_000, 868_950_000)])
+        self.assertEqual(channel_decimation(868_950_000, 2_400_000), (2, 1_200_000))
+        self.assertEqual(channel_decimation(433_920_000, 2_400_000), (8, 300_000))
+
+        # Manager picks direct argv vs mux runner factory accordingly.
+        m = mgr.AddonManager(AppConfig())
+        dev = {"driver": "auto", "device_args": ""}
+        m.configure("rtl_433", {"options": {"bands": ["433", "wmbus"]}})
+        spec_far, _ = m._runner_spec("rtl_433", "/x/rtl_433", dev)
+        self.assertIsInstance(spec_far, list)
+        m.configure("rtl_433", {"options": {"bands": ["868", "wmbus"]}})
+        spec_near, _ = m._runner_spec("rtl_433", "/x/rtl_433", dev)
+        self.assertTrue(callable(spec_near))
+
+        # DDC isolation: tone at -325 kHz (868.3) vs +325 kHz (868.95) across two chunks (continuous phase).
+        fs = 2_400_000
+        n = 4096
+        t = np.arange(2 * n, dtype=np.float64) / fs
+        sig_8683 = (0.5 * np.exp(1j * 2 * np.pi * (-325_000.0) * t)).astype(np.complex64)
+        sig_86895 = (0.5 * np.exp(1j * 2 * np.pi * (+325_000.0) * t)).astype(np.complex64)
+        ddc_a = ChannelDDC(868_300_000, 868_625_000, fs, decim=2, neighbor_gap_hz=650_000)
+        ddc_b = ChannelDDC(868_950_000, 868_625_000, fs, decim=2, neighbor_gap_hz=650_000)
+        # Feed sig_8683 (only 868.3 active) split into two blocks -> a keeps it, b rejects it by > 45 dB.
+        out_a = np.concatenate([ddc_a.process(sig_8683[:n]), ddc_a.process(sig_8683[n:])])[200:]
+        out_b = np.concatenate([ddc_b.process(sig_8683[:n]), ddc_b.process(sig_8683[n:])])[200:]
+        pwr_a = float(np.mean(np.abs(out_a) ** 2))
+        pwr_b = float(np.mean(np.abs(out_b) ** 2))
+        self.assertGreater(10 * np.log10(pwr_a / max(pwr_b, 1e-12)), 45.0)
+        # Feed sig_86895 -> b keeps it, CS16 output has exact expected byte length.
+        ddc_b.reset()
+        raw = ddc_b.process_cs16(sig_86895[:n])
+        self.assertEqual(len(raw), (n // 2) * 4)
+
     def test_the_protocol_list_is_read_from_the_program(self) -> None:
         import stat
         import sys
