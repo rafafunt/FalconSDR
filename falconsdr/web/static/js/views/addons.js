@@ -208,6 +208,12 @@ export function decodersCard(box) {
         rowsOut.push(h('p.faint.small', { style: { margin: 0 } },
           t('All selected frequencies fit in one capture window — received simultaneously without switching.')));
       }
+      const wmb = rows.find((r) => r.id === 'wmbusmeters');
+      const wmbCount = wmb && wmb.installed && wmb.options && Array.isArray(wmb.options.meters) ? wmb.options.meters.length : 0;
+      if (wmbCount) {
+        rowsOut.push(h('p.faint.small', { style: { margin: 0 } },
+          t('Your configured wM-Bus meters ({n}) are also decoded automatically here when 868.95 MHz is selected.', { n: wmbCount })));
+      }
       const input = h('input', { value: o.custom_mhz, placeholder: '868.5, 433.42', style: { width: '220px' }, 'aria-label': t('Extra frequencies (MHz)') });
       rowsOut.push(setting(t('Extra frequencies (MHz)'), t('Optional: added alongside the selected bands (separated by spaces or "comma and space").'),
         h('div.row.wrap', input, h('button', { onclick: () => setOption(a, 'custom_mhz', input.value) }, t('Save')))));

@@ -509,9 +509,23 @@ class AddonManager:
         sample = ["-s", rate] if rate else []
         decoders = self._rtl433_decoders(program, opts)
         allow = bool(opts["remotes"])
+        wmbus_prog = self.program("wmbusmeters")
         # "-F log" as well: without it rtl_433 says nothing about why it failed
         return ([program, "-F", "json", "-F", "log", *self._device_args(addon_id, device), *band, *sample, *gain, *ppm, *units, *decoders, *extra],
-                lambda line: parse_rtl_433(line, allow))
+                lambda line: parse_rtl_433(
+                    line, allow,
+                    wmbus_program=wmbus_prog,
+                    wmbus_meters=clean_options("wmbusmeters", cfg.options.get("wmbusmeters", {}), {})["meters"] if wmbus_prog else None,
+                ))
+
+    def _rtl433_parser(self, allow: bool):
+        cfg = self._config.addons
+        wmbus_prog = self.program("wmbusmeters")
+        return lambda line: parse_rtl_433(
+            line, allow,
+            wmbus_program=wmbus_prog,
+            wmbus_meters=clean_options("wmbusmeters", cfg.options.get("wmbusmeters", {}), {})["meters"] if wmbus_prog else None,
+        )
 
     def _runner_spec(self, addon_id: str, program: str, device: dict):
         """Return (argv_or_factory, parse). Uses Rtl433MuxRunner only when >=2 rtl_433 freqs share one capture window."""
@@ -530,7 +544,7 @@ class AddonManager:
                     ppm=int(opts["ppm"]), explicit_rate=opts["sample_rate"],
                     child_flags=child_flags, on_line=on_line, on_exit=on_exit,
                 )
-                return factory, lambda line: parse_rtl_433(line, allow)
+                return factory, self._rtl433_parser(allow)
         return self._argv(addon_id, program, device)
 
     def start_external(self, addon_id: str, device: dict) -> None:

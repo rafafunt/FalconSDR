@@ -1538,6 +1538,28 @@ class Rtl433OptionsTest(unittest.TestCase):
         self.assertNotIn("rssi_dbm", ev["fields"])
         self.assertIn("0.268 m³", summary)
         self.assertIsNone(external.parse_wmbusmeters("not json"))
+        # Inside parse_rtl_433: hex ID extracted from raw wM-Bus bytes matches whitelisted meter, others stay raw/encrypted.
+        self.assertEqual(external._wmbus_hex_id("1744304c5e7198215004a2711e0013d26cb510f968e0e9a8f640cc62"), "2198715e")
+        rtl_line = json.dumps({
+            "model": "Wireless-MBus", "M": "SAP", "id": 21987164, "type_string": "Heat", "CI": 162, "CW": 0,
+            "data": "1744304c5e7198215004a2711e0013d26cb510f968e0e9a8f640cc62",
+        })
+        from unittest import mock
+        with mock.patch.object(external, "decode_wmbus_telegram", return_value=(ev, summary)) as dec:
+            got_ev, got_sum = external.parse_rtl_433(
+                rtl_line, wmbus_program="/usr/local/bin/wmbusmeters",
+                wmbus_meters=[{"name": "Wodomierz", "id": "2198715e", "driver": "auto", "key": "NOKEY"}],
+            )
+            dec.assert_called_once()
+            self.assertEqual((got_ev["model"], got_ev["decoder"]), ("Wodomierz", "wmbusmeters"))
+            # An unlisted meter is never passed to wmbusmeters.
+            dec.reset_mock()
+            other_ev, _ = external.parse_rtl_433(
+                rtl_line, wmbus_program="/usr/local/bin/wmbusmeters",
+                wmbus_meters=[{"name": "Other", "id": "deadbeef", "driver": "auto", "key": "NOKEY"}],
+            )
+            dec.assert_not_called()
+            self.assertEqual(other_ev["model"], "Wireless-MBus")
 
     def test_the_protocol_list_is_read_from_the_program(self) -> None:
         import stat

@@ -43,7 +43,7 @@ class EventHub:
                 continue
             if not isinstance(event, dict):
                 continue
-            if event.get("kind") == "sensor" and event.get("addon") != "wmbusmeters" and isinstance(event.get("fields"), dict) and event.get("model"):
+            if event.get("kind") == "sensor" and event.get("addon") != "wmbusmeters" and event.get("decoder") != "wmbusmeters" and isinstance(event.get("fields"), dict) and event.get("model"):
                 from .sensors import format_summary, interpret
                 info = interpret(str(event["model"]), event["fields"])
                 event.update(category=info["category"], readings=info["readings"], status=info["status"],

@@ -10,6 +10,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 from collections import deque
 from pathlib import Path
@@ -165,9 +166,43 @@ def _num(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def parse_rtl_433(line: str, allow_remotes: bool = False) -> tuple[dict, str] | None:
+def _wmbus_hex_id(raw_hex: str) -> str:
+    """Extract the 8-char hex meter ID (bytes 4..7, little-endian) from a Wireless M-Bus DLL frame."""
+    h = raw_hex.strip()
+    if len(h) < 16 or not re.fullmatch(r"[0-9A-Fa-f]+", h):
+        return ""
+    return "".join(reversed([h[i:i + 2] for i in range(8, 16, 2)])).lower()
+
+
+def decode_wmbus_telegram(program: str, raw_hex: str, meter: dict) -> tuple[dict, str] | None:
+    """Decode one raw Wireless M-Bus hex telegram offline via wmbusmeters (never touches the SDR hardware)."""
+    h = raw_hex.strip()
+    if not (20 <= len(h) <= 512) or len(h) % 2 or not re.fullmatch(r"[0-9A-Fa-f]+", h):
+        return None
+    kwargs = {"creationflags": NO_WINDOW} if sys.platform == "win32" else {}
+    try:
+        with tempfile.TemporaryDirectory(prefix="falcon-wmbus-") as tmp:
+            sim = Path(tmp) / "simulation_falcon.txt"
+            sim.write_text(f"telegram={h}\n", encoding="utf-8")
+            argv = [program, "--format=json", "--silent", str(sim),
+                    str(meter.get("name") or "Meter"), str(meter.get("driver") or "auto"),
+                    str(meter["id"]), str(meter.get("key") or "NOKEY")]
+            res = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                 timeout=5, env=system_env(), stdin=subprocess.DEVNULL, **kwargs)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for out_line in res.stdout.splitlines():
+        parsed = parse_wmbusmeters(out_line.strip())
+        if parsed is not None:
+            return parsed
+    return None
+
+
+def parse_rtl_433(line: str, allow_remotes: bool = False, *,
+                  wmbus_program: str | None = None, wmbus_meters: list[dict] | None = None) -> tuple[dict, str] | None:
     """One JSON line of rtl_433 -> (event, summary). The kind of device and what it measures come from sensors.py;
-    remote controls and key fobs (somebody's car or garage) are dropped unless asked for, and never keep their codes."""
+    remote controls and key fobs (somebody's car or garage) are dropped unless asked for, and never keep their codes.
+    When wmbusmeters is installed and a Wireless-MBus frame matches a whitelisted meter, decode it via wmbusmeters."""
     from .sensors import ALIASES, format_summary, interpret, redact
     try:
         data = json.loads(line)
@@ -177,6 +212,14 @@ def parse_rtl_433(line: str, allow_remotes: bool = False) -> tuple[dict, str] | 
         return None
     reported = str(data["model"])
     data["model"] = ALIASES.get(reported, reported)
+    if wmbus_program and wmbus_meters and isinstance(data.get("data"), str) and re.search(r"m-?bus|wmbus", data["model"], re.I):
+        hex_id = _wmbus_hex_id(data["data"])
+        dec_id = str(data.get("id", "")).strip().lower()
+        match = next((m for m in wmbus_meters if str(m.get("id", "")).lower() in (hex_id, dec_id) and m.get("id")), None)
+        if match is not None:
+            decoded = decode_wmbus_telegram(wmbus_program, data["data"], match)
+            if decoded is not None:
+                return decoded
     info = interpret(data["model"], data)
     if info["category"] == "remote" and not allow_remotes:
         return None
@@ -286,6 +329,6 @@ def parse_wmbusmeters(line: str) -> tuple[dict, str] | None:
     primary = next((k for k in ("total_m3", "total_kwh", "total_mwh", "total_gj", "total_energy_consumption_kwh") if k in seen_keys),
                    readings[0]["key"] if readings else "")
     info = {"category": "meter", "readings": readings, "status": status, "primary": primary}
-    event = {"kind": "sensor", "model": name, "device_id": meter_id, "channel": None,
+    event = {"kind": "sensor", "decoder": "wmbusmeters", "model": name, "device_id": meter_id, "channel": None,
              "category": "meter", "readings": readings, "status": status, "primary": primary, "fields": fields}
     return event, format_summary(name, meter_id, info)

@@ -5045,3 +5045,6 @@ msgstr "Temp. zewnętrzna"
 
 msgid "yr"
 msgstr "lat"
+
+msgid "Your configured wM-Bus meters ({n}) are also decoded automatically here when 868.95 MHz is selected."
+msgstr "Twoje skonfigurowane liczniki wM-Bus ({n}) są tu również automatycznie dekodowane, gdy wybrane jest pasmo 868,95 MHz."
