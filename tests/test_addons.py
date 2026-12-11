@@ -1503,6 +1503,42 @@ class Rtl433OptionsTest(unittest.TestCase):
         self.assertEqual((lt2["window_index"], lt2["window_count"]), (1, 2))
         m._runs.clear()
 
+    def test_wmbusmeters_options_argv_and_parser(self) -> None:
+        import json
+        import sys
+        from falconsdr.addons import external, manager as mgr
+        from falconsdr.config import AppConfig
+        m = mgr.AddonManager(AppConfig())
+        m.configure("rtl_433", {"path": sys.executable})
+        dev = {"driver": "rtlsdr_native", "device_args": "serial=00000001"}
+        with self.assertRaises(RuntimeError):
+            m._argv("wmbusmeters", "/usr/local/bin/wmbusmeters", dev)            # requires at least one meter
+        m.configure("wmbusmeters", {"options": {"meters": [{"name": "Wodomierz", "id": "2198715E", "driver": "auto", "key": "NOKEY"}], "gain": 30}})
+        argv, parse = m._argv("wmbusmeters", "/usr/local/bin/wmbusmeters", dev)
+        self.assertEqual(argv[:4], ["/usr/local/bin/wmbusmeters", "--format=json", "--silent", "--nodeviceexit"])
+        self.assertIn("rtl433:CMD(", argv[4])
+        self.assertIn("-F csv -f 868.95M -s 1200k -R 104 -d :00000001 -g 30", argv[4])
+        self.assertEqual(argv[-4:], ["Wodomierz", "auto", "2198715e", "NOKEY"])
+        for bad in ({"meters": [{"id": "zz"}]}, {"meters": [{"id": "2198715e", "key": "1234"}]}):
+            with self.assertRaises(ValueError, msg=bad):
+                m.configure("wmbusmeters", {"options": bad})
+        line = json.dumps({
+            "_": "telegram", "media": "water", "driver": "izarv2", "name": "Wodomierz", "id": "2198715e",
+            "battery_y": 15, "target_m3": 0.101, "target_date": "2026-11-30", "total_m3": 0.268,
+            "prefix": "H26TA", "serial_number": "767710", "status": "OK", "rssi_dbm": 999,
+        })
+        ev, summary = parse(line)
+        self.assertEqual((ev["kind"], ev["model"], ev["device_id"], ev["category"], ev["primary"]),
+                         ("sensor", "Wodomierz", "2198715e", "meter", "total_m3"))
+        by_key = {r["key"]: (r["label"], r["value"], r["unit"]) for r in ev["readings"]}
+        self.assertEqual(by_key["total_m3"], ("Meter total", 0.268, "m³"))
+        self.assertEqual(by_key["target_m3"], ("Previous period", 0.101, "m³"))
+        self.assertEqual(by_key["battery_y"], ("Battery", 15, "yr"))
+        self.assertEqual(ev["fields"]["battery_ok"], 1)
+        self.assertNotIn("rssi_dbm", ev["fields"])
+        self.assertIn("0.268 m³", summary)
+        self.assertIsNone(external.parse_wmbusmeters("not json"))
+
     def test_the_protocol_list_is_read_from_the_program(self) -> None:
         import stat
         import sys

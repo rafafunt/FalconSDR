@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -69,7 +70,7 @@ class ExternalRunner:
         return self._proc is not None and self._proc.poll() is None
 
     def start(self) -> None:
-        kwargs = {"creationflags": NO_WINDOW} if sys.platform == "win32" else {}
+        kwargs = {"creationflags": NO_WINDOW} if sys.platform == "win32" else {"start_new_session": True}
         self._proc = subprocess.Popen(
             self.argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
             env=system_env(), text=True, encoding="utf-8", errors="replace", bufsize=1, **kwargs)
@@ -106,11 +107,23 @@ class ExternalRunner:
         proc = self._proc
         if proc is None or proc.poll() is not None:
             return
-        proc.terminate()
+        if os.name != "nt":
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except OSError:
+                proc.terminate()
+        else:
+            proc.terminate()
         try:
             proc.wait(timeout)
         except subprocess.TimeoutExpired:
-            proc.kill()
+            if os.name != "nt":
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    proc.kill()
+            else:
+                proc.kill()
             try:
                 proc.wait(2.0)
             except subprocess.TimeoutExpired:
@@ -203,3 +216,76 @@ def parse_vdl2(line: str) -> tuple[dict, str] | None:
             summary += " " + str(acars["msg_text"]).replace("\n", " ")[:120]
         return event, summary
     return event, f"{src} → {dst} {avlc.get('frame_type', '')}".strip()
+
+
+_WMBUS_MEDIA = {
+    "water": "Water", "cold water": "Cold Water", "warm water": "Warm Water",
+    "heat": "Heat", "heat/cooling load": "Heat", "cooling": "Cooling",
+    "gas": "Gas", "electricity": "Electricity", "heat cost allocator": "Heat Cost Allocator",
+    "smoke detector": "Smoke Detector", "room sensor": "Room Sensor",
+}
+
+_WMBUS_FIELDS: list[tuple[str, str, str, str]] = [
+    ("total_m3", "Meter total", "m³", "meter"),
+    ("total_kwh", "Heat energy", "kWh", "meter"),
+    ("total_mwh", "Heat energy", "MWh", "meter"),
+    ("total_gj", "Heat energy", "GJ", "meter"),
+    ("total_energy_consumption_kwh", "Energy", "kWh", "meter"),
+    ("target_m3", "Previous period", "m³", "meter"),
+    ("last_month_total_m3", "Previous period", "m³", "meter"),
+    ("target_kwh", "Previous period", "kWh", "meter"),
+    ("flow_m3h", "Flow rate", "m³/h", "meter"),
+    ("max_flow_m3h", "Max flow", "m³/h", "meter"),
+    ("current_power_kw", "Power", "kW", "energy"),
+    ("power_kw", "Power", "kW", "energy"),
+    ("power_w", "Power", "W", "energy"),
+    ("flow_temperature_c", "Flow temperature", "°C", "temperature"),
+    ("return_temperature_c", "Return temperature", "°C", "temperature"),
+    ("external_temperature_c", "External temperature", "°C", "temperature"),
+    ("temperature_c", "Temperature", "°C", "temperature"),
+    ("battery_y", "Battery", "yr", "battery"),
+    ("remaining_battery_life_y", "Battery", "yr", "battery"),
+]
+
+
+def parse_wmbusmeters(line: str) -> tuple[dict, str] | None:
+    """One JSON line from wmbusmeters (--format=json) -> (event, summary)."""
+    from .sensors import _format_number, format_summary
+    try:
+        data = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or data.get("_") != "telegram":
+        return None
+    name = str(data.get("name") or data.get("driver") or "wM-Bus").strip()
+    meter_id = str(data.get("id") or "").strip() or None
+    readings: list[dict] = []
+    seen_keys: set[str] = set()
+    for key, label, unit, group in _WMBUS_FIELDS:
+        val = data.get(key)
+        if _num(val):
+            readings.append({"key": key, "label": label, "unit": unit, "value": _format_number(val), "group": group})
+            seen_keys.add(key)
+    status: list[dict] = []
+    media_raw = str(data.get("media") or "").strip().lower()
+    if media_raw:
+        status.append({"key": "meter_type", "value": _WMBUS_MEDIA.get(media_raw, media_raw.title())})
+    meter_status = str(data.get("status") or "").strip()
+    if meter_status:
+        status.append({"key": "meter_status", "value": meter_status})
+    target_date = str(data.get("target_date") or data.get("last_month_measure_date") or "").strip()
+    if target_date:
+        status.append({"key": "billing_date", "value": target_date})
+    serial = f"{data.get('prefix') or ''}{data.get('serial_number') or ''}".strip()
+    if serial:
+        status.append({"key": "serial_no", "value": serial})
+    fields = {k: v for k, v in data.items() if k not in ("_", "device") and not (k == "rssi_dbm" and v == 999)}
+    batt_y = data.get("battery_y", data.get("remaining_battery_life_y"))
+    if _num(batt_y):
+        fields["battery_ok"] = 1 if batt_y > 1 else 0
+    primary = next((k for k in ("total_m3", "total_kwh", "total_mwh", "total_gj", "total_energy_consumption_kwh") if k in seen_keys),
+                   readings[0]["key"] if readings else "")
+    info = {"category": "meter", "readings": readings, "status": status, "primary": primary}
+    event = {"kind": "sensor", "model": name, "device_id": meter_id, "channel": None,
+             "category": "meter", "readings": readings, "status": status, "primary": primary, "fields": fields}
+    return event, format_summary(name, meter_id, info)

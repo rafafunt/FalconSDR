@@ -219,6 +219,37 @@ export function decodersCard(box) {
           numberOption(a, 'hop_s', { min: 1, max: 3600 })));
       }
     }
+    if (a.id === 'wmbusmeters') {
+      const meters = Array.isArray(o.meters) ? o.meters : [];
+      const removeMeter = (idx) => setOption(a, 'meters', meters.filter((_, i) => i !== idx));
+      const nameIn = h('input', { placeholder: t('Name (e.g. Water meter)'), style: { width: '160px' }, 'aria-label': t('Meter name') });
+      const idIn = h('input', { placeholder: t('ID (hex, e.g. 2198715e)'), style: { width: '150px' }, 'aria-label': t('Meter ID') });
+      const drvIn = h('input', { value: 'auto', placeholder: 'auto', style: { width: '90px' }, 'aria-label': t('Driver') });
+      const keyIn = h('input', { placeholder: t('AES key (or empty / NOKEY)'), style: { width: '220px' }, 'aria-label': t('AES key') });
+      const addMeter = () => {
+        if (!idIn.value.trim()) { toast(t('Enter the meter ID first.')); return; }
+        setOption(a, 'meters', [...meters, {
+          name: nameIn.value.trim() || t('Meter'),
+          id: idIn.value.trim(),
+          driver: drvIn.value.trim() || 'auto',
+          key: keyIn.value.trim() || 'NOKEY',
+        }]);
+      };
+      const rowsList = meters.length
+        ? h('div.col', { style: { gap: '6px', width: '100%' } }, ...meters.map((m, i) => h('div.row.wrap', { style: { gap: '8px', alignItems: 'center' } },
+          h('b', m.name),
+          h('span.chip.mono', `#${m.id}`),
+          h('span.chip', m.driver),
+          h('span.faint.small', m.key && m.key !== 'NOKEY' ? t('AES key set') : t('no key')),
+          h('span.spacer'),
+          h('button.ghost.small.danger', { onclick: () => removeMeter(i) }, icon('trash'), t('Remove')))))
+        : h('p.faint.small', { style: { margin: 0 } }, t('No meters configured yet.'));
+      rowsOut.push(h('div.col', { style: { gap: '8px', paddingTop: '12px', borderTop: '1px solid var(--separator)' } },
+        h('div', h('b', t('Your meters')), h('p.faint.small', { style: { margin: '2px 0 0' } },
+          t('Only meters listed here are decoded (use only for your own meters).'))),
+        rowsList,
+        h('div.row.wrap', { style: { gap: '6px' } }, nameIn, idIn, drvIn, keyIn, h('button', { onclick: addMeter }, t('Add meter')))));
+    }
     if (a.id === 'rtl_433') {
       rowsOut.push(setting(t('Capture width'), t('Wider is needed by some meters and tyre sensors; automatic is right for most.'),
         select([['', t('Automatic')], ['1000k', '1000 kHz'], ['1200k', '1200 kHz'], ['2048k', '2048 kHz']], o.sample_rate, (v) => setOption(a, 'sample_rate', v), { style: { width: 'auto' } })));

@@ -4970,3 +4970,78 @@ msgstr "Okno {i}/{n} · zmiana za {s} s"
 
 msgid "Next:"
 msgstr "Kolejne:"
+
+msgid "wM-Bus meters"
+msgstr "Liczniki wM-Bus"
+
+msgid "Decodes your own Wireless M-Bus water, heat or gas meters via wmbusmeters (using rtl_433). Needs the receiver for itself while it runs."
+msgstr "Dekoduje własne liczniki Wireless M-Bus (woda, ciepło, gaz) przez wmbusmeters (z użyciem rtl_433). Na czas pracy potrzebuje odbiornika tylko dla siebie."
+
+msgid "Install wmbusmeters and rtl_433 on this computer, or set the wmbusmeters path below."
+msgstr "Zainstaluj wmbusmeters i rtl_433 na tym komputerze lub podaj ścieżkę do wmbusmeters poniżej."
+
+msgid "Add at least one meter ID in wM-Bus meters settings first."
+msgstr "Najpierw dodaj co najmniej jedno ID licznika w ustawieniach Liczników wM-Bus."
+
+msgid "wM-Bus meters needs rtl_433 installed to read from the RTL-SDR receiver."
+msgstr "Liczniki wM-Bus wymagają zainstalowanego rtl_433 do odbioru z RTL-SDR."
+
+msgid "Your meters"
+msgstr "Twoje liczniki"
+
+msgid "Only meters listed here are decoded (use only for your own meters)."
+msgstr "Dekodowane są wyłącznie liczniki z tej listy (używaj tylko dla własnych liczników)."
+
+msgid "No meters configured yet."
+msgstr "Nie dodano jeszcze żadnych liczników."
+
+msgid "Name (e.g. Water meter)"
+msgstr "Nazwa (np. Wodomierz)"
+
+msgid "Meter name"
+msgstr "Nazwa licznika"
+
+msgid "ID (hex, e.g. 2198715e)"
+msgstr "ID (hex, np. 2198715e)"
+
+msgid "Meter ID"
+msgstr "ID licznika"
+
+msgid "Driver"
+msgstr "Sterownik"
+
+msgid "AES key (or empty / NOKEY)"
+msgstr "Klucz AES (lub puste / NOKEY)"
+
+msgid "AES key"
+msgstr "Klucz AES"
+
+msgid "Enter the meter ID first."
+msgstr "Najpierw wpisz ID licznika."
+
+msgid "Meter"
+msgstr "Licznik"
+
+msgid "AES key set"
+msgstr "klucz AES ustawiony"
+
+msgid "no key"
+msgstr "bez klucza"
+
+msgid "Add meter"
+msgstr "Dodaj licznik"
+
+msgid "Meter total"
+msgstr "Stan licznika"
+
+msgid "Previous period"
+msgstr "Poprzedni okres"
+
+msgid "Max flow"
+msgstr "Maks. przepływ"
+
+msgid "External temperature"
+msgstr "Temp. zewnętrzna"
+
+msgid "yr"
+msgstr "lat"

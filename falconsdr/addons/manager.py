@@ -23,7 +23,7 @@ from .events import EventHub
 from .stats import StatsStore
 from ..sdr_backend import SoapyBackend
 from . import install as installer
-from .external import BIN_DIR, ExternalRunner, find_program, list_rtl433_protocols, parse_rtl_433, parse_vdl2
+from .external import BIN_DIR, ExternalRunner, find_program, list_rtl433_protocols, parse_rtl_433, parse_vdl2, parse_wmbusmeters
 from .rtl433_mux import Rtl433MuxRunner, should_use_mux
 
 _BUSY_RETRY_S = 3.0               # pause before starting a program again after "receiver busy"
@@ -54,6 +54,10 @@ CATALOG: tuple[AddonSpec, ...] = (
     AddonSpec("rtl_433", "rtl_433 sensors", "external",
               "Weather stations, thermometers and other 433/868 MHz sensors, decoded by rtl_433. Needs the receiver for itself while it runs.",
               "rtl_433: GPL-2.0", homepage="https://github.com/merbanan/rtl_433", exe=("rtl_433", "rtl_433.exe")),
+    AddonSpec("wmbusmeters", "wM-Bus meters", "external",
+              "Decodes your own Wireless M-Bus water, heat or gas meters via wmbusmeters (using rtl_433). Needs the receiver for itself while it runs.",
+              "wmbusmeters: GPL-3.0-or-later", homepage="https://github.com/wmbusmeters/wmbusmeters",
+              exe=("wmbusmeters", "wmbusmeters.exe"), experimental=True),
     AddonSpec("vdl2", "VDL2", "external",
               "Reads VDL Mode 2 aircraft data link (136.7-137 MHz) with dumpvdl2. Needs the receiver for itself while it runs.",
               "dumpvdl2: GPL-3.0, libacars: MIT", homepage="https://github.com/szpajder/dumpvdl2",
@@ -74,6 +78,7 @@ RTL433_SAMPLE_RATES = ("", "250k", "1000k", "1200k", "2048k")     # "" = rtl_433
 OPTION_DEFAULTS: dict[str, dict] = {
     "rtl_433": {"band": "433", "bands": ["433"], "custom_mhz": "", "hop_s": 30, "gain": "", "ppm": 0, "units": "native", "sample_rate": "",
                 "remotes": False, "extra_decoders": []},
+    "wmbusmeters": {"meters": [], "gain": "", "ppm": 0},
     "vdl2": {"gain": "", "ppm": 0},
 }
 
@@ -143,6 +148,27 @@ def _validate_option(key: str, value):
         if not isinstance(value, (list, tuple, set)):
             raise ValueError("decoder: must be a list")
         return sorted({int(_number(v, 1, 999, "decoder")) for v in value})[:80]
+    if key == "meters":
+        if not isinstance(value, (list, tuple)):
+            raise ValueError("meters: must be a list")
+        cleaned_meters: list[dict] = []
+        for item in value[:32]:
+            if not isinstance(item, dict):
+                raise ValueError("meter: must be an object")
+            meter_id = str(item.get("id", "")).strip()
+            if not re.fullmatch(r"[0-9A-Fa-f]{4,16}", meter_id):
+                raise ValueError("meter id: must be 4-16 hex characters")
+            name = re.sub(r"[\r\n\t]+", " ", str(item.get("name") or "Meter")).strip()[:40] or "Meter"
+            driver = str(item.get("driver") or "auto").strip() or "auto"
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", driver):
+                raise ValueError("meter driver: invalid")
+            mkey = str(item.get("key") or "NOKEY").strip() or "NOKEY"
+            if mkey.upper() == "NOKEY":
+                mkey = "NOKEY"
+            elif not re.fullmatch(r"[0-9A-Fa-f]{32}", mkey):
+                raise ValueError("meter key: must be NOKEY or 32 hex characters")
+            cleaned_meters.append({"name": name, "id": meter_id.lower(), "driver": driver, "key": mkey})
+        return cleaned_meters
     return value
 
 
@@ -184,6 +210,8 @@ def _install_hint(spec: AddonSpec) -> str:
         if installer.can_install("rtl_433"):
             return tr("FalconSDR can download the ready build the author publishes for this system.")
         return tr("Install it from your distribution (for example: sudo apt install rtl-433), or put the program in {folder} or set its path below.").format(folder=BIN_DIR / "rtl_433")
+    if spec.id == "wmbusmeters":
+        return tr("Install wmbusmeters and rtl_433 on this computer, or set the wmbusmeters path below.")
     if spec.id == "vdl2":
         if installer.can_install("vdl2"):
             return tr("FalconSDR can build dumpvdl2 for you from the author's source code (a few minutes).")
@@ -302,6 +330,9 @@ class AddonManager:
             return {"addon": aid, "active_freqs_hz": active, "all_freqs_hz": freqs_hz,
                     "center_hz": active[0] if active else 0, "window_index": idx, "window_count": len(freqs_hz),
                     "hop_s": hop_s, "next_hop_in_s": rem}
+        if aid == "wmbusmeters":
+            return {"addon": aid, "active_freqs_hz": [868_950_000], "all_freqs_hz": [868_950_000],
+                    "center_hz": 868_950_000, "window_index": 0, "window_count": 1, "hop_s": 0, "next_hop_in_s": 0}
         if aid == "vdl2":
             freqs_hz = [int(f) for f in cfg.vdl2_frequencies_hz]
             return {"addon": aid, "active_freqs_hz": freqs_hz, "all_freqs_hz": freqs_hz,
@@ -458,6 +489,18 @@ class AddonManager:
         if addon_id == "vdl2":
             return [program, "--output", "decoded:json:file:path=-", *self._device_args(addon_id, device), *gain, *ppm, *extra,
                     *[str(int(f)) for f in cfg.vdl2_frequencies_hz]], parse_vdl2
+        if addon_id == "wmbusmeters":
+            meters = opts["meters"]
+            if not meters:
+                raise RuntimeError(tr("Add at least one meter ID in wM-Bus meters settings first."))
+            rtl433 = self.program("rtl_433")
+            if rtl433 is None:
+                raise RuntimeError(tr("wM-Bus meters needs rtl_433 installed to read from the RTL-SDR receiver."))
+            inner = shlex.join([rtl433, "-F", "csv", "-f", "868.95M", "-s", "1200k", "-R", "104",
+                                *self._device_args("rtl_433", device), *gain, *ppm])
+            meter_args = [arg for m in meters for arg in (m["name"], m["driver"], m["id"], m["key"] or "NOKEY")]
+            return ([program, "--format=json", "--silent", "--nodeviceexit", f"rtl433:CMD({inner})", *extra, *meter_args],
+                    parse_wmbusmeters)
         freqs = self._rtl433_freqs(opts)
         band = [x for f in freqs for x in ("-f", f"{f:g}M")] + (["-H", str(int(opts["hop_s"]))] if len(freqs) > 1 else [])
         units = [] if opts["units"] == "native" else ["-C", opts["units"]]

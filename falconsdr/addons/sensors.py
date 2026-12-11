@@ -357,7 +357,7 @@ _PRIMARY = {
 def format_status_item(item: dict) -> str:
     """Human-readable label for a status chip (used in plain-text summaries)."""
     k, v = item.get("key", ""), item.get("value", "")
-    if k in ("meter_type", "manufacturer"):
+    if k in ("meter_type", "manufacturer", "meter_status", "billing_date", "serial_no"):
         return str(v)
     if k == "encryption":
         return "Encrypted" if v == "encrypted" else "Manufacturer format (encrypted)"

@@ -4,8 +4,8 @@ import { api, errorToast, fmtAgo, h, icon, mount, select, t } from '../core.js';
 import { cfg } from '../state.js';
 import { NAMES } from './messages.js';
 
-const ORDER = ['vdl2', 'acars', 'aprs', 'rtl_433'];
-const COLORS = { acars: 'var(--accent)', aprs: 'var(--green-fill)', vdl2: 'var(--orange-fill)', rtl_433: 'var(--purple)' };
+const ORDER = ['vdl2', 'acars', 'aprs', 'rtl_433', 'wmbusmeters'];
+const COLORS = { acars: 'var(--accent)', aprs: 'var(--green-fill)', vdl2: 'var(--orange-fill)', rtl_433: 'var(--purple)', wmbusmeters: 'var(--teal, #30b0c7)' };
 const iso = (ts) => new Date(ts * 1000).toISOString();
 const num = (n) => Number(n).toLocaleString();
 const pad = (n) => String(n).padStart(2, '0');

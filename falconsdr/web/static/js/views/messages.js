@@ -5,7 +5,7 @@
 import { api, fmtTime, h, icon, mount, select, seg, t } from '../core.js';
 import { S, cfg, on } from '../state.js';
 
-export const NAMES = () => ({ acars: 'ACARS', aprs: 'APRS', tetra: 'TETRA', rtl_433: t('Sensors'), vdl2: 'VDL2' });
+export const NAMES = () => ({ acars: 'ACARS', aprs: 'APRS', tetra: 'TETRA', rtl_433: t('Sensors'), wmbusmeters: 'wM-Bus', vdl2: 'VDL2' });
 const MAX_ROWS = 800;
 const REPEAT_WINDOW_S = 180;
 
@@ -29,7 +29,7 @@ const LEGACY_UNITS = { temperature_C: ['Temperature', '°C'], temperature_F: ['T
 const CATEGORY = () => ({ thermometer: t('Thermometer'), weather: t('Weather station'), tpms: t('Tyre pressure'), energy: t('Power and energy'),
   meter: t('Utility meter'), security: t('Door, motion or alarm'), remote: t('Remote control'), tank: t('Tank level'), soil: t('Soil'),
   air: t('Air quality'), lightning: t('Lightning'), other: t('Device') });
-const readingText = (r) => `${r.value}${r.unit ? ' ' + r.unit : ''}`;
+const readingText = (r) => `${r.value}${r.unit ? ' ' + (r.unit === 'yr' ? t('yr') : r.unit) : ''}`;
 const isPlain = (r) => ['Temperature', 'Humidity'].includes(r.label.split(' ')[0]);
 
 export function readingsOf(e) {
@@ -40,10 +40,16 @@ export function readingsOf(e) {
 const WARN_STATUS = new Set(['alarm', 'tamper', 'leaking', 'leak', 'water', 'flood', 'smoke', 'fire', 'freeze', 'frost', 'panic', 'sos', 'fault', 'fast_leak', 'burst']);
 const statusText = (x) => {
   if (x.key === 'meter_type' || x.key === 'manufacturer') return t(String(x.value));
+  if (x.key === 'meter_status' || x.key === 'billing_date' || x.key === 'serial_no') return String(x.value);
   if (x.key === 'encryption') return x.value === 'encrypted' ? t('Encrypted') : t('Manufacturer format (encrypted)');
   return `${x.key} ${x.value}`;
 };
-const statusChip = (x) => h('span.chip', { class: WARN_STATUS.has(x.key) && +x.value ? 'warn' : '' }, statusText(x));
+const statusChip = (x) => {
+  let cls = '';
+  if (x.key === 'meter_status') cls = String(x.value).toUpperCase() === 'OK' ? 'good' : 'warn';
+  else if (WARN_STATUS.has(x.key) && +x.value) cls = 'warn';
+  return h('span.chip', { class: cls }, statusText(x));
+};
 const batteryChip = (e) => {
   const v = (e.fields || {}).battery_ok;
   return v === undefined ? null : h('span.chip', { class: v ? 'good' : 'warn' }, v ? t('battery OK') : t('battery low'));
@@ -227,7 +233,7 @@ export function messagesView(root) {
     freqSel.classList.toggle('hidden', freqs.length < 2);
     const hasVdl2 = rows.some((r) => r.kind === 'vdl2') && (!filter || filter === 'vdl2');
     mount(levelRow, hasVdl2 ? h('div.row', h('span.small.muted', 'VDL2'), levelControl(draw)) : null);
-    foldBox.classList.toggle('hidden', filter === 'rtl_433' || view === 'who');
+    foldBox.classList.toggle('hidden', filter === 'rtl_433' || filter === 'wmbusmeters' || view === 'who');
     const n = rows.filter((e) => e.ts * 1000 <= clearedAt).length;
     mount(hidden, n ? h('p.small.muted', { style: { margin: '8px 0 0' } }, t('{n} earlier messages are hidden.', { n }), ' ',
       h('a', { href: '#', onclick: (ev) => { ev.preventDefault(); clearedAt = 0; setPrefS('msgClearedAt', '0'); draw(); } }, t('Show them'))) : null);
@@ -306,7 +312,7 @@ export function messagesView(root) {
         : h('div.empty', rows.length ? t('Nothing matches the filters.') : t('Nothing decoded yet. Turn an add-on on in Add-ons and scan a band that contains its channels.')));
       return;
     }
-    if (filter === 'rtl_433') { mount(list, sensorCards(base)); return; }
+    if (filter === 'rtl_433' || filter === 'wmbusmeters') { mount(list, sensorCards(base)); return; }
     if (view === 'who') { mount(list, ...whoRows(base)); return; }
     let groups = fold_ ? fold(base) : base.map((e) => ({ last: e, count: 1, times: [e.ts], ids: [e.id] }));
     if (sort === 'count') groups = [...groups].sort((a, b) => b.count - a.count || b.last.ts - a.last.ts);
