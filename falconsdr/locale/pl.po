@@ -4965,8 +4965,8 @@ msgstr "Jednoczesny odbiór · środek {f} MHz"
 msgid "Simultaneous capture"
 msgstr "Jednoczesny odbiór"
 
-msgid "Window {i}/{n} · switches every {s} s"
-msgstr "Okno {i}/{n} · przełącza co {s} s"
+msgid "Window {i}/{n} · next switch in {s} s"
+msgstr "Okno {i}/{n} · zmiana za {s} s"
 
 msgid "Next:"
 msgstr "Kolejne:"

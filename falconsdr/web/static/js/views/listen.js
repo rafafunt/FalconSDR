@@ -180,7 +180,8 @@ export function listenView(root) {
           : t('Simultaneous capture'));
       }
       if (tun.window_count > 1) {
-        subParts.push(t('Window {i}/{n} · switches every {s} s', { i: (tun.window_index || 0) + 1, n: tun.window_count, s: tun.hop_s || 30 }));
+        const left = typeof tun.next_hop_in_s === 'number' ? tun.next_hop_in_s : (tun.hop_s || 30);
+        subParts.push(t('Window {i}/{n} · next switch in {s} s', { i: (tun.window_index || 0) + 1, n: tun.window_count, s: left }));
       }
       mount(addonTuner,
         mainReadout,

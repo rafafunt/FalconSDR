@@ -196,10 +196,11 @@ class Rtl433MuxRunner:
     def live_tuning(self) -> dict:
         """Currently tuned capture window and active channel frequencies (for the Listen UI)."""
         if not self.windows:
-            return {"active_freqs_hz": [], "all_freqs_hz": [], "center_hz": 0, "window_index": 0, "window_count": 0, "hop_s": self._hop_s}
+            return {"active_freqs_hz": [], "all_freqs_hz": [], "center_hz": 0, "window_index": 0, "window_count": 0, "hop_s": self._hop_s, "next_hop_in_s": 0}
         idx = self._cur_win_idx % len(self.windows)
         win = self.windows[idx]
         all_f = [f for w in self.windows for f in w.freqs_hz]
+        rem = max(0, int(round(self._hop_s - (time.monotonic() - self._switched_at)))) if len(self.windows) > 1 and self._switched_at else 0
         return {
             "active_freqs_hz": list(win.freqs_hz),
             "all_freqs_hz": all_f,
@@ -207,6 +208,7 @@ class Rtl433MuxRunner:
             "window_index": idx,
             "window_count": len(self.windows),
             "hop_s": self._hop_s,
+            "next_hop_in_s": rem,
         }
 
     def stderr_lines(self) -> list[str]:

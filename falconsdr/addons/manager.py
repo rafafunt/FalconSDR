@@ -298,8 +298,10 @@ class AddonManager:
                 else:
                     idx = int(max(0.0, time.time() - since) // hop_s) % len(freqs_hz)
                 active = [freqs_hz[idx]]
+            rem = max(0, int(round(hop_s - (max(0.0, time.time() - since) % hop_s)))) if len(freqs_hz) > 1 else 0
             return {"addon": aid, "active_freqs_hz": active, "all_freqs_hz": freqs_hz,
-                    "center_hz": active[0] if active else 0, "window_index": idx, "window_count": len(freqs_hz), "hop_s": hop_s}
+                    "center_hz": active[0] if active else 0, "window_index": idx, "window_count": len(freqs_hz),
+                    "hop_s": hop_s, "next_hop_in_s": rem}
         if aid == "vdl2":
             freqs_hz = [int(f) for f in cfg.vdl2_frequencies_hz]
             return {"addon": aid, "active_freqs_hz": freqs_hz, "all_freqs_hz": freqs_hz,
