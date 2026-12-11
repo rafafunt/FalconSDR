@@ -37,7 +37,13 @@ export function readingsOf(e) {
   return Object.entries(LEGACY_UNITS).filter(([k]) => (e.fields || {})[k] !== undefined)
     .map(([k, [label, unit]]) => ({ key: k, label, unit, value: e.fields[k] }));
 }
-const statusChip = (x) => h('span.chip', { class: ['alarm', 'tamper', 'leaking', 'water'].includes(x.key) && +x.value ? 'warn' : '' }, `${x.key} ${x.value}`);
+const WARN_STATUS = new Set(['alarm', 'tamper', 'leaking', 'leak', 'water', 'flood', 'smoke', 'fire', 'freeze', 'frost', 'panic', 'sos', 'fault', 'fast_leak', 'burst']);
+const statusText = (x) => {
+  if (x.key === 'meter_type' || x.key === 'manufacturer') return t(String(x.value));
+  if (x.key === 'encryption') return x.value === 'encrypted' ? t('Encrypted') : t('Manufacturer format (encrypted)');
+  return `${x.key} ${x.value}`;
+};
+const statusChip = (x) => h('span.chip', { class: WARN_STATUS.has(x.key) && +x.value ? 'warn' : '' }, statusText(x));
 const batteryChip = (e) => {
   const v = (e.fields || {}).battery_ok;
   return v === undefined ? null : h('span.chip', { class: v ? 'good' : 'warn' }, v ? t('battery OK') : t('battery low'));
@@ -124,8 +130,8 @@ export function fold(events) {
   for (const e of events) {   // oldest first
     const key = `${e.addon}|${e.summary}`;
     const g = open.get(key);
-    if (g && e.ts - g.last.ts <= REPEAT_WINDOW_S) { g.count += 1; g.last = e; g.times.push(e.ts); continue; }
-    const fresh = { last: e, count: 1, times: [e.ts] };
+    if (g && e.ts - g.last.ts <= REPEAT_WINDOW_S) { g.count += 1; g.last = e; g.times.push(e.ts); g.ids.push(e.id); continue; }
+    const fresh = { last: e, count: 1, times: [e.ts], ids: [e.id] };
     open.set(key, fresh);
     groups.push(fresh);
   }
@@ -251,7 +257,11 @@ export function messagesView(root) {
         h('div.small.muted', rest.map((r) => `${isPlain(r) ? '' : t(r.label) + ' '}${readingText(r)}`).join(' · ')),
         main && (e.status || []).length ? h('div.row.wrap', { style: { gap: '4px' } }, ...e.status.map(statusChip)) : null,
         h('div.faint.small', t('last {time} · {n} readings', { time: fmtTime(new Date(e.ts * 1000).toISOString()), n: d.count })),
-        open.has(id) ? h('div.sensor-history', { onclick: (ev) => ev.stopPropagation() }, ...d.history.slice(-10).reverse().map((x) => h('div.small.mono', `${fmtTime(new Date(x.ts * 1000).toISOString())}  ${readingsOf(x).map(readingText).join(' · ')} ${(x.status || []).map((y) => `${y.key} ${y.value}`).join(' ')}`))) : null);
+        open.has(id) ? h('div.sensor-history', { onclick: (ev) => ev.stopPropagation() }, ...d.history.slice(-10).reverse().map((x) => {
+          const vals = readingsOf(x).map(readingText).join(' · ');
+          const st = (x.status || []).map(statusText).join(' · ');
+          return h('div.small.mono', `${fmtTime(new Date(x.ts * 1000).toISOString())}  ${[vals, st].filter(Boolean).join(' · ')}`);
+        })) : null);
     });
     return h('div.sensor-grid', ...cards);
   }
@@ -298,17 +308,27 @@ export function messagesView(root) {
     }
     if (filter === 'rtl_433') { mount(list, sensorCards(base)); return; }
     if (view === 'who') { mount(list, ...whoRows(base)); return; }
-    let groups = fold_ ? fold(base) : base.map((e) => ({ last: e, count: 1, times: [e.ts] }));
+    let groups = fold_ ? fold(base) : base.map((e) => ({ last: e, count: 1, times: [e.ts], ids: [e.id] }));
     if (sort === 'count') groups = [...groups].sort((a, b) => b.count - a.count || b.last.ts - a.last.ts);
     else if (sort === 'new') groups = [...groups].reverse();
     groups = groups.slice(0, MAX_ROWS);
     mount(list, ...groups.map((g) => {
       const e = g.last;
-      const toggleOpen = () => { if (open.has(e.id)) open.delete(e.id); else open.add(e.id); draw(); };
-      const detail = open.has(e.id) ? h('pre.msg-detail', { onclick: (ev) => ev.stopPropagation() },
+      // Folded groups replace g.last with a new event id on each repeat; carry the open state forward so the expanded JSON stays open.
+      const isOpen = g.ids.some((id) => open.has(id));
+      if (isOpen && !open.has(e.id)) {
+        for (const id of g.ids) open.delete(id);
+        open.add(e.id);
+      }
+      const toggleOpen = () => {
+        if (g.ids.some((id) => open.has(id))) { for (const id of g.ids) open.delete(id); }
+        else open.add(e.id);
+        draw();
+      };
+      const detail = isOpen ? h('pre.msg-detail', { onclick: (ev) => ev.stopPropagation() },
         (g.count > 1 ? `${t('Received {n} times:', { n: g.count })} ${g.times.map((x) => fmtTime(new Date(x * 1000).toISOString())).join(', ')}\n\n` : '')
         + JSON.stringify(Object.fromEntries(Object.entries(e).filter(([k]) => !['id', 'summary'].includes(k))), null, 2)) : null;
-      return h('div.msg', { class: open.has(e.id) ? 'open' : '', tabindex: 0, role: 'button', onclick: toggleOpen,
+      return h('div.msg', { class: isOpen ? 'open' : '', tabindex: 0, role: 'button', onclick: toggleOpen,
         onkeydown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggleOpen(); } } },
       eventLine(e, g.count, pick), detail);
     }));

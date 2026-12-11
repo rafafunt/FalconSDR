@@ -67,13 +67,30 @@ SPECS = {s.id: s for s in CATALOG}
 
 # What can be set for an external program. Everything is checked and turned into flags here (never passed through
 # as text), so a typo cannot become a command line. rtl_433: -f/-H/-g/-p/-C; dumpvdl2: --gain/--correction.
-RTL433_BANDS = {"433": [433.92], "868": [868.3], "315": [315.0], "345": [345.0], "915": [915.0], "wmbus": [868.95], "433+868": [433.92, 868.3]}
+RTL433_BANDS = {"433": [433.92], "868": [868.3], "wmbus": [868.95], "315": [315.0], "345": [345.0], "915": [915.0], "433+868": [433.92, 868.3]}
+RTL433_PRESET_BANDS = ("433", "868", "wmbus", "315", "345", "915")
 RTL433_SAMPLE_RATES = ("", "250k", "1000k", "1200k", "2048k")     # "" = rtl_433's own 250k; wM-Bus and some TPMS need more
 OPTION_DEFAULTS: dict[str, dict] = {
-    "rtl_433": {"band": "433", "custom_mhz": "", "hop_s": 30, "gain": "", "ppm": 0, "units": "native", "sample_rate": "",
+    "rtl_433": {"band": "433", "bands": ["433"], "custom_mhz": "", "hop_s": 30, "gain": "", "ppm": 0, "units": "native", "sample_rate": "",
                 "remotes": False, "extra_decoders": []},
     "vdl2": {"gain": "", "ppm": 0},
 }
+
+
+def _bands_from_band(band: str) -> list[str]:
+    if band == "433+868":
+        return ["433", "868"]
+    if band == "custom":
+        return []
+    return [band] if band in RTL433_PRESET_BANDS else ["433"]
+
+
+def _band_from_bands(bands: list[str], custom_mhz: str) -> str:
+    if custom_mhz:
+        return "custom"
+    if bands in (["433", "868"], ["868", "433"]):
+        return "433+868"
+    return bands[0] if len(bands) == 1 else "custom"
 
 
 def _number(value, low: float, high: float, name: str) -> float:
@@ -91,6 +108,16 @@ def _validate_option(key: str, value):
         if value not in (*RTL433_BANDS, "custom"):
             raise ValueError("band: unknown")
         return value
+    if key == "bands":
+        if not isinstance(value, (list, tuple, set)):
+            raise ValueError("bands: must be a list")
+        cleaned: list[str] = []
+        for item in value:
+            if item not in RTL433_PRESET_BANDS:
+                raise ValueError(f"bands: unknown {item!r}")
+            if item not in cleaned:
+                cleaned.append(item)
+        return cleaned
     if key == "custom_mhz":
         # "433.92, 868.3" (a comma and a space) separates; "868,95" (a comma between digits) is a decimal comma.
         tokens = re.split(r"[\s;]+", re.sub(r",\s+", " ", str(value).strip()))
@@ -131,10 +158,19 @@ def clean_options(addon_id: str, current: dict, patch: dict) -> dict:
                 out[key] = _validate_option(key, value)
             except (ValueError, TypeError):
                 pass
+        if addon_id == "rtl_433" and "bands" not in current:
+            out["bands"] = _bands_from_band(out["band"]) or ([] if out["custom_mhz"] else ["433"])
     for key, value in patch.items():
         if key not in defaults:
             continue
         out[key] = _validate_option(key, value)
+    if addon_id == "rtl_433":
+        if "band" in patch and "bands" not in patch:
+            out["bands"] = _bands_from_band(out["band"])
+            if out["band"] != "custom" and "custom_mhz" not in patch:
+                out["custom_mhz"] = ""
+        elif "bands" in patch or "custom_mhz" in patch:
+            out["band"] = _band_from_bands(out["bands"], out["custom_mhz"])
     return out
 
 
@@ -354,13 +390,21 @@ class AddonManager:
         if addon_id == "vdl2":
             return [program, "--output", "decoded:json:file:path=-", *self._device_args(addon_id, device), *gain, *ppm, *extra,
                     *[str(int(f)) for f in cfg.vdl2_frequencies_hz]], parse_vdl2
-        if opts["band"] == "custom":
-            freqs = [float(v) for v in opts["custom_mhz"].split()] or RTL433_BANDS["433"]
-        else:
-            freqs = RTL433_BANDS[opts["band"]]
+        freqs: list[float] = []
+        for b in opts["bands"]:
+            for f in RTL433_BANDS.get(b, ()):
+                if f not in freqs:
+                    freqs.append(f)
+        for v in opts["custom_mhz"].split():
+            f = float(v)
+            if f not in freqs:
+                freqs.append(f)
+        if not freqs:
+            freqs = list(RTL433_BANDS["433"])
         band = [x for f in freqs for x in ("-f", f"{f:g}M")] + (["-H", str(int(opts["hop_s"]))] if len(freqs) > 1 else [])
         units = [] if opts["units"] == "native" else ["-C", opts["units"]]
-        rate = opts["sample_rate"] or ("1200k" if opts["band"] == "wmbus" else "")        # wireless M-Bus needs a wide capture
+        needs_wide = "wmbus" in opts["bands"] or any(abs(f - 868.95) < 0.05 for f in freqs)
+        rate = opts["sample_rate"] or ("1200k" if needs_wide else "")        # wireless M-Bus needs a wide capture
         sample = ["-s", rate] if rate else []
         decoders: list[str] = []
         if opts["extra_decoders"]:       # -R means "only these", so the default set is named too (from the program itself)

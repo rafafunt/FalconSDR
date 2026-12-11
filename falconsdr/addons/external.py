@@ -155,7 +155,7 @@ def _num(v) -> bool:
 def parse_rtl_433(line: str, allow_remotes: bool = False) -> tuple[dict, str] | None:
     """One JSON line of rtl_433 -> (event, summary). The kind of device and what it measures come from sensors.py;
     remote controls and key fobs (somebody's car or garage) are dropped unless asked for, and never keep their codes."""
-    from .sensors import ALIASES, interpret, redact
+    from .sensors import ALIASES, format_summary, interpret, redact
     try:
         data = json.loads(line)
     except ValueError:
@@ -170,13 +170,9 @@ def parse_rtl_433(line: str, allow_remotes: bool = False) -> tuple[dict, str] | 
     fields = redact({k: v for k, v in data.items() if k not in ("time", "model")})
     if reported != data["model"]:
         fields["model_reported"] = reported
-    who = f"{data['model']}" + (f" #{data['id']}" if "id" in data else "")
     event = {"kind": "sensor", "model": data["model"], "device_id": data.get("id"), "channel": data.get("channel"),
              "category": info["category"], "readings": info["readings"], "status": info["status"], "primary": info["primary"], "fields": fields}
-    shown = ", ".join((r["label"] + " " if r["label"].split()[0] not in ("Temperature", "Humidity") else "") + f"{r['value']} {r['unit']}".strip() for r in info["readings"][:3])
-    if not shown and info["status"]:
-        shown = ", ".join(f"{x['key']} {x['value']}" for x in info["status"][:3])
-    return event, f"{who}: {shown}" if shown else who
+    return event, format_summary(data["model"], data.get("id"), info)
 
 
 def parse_vdl2(line: str) -> tuple[dict, str] | None:

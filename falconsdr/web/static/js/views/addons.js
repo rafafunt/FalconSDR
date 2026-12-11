@@ -114,10 +114,19 @@ export function decodersCard(box) {
 
   // -- settings of an external program: friendly controls that the server turns into the program's flags ------
   const BANDS = () => [
-    ['433', t('433.92 MHz - most sensors')], ['868', t('868.3 MHz - European 868 MHz sensors')], ['315', t('315 MHz - US sensors and tyre pressure')],
-    ['345', t('345 MHz - security sensors')], ['915', t('915 MHz - US meters and sensors')], ['wmbus', t('868.95 MHz - wireless M-Bus meters (water, heat)')],
-    ['433+868', t('433.92 and 868.3 MHz (switches between them)')], ['custom', t('Own frequencies…')],
+    ['433', '433.92 MHz', t('most sensors')],
+    ['868', '868.3 MHz', t('European 868 MHz')],
+    ['wmbus', '868.95 MHz', t('wM-Bus (water, heat)')],
+    ['315', '315 MHz', t('US & tyre pressure')],
+    ['345', '345 MHz', t('security sensors')],
+    ['915', '915 MHz', t('US meters & sensors')],
   ];
+  const selectedBands = (o) => {
+    if (Array.isArray(o.bands)) return o.bands;
+    if (o.band === '433+868') return ['433', '868'];
+    if (o.band === 'custom') return [];
+    return o.band ? [o.band] : ['433'];
+  };
   const setOption = (a, key, value) => act('/api/addons/configure', { id: a.id, options: { [key]: value } });
   const numberOption = (a, key, attrs) => h('input', { type: 'number', value: a.options[key], style: { width: '110px' }, ...attrs,
     onchange: (e) => setOption(a, key, e.target.value) });
@@ -165,15 +174,26 @@ export function decodersCard(box) {
     const o = a.options;
     const rowsOut = [];
     if (a.id === 'rtl_433') {
-      rowsOut.push(setting(t('Band'), t('Which frequencies to listen to. Most weather stations and thermometers use 433.92 MHz; many European sensors use 868.3 MHz.'),
-        select(BANDS(), o.band, (v) => setOption(a, 'band', v), { style: { width: 'auto' } })));
+      const active = selectedBands(o);
       const custom = (o.custom_mhz || '').split(/\s+/).filter(Boolean);
-      if (o.band === 'custom') {
-        const input = h('input', { value: o.custom_mhz, placeholder: '433.92, 868.3', style: { width: '220px' }, 'aria-label': t('Frequencies (MHz)') });
-        rowsOut.push(setting(t('Frequencies (MHz)'), t('Separated by spaces or "comma and space".'),
-          h('div.row.wrap', input, h('button', { onclick: () => setOption(a, 'custom_mhz', input.value) }, t('Save')))));
-      }
-      if (o.band === '433+868' || (o.band === 'custom' && custom.length > 1)) {
+      const toggleBand = (id) => {
+        const next = active.includes(id) ? active.filter((x) => x !== id) : [...active, id];
+        if (!next.length && !custom.length) {
+          toast(t('Keep at least one band or enter your own frequency.'));
+          return;
+        }
+        setOption(a, 'bands', next);
+      };
+      const picks = h('div.band-picks', ...BANDS().map(([id, freq, hint]) => {
+        const on = active.includes(id);
+        return h('button.band-pick', { type: 'button', class: on ? 'on' : '', 'aria-pressed': String(on), onclick: () => toggleBand(id) },
+          h('b', freq), h('span', hint));
+      }));
+      rowsOut.push(setting(t('Bands'), t('Select one or more bands. With several chosen, rtl_433 switches between them automatically and widens capture when wM-Bus (868.95 MHz) is included.'), picks));
+      const input = h('input', { value: o.custom_mhz, placeholder: '868.5, 433.42', style: { width: '220px' }, 'aria-label': t('Extra frequencies (MHz)') });
+      rowsOut.push(setting(t('Extra frequencies (MHz)'), t('Optional: added alongside the selected bands (separated by spaces or "comma and space").'),
+        h('div.row.wrap', input, h('button', { onclick: () => setOption(a, 'custom_mhz', input.value) }, t('Save')))));
+      if (active.length + custom.length > 1) {
         rowsOut.push(setting(t('Switch every (seconds)'), t('With several frequencies the receiver listens to each in turn.'), numberOption(a, 'hop_s', { min: 1, max: 3600 })));
       }
     }

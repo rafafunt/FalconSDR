@@ -43,6 +43,11 @@ class EventHub:
                 continue
             if not isinstance(event, dict):
                 continue
+            if event.get("kind") == "sensor" and isinstance(event.get("fields"), dict) and event.get("model"):
+                from .sensors import format_summary, interpret
+                info = interpret(str(event["model"]), event["fields"])
+                event.update(category=info["category"], readings=info["readings"], status=info["status"],
+                             primary=info["primary"], summary=format_summary(str(event["model"]), event.get("device_id"), info))
             event["id"] = self._next_id
             self._next_id += 1
             self._ring.append(event)

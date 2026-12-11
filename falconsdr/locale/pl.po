@@ -4796,3 +4796,156 @@ msgstr "Odsłuchaj"
 
 msgid "Fill in this channel above first."
 msgstr "Najpierw uzupełnij ten kanał powyżej."
+
+msgid "most sensors"
+msgstr "większość czujników"
+
+msgid "European 868 MHz"
+msgstr "europejskie 868 MHz"
+
+msgid "wM-Bus (water, heat)"
+msgstr "wM-Bus (woda, ciepło)"
+
+msgid "US & tyre pressure"
+msgstr "USA i ciśnienie w oponach"
+
+msgid "security sensors"
+msgstr "czujniki alarmowe"
+
+msgid "US meters & sensors"
+msgstr "USA liczniki i czujniki"
+
+msgid "Keep at least one band or enter your own frequency."
+msgstr "Zostaw co najmniej jedno pasmo albo wpisz własną częstotliwość."
+
+msgid "Select one or more bands. With several chosen, rtl_433 switches between them automatically and widens capture when wM-Bus (868.95 MHz) is included."
+msgstr "Wybierz jedno lub kilka pasm. Przy kilku rtl_433 automatycznie przełącza się między nimi i poszerza przechwyt, gdy wybrane jest wM-Bus (868,95 MHz)."
+
+msgid "Extra frequencies (MHz)"
+msgstr "Dodatkowe częstotliwości (MHz)"
+
+msgid "Optional: added alongside the selected bands (separated by spaces or \"comma and space\")."
+msgstr "Opcjonalnie: dodawane obok wybranych pasm (oddzielone spacjami lub „przecinkiem i spacją”)."
+
+msgid "Manufacturer format (encrypted)"
+msgstr "Format producenta (szyfrowany)"
+
+msgid "Heat"
+msgstr "Ciepło"
+
+msgid "Water"
+msgstr "Woda"
+
+msgid "Cold Water"
+msgstr "Woda zimna"
+
+msgid "Warm Water"
+msgstr "Woda ciepła"
+
+msgid "Gas"
+msgstr "Gaz"
+
+msgid "Electricity"
+msgstr "Energia elektryczna"
+
+msgid "Heat Cost Allocator"
+msgstr "Podzielnik ciepła"
+
+msgid "Cooling"
+msgstr "Chłodzenie"
+
+msgid "Smoke Detector"
+msgstr "Czujnik dymu"
+
+msgid "Room Sensor"
+msgstr "Czujnik pokojowy"
+
+msgid "Meter volume"
+msgstr "Objętość"
+
+msgid "Illuminance"
+msgstr "Oświetlenie"
+
+msgid "Heat energy"
+msgstr "Energia cieplna"
+
+msgid "Flow rate"
+msgstr "Przepływ"
+
+msgid "Flow temperature"
+msgstr "Temp. zasilania"
+
+msgid "Return temperature"
+msgstr "Temp. powrotu"
+
+msgid "Temp. difference"
+msgstr "Różnica temp."
+
+msgid "Mass flow"
+msgstr "Przepływ masowy"
+
+msgid "On time"
+msgstr "Czas pracy"
+
+msgid "Operating time"
+msgstr "Czas działania"
+
+msgid "Dew point"
+msgstr "Punkt rosy"
+
+msgid "Feels like"
+msgstr "Odczuwalna"
+
+msgid "Leaf wetness"
+msgstr "Zwilżenie liści"
+
+msgid "Conductivity"
+msgstr "Przewodność"
+
+msgid "Solar radiation"
+msgstr "Promieniowanie słoneczne"
+
+msgid "Distance"
+msgstr "Odległość"
+
+msgid "Fill level"
+msgstr "Napełnienie"
+
+msgid "Ullage"
+msgstr "Pusta przestrzeń"
+
+msgid "PM1"
+msgstr "PM1"
+
+msgid "PM4"
+msgstr "PM4"
+
+msgid "CO"
+msgstr "CO"
+
+msgid "VOC"
+msgstr "VOC"
+
+msgid "Formaldehyde"
+msgstr "Formaldehyd"
+
+msgid "Radon"
+msgstr "Radon"
+
+msgid "Noise"
+msgstr "Hałas"
+
+msgid "Apparent power"
+msgstr "Moc pozorna"
+
+msgid "Power factor"
+msgstr "Współczynnik mocy"
+
+msgid "Charge"
+msgstr "Naładowanie"
+
+msgid "Rain 24h"
+msgstr "Deszcz 24h"
+
+msgid "Rain 1h"
+msgstr "Deszcz 1h"

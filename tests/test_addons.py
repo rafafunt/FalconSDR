@@ -1361,6 +1361,49 @@ class SensorCatalogTest(unittest.TestCase):
         event, _ = self._parse({"model": "X", "id": 1, "temperature_C": 1, "flags": 3, "unknown1": 5, "raw": "ff", "counter": 7})
         self.assertEqual(sorted(event["fields"]), ["id", "temperature_C"])
 
+    def test_wireless_mbus_encrypted_and_unencrypted_meters(self) -> None:
+        # Proprietary/encrypted wM-Bus frame (CI 0xA2 = 162, Diehl/Sappel Heat meter): bogus DIF/VIF parses must be dropped.
+        raw_enc = {
+            "model": "Wireless-MBus", "M": "SAP", "id": 21987164, "type_string": "Heat",
+            "C": 68, "data_length": 26, "CI": 162, "AC": 0, "ST": 0, "CW": 0,
+            "max_volume_flow_min_0": "0.030 m3/min", "inst_temperature_return_1": "5021987.100 C",
+            "inst_ontime_h_0": "-770506722.000 hours", "err_mass_flow_0": "8199422336612.700 kkg/h",
+        }
+        ev, summary = self._parse(raw_enc)
+        self.assertEqual(ev["category"], "meter")
+        self.assertEqual(ev["readings"], [])
+        self.assertEqual([(s["key"], s["value"]) for s in ev["status"]],
+                         [("meter_type", "Heat"), ("manufacturer", "Diehl/Sappel"), ("encryption", "proprietary")])
+        self.assertIn("Diehl/Sappel", summary)
+        self.assertIn("Heat", summary)
+        # Standard unencrypted wM-Bus frame (CI 0x7A = 122, CW 0): real readings are parsed and units normalised.
+        raw_clear = {
+            "model": "Wireless-MBus", "M": "APA", "id": 998877, "type_string": "Cold Water",
+            "C": 68, "CI": 0x7A, "CW": 0,
+            "inst_volume_m3_0": "123.450 m3", "inst_temperature_flow_0": "14.200 C",
+        }
+        ev2, summary2 = self._parse(raw_clear)
+        self.assertEqual(ev2["category"], "meter")
+        by_label = {r["label"]: (r["value"], r["unit"]) for r in ev2["readings"]}
+        self.assertEqual(by_label["Meter volume"], (123.45, "m³"))
+        self.assertEqual(by_label["Flow temperature"], (14.2, "°C"))
+        self.assertEqual([(s["key"], s["value"]) for s in ev2["status"]],
+                         [("meter_type", "Cold Water"), ("manufacturer", "Apator")])
+        self.assertIn("123.45 m³", summary2)
+
+    def test_generic_unknown_sensors_format_automatically(self) -> None:
+        # Unknown model using rtl_433's _<unit> naming convention and string "value unit" fields.
+        ev, summary = self._parse({"model": "BrandNew-Probe", "id": 12, "pool_temp_C": 26.4, "pump_power_W": 180, "filter_bar": "1.25 bar"})
+        by_key = {r["key"]: (r["label"], r["value"], r["unit"]) for r in ev["readings"]}
+        self.assertEqual(by_key["pool_temp_C"], ("Pool temp", 26.4, "°C"))
+        self.assertEqual(by_key["pump_power_W"], ("Pump power", 180, "W"))
+        self.assertEqual(by_key["filter_bar"], ("Filter bar", 1.25, "bar"))
+        self.assertIn("26.4 °C", summary)
+        # Unknown model with only a plain unitless numeric field still produces a reading.
+        ev_plain, _ = self._parse({"model": "CustomCounter", "id": 3, "total_pulses": 42})
+        self.assertEqual(ev_plain["readings"][0]["label"], "Total pulses")
+        self.assertEqual(ev_plain["readings"][0]["value"], 42)
+
 
 class Rtl433OptionsTest(unittest.TestCase):
     def test_sample_rate_wm_bus_and_extra_decoders(self) -> None:
@@ -1382,6 +1425,17 @@ class Rtl433OptionsTest(unittest.TestCase):
         self.assertEqual([argv[i + 1] for i, a in enumerate(argv) if a == "-R"], ["1", "2", "3"])             # the defaults plus the extra
         with self.assertRaises(ValueError):
             m.configure("rtl_433", {"options": {"sample_rate": "7k"}})
+        # Multi-band selection: 868.3 + wM-Bus hops between both and widens capture automatically.
+        m.configure("rtl_433", {"options": {"bands": ["868", "wmbus"], "sample_rate": "", "custom_mhz": "", "extra_decoders": []}})
+        argv, _ = m._argv("rtl_433", "/x/rtl_433", dev)
+        self.assertEqual(argv[argv.index("-f"):argv.index("-f") + 8], ["-f", "868.3M", "-f", "868.95M", "-H", "30", "-s", "1200k"])
+        # Preset bands plus an extra custom frequency combine cleanly.
+        m.configure("rtl_433", {"options": {"bands": ["433", "868"], "custom_mhz": "868.95"}})
+        argv, _ = m._argv("rtl_433", "/x/rtl_433", dev)
+        self.assertEqual([argv[i + 1] for i, a in enumerate(argv) if a == "-f"], ["433.92M", "868.3M", "868.95M"])
+        self.assertEqual(argv[argv.index("-s") + 1], "1200k")
+        with self.assertRaises(ValueError):
+            m.configure("rtl_433", {"options": {"bands": ["nope"]}})
 
     def test_the_protocol_list_is_read_from_the_program(self) -> None:
         import stat
