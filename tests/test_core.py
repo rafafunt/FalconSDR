@@ -3388,6 +3388,51 @@ class AuditRegressionsTest(unittest.TestCase):
         finally:
             lib.stop()
 
+    def test_librtlsdr_loader_prefers_v4l_and_never_regresses_to_pre_v4(self) -> None:
+        """Issue #20: prefer V4L-capable /usr/local or system librtlsdr over pyrtlsdrlib, without
+        regressing to an old distro 0.6.0 that lacks even Blog V4."""
+        from falconsdr.sdr_backend import _librtlsdr_tier, _select_librtlsdr
+
+        tmp = Path(tempfile.mkdtemp(dir=Path.home()))
+        old_sys = tmp / "sys_0_6.so"
+        pyrtl_v4 = tmp / "pyrtlsdrlib_0_9.so"
+        local_v4l = tmp / "local_2_0_3.so"
+        old_sys.write_bytes(b"\x7fELF Found Rafael Micro R828D tuner")
+        pyrtl_v4.write_bytes(b"\x7fELF RTLSDRBlog\x00Blog V4\x00RTL-SDR Blog V4 Detected")
+        local_v4l.write_bytes(b"\x7fELF RTLSDRBlog\x00Blog V4\x00Blog V4L\x00RTL-SDR Blog V4 Lite Detected")
+
+        self.assertEqual(_librtlsdr_tier(old_sys), 0)
+        self.assertEqual(_librtlsdr_tier(pyrtl_v4), 1)
+        self.assertEqual(_librtlsdr_tier(local_v4l), 2)
+
+        # Old Debian/Ubuntu 0.6.0 in system paths must NOT beat pyrtlsdrlib's Blog V4 build.
+        dll, picked = _select_librtlsdr([(1, old_sys), (2, pyrtl_v4)], loader=lambda p: ("DLL", p))
+        self.assertEqual(picked, str(pyrtl_v4))
+
+        # User-built /usr/local/lib 2.0.3 (V4L) MUST beat pyrtlsdrlib's March-2024 V4-only build.
+        dll, picked = _select_librtlsdr([(2, pyrtl_v4), (0, local_v4l)], loader=lambda p: ("DLL", p))
+        self.assertEqual(picked, str(local_v4l))
+
+        # Explicit FALCONSDR_LIBRTLSDR override always wins.
+        dll, picked = _select_librtlsdr([(0, local_v4l), (2, pyrtl_v4)], env_override=str(old_sys), loader=lambda p: ("DLL", p))
+        self.assertEqual(picked, str(old_sys))
+
+        # Same tier (both V4): system/local wins over pyrtlsdrlib.
+        sys_v4 = tmp / "sys_2_0_1.so"
+        sys_v4.write_bytes(b"\x7fELF RTLSDRBlog\x00Blog V4\x00")
+        dll, picked = _select_librtlsdr([(2, pyrtl_v4), (1, sys_v4)], loader=lambda p: ("DLL", p))
+        self.assertEqual(picked, str(sys_v4))
+
+        # _CompatRtlSdrDll provides safe no-op stubs for optional fork-only symbols (e.g. osmocom 2.0.3 + pyrtlsdr 0.3).
+        from falconsdr.sdr_backend import _CompatRtlSdrDll
+        class _MinimalDll:
+            rtlsdr_open = staticmethod(lambda: 42)
+        compat = _CompatRtlSdrDll(_MinimalDll())
+        self.assertEqual(compat.rtlsdr_open(), 42)
+        self.assertEqual(compat.rtlsdr_set_dithering(None, 1), 0)
+        with self.assertRaises(AttributeError):
+            _ = compat.nonexistent_symbol
+
     def test_delete_models_rejects_traversal_and_empty_candidate_languages(self) -> None:
         from unittest import mock
         from falconsdr.playback import transcription_engine as te

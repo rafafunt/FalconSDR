@@ -25,7 +25,8 @@ def _checks():
         if not sdr_backend.HAVE_RTLSDR_NATIVE:
             raise RuntimeError("pyrtlsdr/librtlsdr could not be loaded")
         import rtlsdr
-        return f"librtlsdr loaded ({Path(rtlsdr.__file__).parent.name})"
+        where = sdr_backend.RTLSDR_LIB_PATH or Path(rtlsdr.__file__).parent.name
+        return f"librtlsdr loaded ({where})"
 
     def native_receiver_libraries():
         # libhackrf/libairspy are bundled in the Windows build and the .deb (FALCONSDR_REQUIRE_NATIVE_LIBS=1 there):
