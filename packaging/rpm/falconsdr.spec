@@ -1,5 +1,5 @@
 Name:           falconsdr
-Version:        1.8.0
+Version:        1.9.0
 Release:        1%{?dist}
 Summary:        Wideband SDR ATC/radio scanner (self-contained build)
 License:        GPL-3.0-or-later
@@ -130,6 +130,9 @@ fi
 %{_modprobedir}/blacklist-rtl-dvb.conf
 
 %changelog
+* Sat Dec 12 2026 rafafunt - 1.9.0-1
+- 1.9.0: external add-ons (rtl_433, wM-Bus meters, VDL2) on every supported SDR; simultaneous multi-frequency rtl_433 channelizer with live frequency/countdown readout and autolevel; wM-Bus meters add-on with per-meter usage statistics and deduplicated history; experimental SpyServer network receiver and native Airspy HF+ / HydraSDR RFOne / bladeRF / PlutoSDR backends; RTL-SDR Blog V4 Lite (V4L) support (#20); sub-kHz frequency precision in recordings and library (#21); phone touch-slider protection and collapsible quick controls.
+
 * Mon Dec 07 2026 rafafunt - 1.8.0-1
 - 1.8.0: notifications with the recording attached, the transcript and a link that opens the recording, only-with-speech and per-folder recording rules, quiet hours, importance and summaries, webhook formats for Slack, Discord, Microsoft Teams, PagerDuty and own JSON templates; FM (wide) modulation; transcription on AMD Radeon GPUs (ROCm) and a model precision setting; fixes (library entries during mp3 transcoding, rtl_tcp Bias-T off on close).
 
