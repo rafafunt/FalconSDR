@@ -553,14 +553,14 @@ class Controller:
     def _notify_recording(self, path: str) -> None:
         from .playback.organizer import parse_filename
         parsed = parse_filename(Path(path).name)
-        if parsed is None or not parsed.freq_khz:
+        if parsed is None or not parsed.freq_hz:
             return
         names = self.freq_names()
         try:
             rel = self.library.relative(Path(path))
         except ValueError:
             rel = ""
-        self.notifier.on_recording(parsed.freq_khz * 1000, names.get(parsed.freq_khz, ""), str(path), rel)
+        self.notifier.on_recording(parsed.freq_hz, names.get(parsed.freq_khz, ""), str(path), rel)
 
     def _on_spectrum(self, k: int, freqs: Any, db: Any, trigger_dbfs: float, custom: bool) -> None:
         if k != self._audible:

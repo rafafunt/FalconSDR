@@ -134,11 +134,12 @@ class Recorder:
 
     @staticmethod
     def rename_session_file_with_frequency(path: Path, freq_hz: int) -> Path | None:
-        """Renames a closed manual "..._session" file to "..._<freq_khz>",
+        """Renames a closed manual "..._session" file to "..._<freq_tag>",
         like auto-recordings (gotcha 13). Returns None, keeping the old name,
         if there's no marker or the rename fails - never a recording failure."""
-        khz = round(freq_hz / 1000)
-        new_name = path.name.replace("_session", f"_{khz}")
+        from .playback.organizer import format_freq_tag
+        tag = format_freq_tag(freq_hz)
+        new_name = path.name.replace("_session", f"_{tag}")
         if new_name == path.name:
             return None
         new_path = path.with_name(new_name)
@@ -151,14 +152,15 @@ class Recorder:
         return new_path
 
     def _split_file_path(self, freq_hz: int) -> Path:
+        from .playback.organizer import format_freq_tag
         now = dt.datetime.now()
         # Microseconds: two transmissions on one frequency within the same
         # second used to share a name, the second overwriting the first.
         stamp = now.strftime("%Y-%m-%d_%H-%M-%S-") + f"{now.microsecond:06d}"
-        khz = round(freq_hz / 1000)
+        tag = format_freq_tag(freq_hz)
         # Straight into the date folder the library expects (organizer.py).
         date_dir = Path(self.config.output_dir) / now.strftime("%Y-%m-%d")
-        return date_dir / f"{stamp}_{khz}.wav"
+        return date_dir / f"{stamp}_{tag}.wav"
 
     def _open_file(self, path: Path) -> None:
         self._close_file()

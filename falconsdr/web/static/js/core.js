@@ -352,7 +352,8 @@ export function typedAs833(mhz) {
 
 // A single channel as people know it: the 8.33 channel name in the airband, MHz elsewhere.
 export function fmtChannel(hz, digits = 4) {
-  return airbandChannel(hz) || fmtMHz(hz, hz >= 118e6 && hz <= 137e6 ? 3 : digits);
+  const auto = hz % 100 !== 0 && digits === 4 ? 5 : digits;
+  return airbandChannel(hz) || fmtMHz(hz, hz >= 118e6 && hz <= 137e6 ? 3 : auto);
 }
 
 // What someone types (a published 8.33 channel name like 126.805, or a carrier)

@@ -3329,6 +3329,65 @@ class AuditRegressionsTest(unittest.TestCase):
         self.assertEqual(len(peaks), 100)
         self.assertGreater(float(peaks[-1]), 0.5)
 
+    def test_sub_khz_recording_frequency_precision(self) -> None:
+        """Issue #21: 12.5/6.25 kHz channels (e.g. 140.2375 MHz) must not round to whole kHz."""
+        import numpy as np
+        from falconsdr.config import AppConfig, RecordingConfig
+        from falconsdr.playback.index import Library
+        from falconsdr.playback.organizer import format_freq_tag, parse_filename
+        from falconsdr.recorder import Recorder
+
+        self.assertEqual(format_freq_tag(121_500_000), "121500")
+        self.assertEqual(format_freq_tag(140_237_500), "140237.5")
+        self.assertEqual(format_freq_tag(446_006_250), "446006.25")
+        self.assertEqual(format_freq_tag(0), "session")
+
+        out_dir = Path(tempfile.mkdtemp(dir=Path.home()))
+        cfg = AppConfig(recording=RecordingConfig(enabled=True, output_dir=str(out_dir)))
+        rec = Recorder(cfg.recording, audio_rate=12500)
+        rec.start_session()
+        tone = (np.sin(np.linspace(0, 20 * np.pi, 1000)) * 0.5).astype(np.float32)
+
+        saved = []
+        for hz in (140_237_500, 140_238_000, 446_006_250):
+            rec.begin_transmission(hz)
+            rec.write_audio(tone, real=True)
+            p = rec.end_transmission()
+            self.assertIsNotNone(p)
+            saved.append(p)
+        self.assertTrue(saved[0].name.endswith("_140237.5.wav"))
+        self.assertTrue(saved[1].name.endswith("_140238.wav"))
+        self.assertTrue(saved[2].name.endswith("_446006.25.wav"))
+        self.assertEqual(parse_filename(saved[0].name).freq_hz, 140_237_500)
+        self.assertEqual(parse_filename(saved[1].name).freq_hz, 140_238_000)
+        self.assertEqual(parse_filename(saved[2].name).freq_hz, 446_006_250)
+
+        # Manual session rename preserves sub-kHz precision too.
+        sess = out_dir / "2026-12-12" / "2026-12-12_12-00-00-000001_session.wav"
+        sess.parent.mkdir(parents=True, exist_ok=True)
+        sess.write_bytes(saved[0].read_bytes())
+        renamed = Recorder.rename_session_file_with_frequency(sess, 140_237_500)
+        self.assertIsNotNone(renamed)
+        self.assertTrue(renamed.name.endswith("_140237.5.wav"))
+
+        # Library keeps 140.2375 MHz and 140.2380 MHz separate in facets, query, and stats.
+        lib = Library(cfg, lambda: set(), lambda: {})
+        try:
+            lib.rescan()
+            facets = lib.facets()["frequencies"]
+            by_hz = {f["freq_hz"]: f for f in facets}
+            self.assertEqual(set(by_hz), {140_237_500, 140_238_000, 446_006_250})
+            self.assertEqual(by_hz[140_237_500]["key"], "freq:140237.5")
+            self.assertEqual(by_hz[140_237_500]["count"], 2)
+            self.assertEqual(by_hz[140_238_000]["count"], 1)
+            q = lib.query(sel=("freq:140237.5",))
+            self.assertEqual(q["total"], 2)
+            self.assertTrue(all(it["freq_hz"] == 140_237_500 for it in q["items"]))
+            st = lib.stats()["frequencies"]
+            self.assertEqual({f["freq_hz"] for f in st}, {140_237_500, 140_238_000, 446_006_250})
+        finally:
+            lib.stop()
+
     def test_delete_models_rejects_traversal_and_empty_candidate_languages(self) -> None:
         from unittest import mock
         from falconsdr.playback import transcription_engine as te

@@ -17,30 +17,41 @@ class FrequencyStat:
     avg_quality: float
     total_duration_sec: float
     last_heard: datetime
+    freq_hz: int = 0
+
+    def __post_init__(self) -> None:
+        if not self.freq_hz and self.freq_khz:
+            self.freq_hz = self.freq_khz * 1000
+        elif self.freq_hz and not self.freq_khz:
+            self.freq_khz = round(self.freq_hz / 1000)
 
     @property
     def freq_mhz(self) -> float:
-        return self.freq_khz / 1000.0
+        return self.freq_hz / 1_000_000.0
 
     @property
     def label(self) -> str:
-        if self.freq_khz == MANUAL_FREQ_KHZ:
+        if self.freq_hz == 0:
             return tr("Manual recording")
+        if self.freq_hz % 100:
+            return f"{self.freq_mhz:.5f} MHz"
+        if self.freq_hz % 1000:
+            return f"{self.freq_mhz:.4f} MHz"
         return f"{self.freq_mhz:.3f} MHz"
 
 
 def frequency_stats(recordings: List[Recording], use_utc: bool = False) -> List[FrequencyStat]:
     by_freq: Dict[int, List[Recording]] = defaultdict(list)
     for rec in recordings:
-        by_freq[rec.freq_khz].append(rec)
+        by_freq[rec.freq_hz].append(rec)
 
     result = []
-    for freq_khz, recs in by_freq.items():
+    for freq_hz, recs in by_freq.items():
         qualities = [r.quality_score for r in recs if r.quality and r.quality.readable]
         avg_q = sum(qualities) / len(qualities) if qualities else 0.0
         total_dur = sum(r.duration_sec for r in recs)
         last_heard = max((r.dt_utc if use_utc else r.dt_local) for r in recs)
-        result.append(FrequencyStat(freq_khz, len(recs), avg_q, total_dur, last_heard))
+        result.append(FrequencyStat(round(freq_hz / 1000), len(recs), avg_q, total_dur, last_heard, freq_hz=freq_hz))
 
     result.sort(key=lambda s: s.count, reverse=True)
     return result
