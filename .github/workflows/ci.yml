@@ -64,5 +64,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $env:FALCONSDR_LIBHACKRF = (Resolve-Path native\hackrf-0.dll).Path
           $env:FALCONSDR_LIBAIRSPY = (Resolve-Path native\airspy.dll).Path
-          python -c "from falconsdr import sdr_native as n; assert n.hackrf_library() is not None, 'libhackrf did not load'; assert n.airspy_library() is not None, 'libairspy did not load'; print('devices:', n.enumerate_here()['devices'])"
+          $env:FALCONSDR_LIBRTLSDR = (Resolve-Path native\rtlsdr.dll).Path
+          python -c "from pathlib import Path; from falconsdr import sdr_native as n, sdr_backend as b; assert n.hackrf_library() is not None, 'libhackrf did not load'; assert n.airspy_library() is not None, 'libairspy did not load'; assert b.HAVE_RTLSDR_NATIVE, 'rtlsdr.dll did not load'; assert b._librtlsdr_tier(Path(b.RTLSDR_LIB_PATH)) == 2, f'expected V4L tier 2, got {b.RTLSDR_LIB_PATH}'; print('librtlsdr:', b.RTLSDR_LIB_PATH, 'devices:', n.enumerate_here()['devices'])"
           if ($LASTEXITCODE -ne 0) { exit 1 }

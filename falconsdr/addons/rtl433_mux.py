@@ -26,8 +26,9 @@ from typing import Callable
 import numpy as np
 from scipy.signal import firwin, lfilter, lfilter_zi, resample_poly
 
-from ..audio_transcode import NO_WINDOW, system_env
+from ..audio_transcode import NO_WINDOW
 from ..sdr_backend import AcquisitionThread, open_real_backend
+from .external import tool_env
 
 DEFAULT_CAPTURE_RATE_HZ = 2_400_000
 _USABLE_SPAN_FRACTION = 0.75         # keep channels >= 300 kHz from +-Nyquist edges at 2.4 MS/s
@@ -253,7 +254,7 @@ class Rtl433MuxRunner:
                 ]
                 proc = subprocess.Popen(
                     argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                    env=system_env(), **kwargs,
+                    env=tool_env(), **kwargs,
                 )
                 self._procs[f] = proc
                 threading.Thread(target=self._read_stdout, args=(proc, f), name=f"rtl433-out-{f}", daemon=True).start()
@@ -545,7 +546,7 @@ class Vdl2PipeRunner:
             ]
             kwargs = {"creationflags": NO_WINDOW} if sys.platform == "win32" else {"start_new_session": True}
             proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    env=system_env(), **kwargs)
+                                    env=tool_env(), **kwargs)
             self._proc = proc
             threading.Thread(target=self._read_stdout, args=(proc,), name="vdl2-pipe-out", daemon=True).start()
             threading.Thread(target=self._read_stderr, args=(proc,), name="vdl2-pipe-err", daemon=True).start()

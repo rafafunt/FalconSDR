@@ -209,7 +209,7 @@ def _install_wmbusmeters() -> None:
             _say(addon_id, "Configuring and building wmbusmeters (a couple of minutes)…")
             _run(addon_id, ["./configure"], env, cwd=src)
             _run(addon_id, ["make", "-j", jobs], env, cwd=src)
-            built = next((p for p in (src / "build").glob("*/wmbusmeters") if p.is_file()), None)
+            built = next((p for p in (src / "build" / "wmbusmeters", *(src / "build").glob("*/wmbusmeters")) if p.is_file()), None)
             if built is None:
                 raise RuntimeError("wmbusmeters was built but the binary was not found")
             dest_dir = install_dir(addon_id)

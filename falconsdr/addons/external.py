@@ -30,6 +30,15 @@ def tool_path() -> str:
     return path
 
 
+def tool_env() -> dict | None:
+    """Environment for external add-on tools: strips PyInstaller's LD/DYLD overrides and keeps Homebrew on macOS PATH."""
+    env = system_env()
+    if sys.platform == "darwin":
+        env = dict(env if env is not None else os.environ)
+        env["PATH"] = tool_path()
+    return env
+
+
 def which(name: str) -> str | None:
     return shutil.which(name, path=tool_path())
 
@@ -74,7 +83,7 @@ class ExternalRunner:
         kwargs = {"creationflags": NO_WINDOW} if sys.platform == "win32" else {"start_new_session": True}
         self._proc = subprocess.Popen(
             self.argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-            env=system_env(), text=True, encoding="utf-8", errors="replace", bufsize=1, **kwargs)
+            env=tool_env(), text=True, encoding="utf-8", errors="replace", bufsize=1, **kwargs)
         self._stderr_thread = threading.Thread(target=self._read_stderr, name="addon-stderr", daemon=True)
         self._stderr_thread.start()
         threading.Thread(target=self._read_stdout, name="addon-stdout", daemon=True).start()
@@ -148,7 +157,7 @@ def list_wmbus_drivers(program: str) -> list[dict]:
     kwargs = {"creationflags": NO_WINDOW} if sys.platform == "win32" else {}
     try:
         out = subprocess.run([program, "--listdrivers"], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                             timeout=10, env=system_env(), stdin=subprocess.DEVNULL, **kwargs)
+                             timeout=10, env=tool_env(), stdin=subprocess.DEVNULL, **kwargs)
         text = out.stdout + "\n" + out.stderr
     except (OSError, subprocess.SubprocessError):
         return []
@@ -176,7 +185,7 @@ def list_rtl433_protocols(program: str) -> list[dict]:
     kwargs = {"creationflags": NO_WINDOW} if sys.platform == "win32" else {}
     try:
         out = subprocess.run([program, "-R", "help"], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                             timeout=15, env=system_env(), stdin=subprocess.DEVNULL, **kwargs)
+                             timeout=15, env=tool_env(), stdin=subprocess.DEVNULL, **kwargs)
         text = out.stderr + out.stdout
     except (OSError, subprocess.SubprocessError):
         return []
@@ -228,7 +237,7 @@ def decode_wmbus_telegram(program: str, raw_hex: str, meter: dict) -> tuple[dict
             if os.name != "nt":
                 meter_file.chmod(0o600)
             res = subprocess.run([program, f"--useconfig={root}"], capture_output=True, text=True,
-                                 encoding="utf-8", errors="replace", timeout=5, env=system_env(),
+                                 encoding="utf-8", errors="replace", timeout=5, env=tool_env(),
                                  stdin=subprocess.DEVNULL, **kwargs)
     except (OSError, subprocess.SubprocessError):
         return None

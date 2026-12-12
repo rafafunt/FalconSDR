@@ -1,12 +1,12 @@
-"""Experimental native backends for HackRF (libhackrf) and Airspy (libairspy), loaded with ctypes.
+"""Experimental native SDR backends loaded with ctypes (no SoapySDR required).
 
-Both libraries are BSD-3-Clause (headers checked 2026-10-31), so FalconSDR (GPL-3.0-or-later) may use and
-ship them: the Windows and .deb builds bundle them (packaging/windows/fetch_native_libs.py, linux-deb/build.sh).
-Elsewhere they are *found*: a system package (``libhackrf0``,
-``libairspy0``), a DLL next to the program, or ``FALCONSDR_LIBHACKRF`` / ``FALCONSDR_LIBAIRSPY``.
-SoapySDR stays the default for these two (it is the better tested path); this is the way out when it is
-missing or fails. Neither has been run against real hardware by the author - ``main.py --probe-sdr``
-measures what the code can only assume (stale samples after a retune, the gain steps, losses).
+All supported libraries are GPL-3.0-compatible:
+- libhackrf, libairspy, libairspyhf, libhydrasdr: BSD-3-Clause
+- libbladeRF, libiio (0.x): LGPL-2.1
+
+Only libhackrf and libairspy are bundled unconditionally in release builds (with full licence notices);
+the other libraries are loaded dynamically when installed by the user (or via distro packages / Homebrew /
+vendor installers / next to the executable / FALCONSDR_LIB* env vars).
 """
 from __future__ import annotations
 
@@ -42,22 +42,37 @@ _PLUTOSDR_GAIN_RANGE_DB = (0.0, 73.0)                   # AD9361 hardwaregain ra
 _SETTLE_S = 0.003                                       # the PLLs after hackrf_set_freq() returns
 
 
-def _find_library(names: tuple[str, ...], env: str, find_name: str) -> ctypes.CDLL | None:
+def _load_cdll(name: str) -> ctypes.CDLL:
+    """Load a shared library, adding its parent folder to Windows' DLL search path when needed (Python 3.8+)."""
+    add_dir = getattr(os, "add_dll_directory", None)
+    if sys.platform == "win32" and add_dir is not None:
+        p = Path(name)
+        if p.is_absolute() and p.parent.is_dir():
+            with add_dir(str(p.parent)):
+                return ctypes.CDLL(name)
+    return ctypes.CDLL(name)
+
+
+def _find_library(names: tuple[str, ...], env: str, find_name: str, extra_paths: tuple[str, ...] = ()) -> ctypes.CDLL | None:
     candidates: list[str] = []
     if os.environ.get(env):
         candidates.append(os.environ[env])
     folders = [Path(sys.executable).parent, Path(__file__).resolve().parent.parent]
     if getattr(sys, "frozen", False) and getattr(sys, "_MEIPASS", None):
         folders.insert(0, Path(sys._MEIPASS))
+    if sys.platform == "darwin":
+        # A macOS .app launched from Finder does not inherit Homebrew's lib dirs.
+        folders += [Path("/opt/homebrew/lib"), Path("/usr/local/lib")]
     for folder in folders:
         candidates += [str(folder / n) for n in names if (folder / n).exists()]
+    candidates += [p for p in extra_paths if Path(p).exists()]
     candidates += list(names)
     found = ctypes.util.find_library(find_name)
     if found:
         candidates.append(found)
     for name in candidates:
         try:
-            return ctypes.CDLL(name)
+            return _load_cdll(name)
         except OSError:
             continue
     return None
@@ -975,7 +990,8 @@ def bladerf_library() -> ctypes.CDLL | None:
         _hold_default_usb_context()
         names = ("bladeRF.dll", "libbladeRF.dll") if sys.platform == "win32" else (
             ("libbladeRF.dylib", "libbladeRF.2.dylib") if sys.platform == "darwin" else ("libbladeRF.so.2", "libbladeRF.so"))
-        lib = _find_library(names, "FALCONSDR_LIBBLADERF", "bladeRF")
+        extra = (r"C:\Program Files\bladeRF\x64\bladeRF.dll",) if sys.platform == "win32" else ()
+        lib = _find_library(names, "FALCONSDR_LIBBLADERF", "bladeRF", extra)
         if lib is None:
             return None
         c_vp, c_int, c_u, c_u64 = ctypes.c_void_p, ctypes.c_int, ctypes.c_uint, ctypes.c_uint64
@@ -1127,7 +1143,11 @@ def iio_library() -> ctypes.CDLL | None:
         _iio_tried = True
         names = ("libiio.dll", "iio.dll") if sys.platform == "win32" else (
             ("libiio.dylib", "libiio.0.dylib") if sys.platform == "darwin" else ("libiio.so.0", "libiio.so"))
-        lib = _find_library(names, "FALCONSDR_LIBIIO", "iio")
+        extra = (
+            (r"C:\Program Files\IIO\libiio.dll",) if sys.platform == "win32"
+            else ("/Library/Frameworks/iio.framework/iio",) if sys.platform == "darwin" else ()
+        )
+        lib = _find_library(names, "FALCONSDR_LIBIIO", "iio", extra)
         if lib is None or not hasattr(lib, "iio_create_context_from_uri"):
             return None   # guard against libiio 1.0's incompatible C API
         c_vp, c_cp, c_int, c_ss = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_ssize_t

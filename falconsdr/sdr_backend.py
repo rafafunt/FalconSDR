@@ -145,6 +145,16 @@ def _discover_librtlsdr_candidates(pyrtlsdrlib_mod=None) -> list[tuple[int, Path
     return list(best.values())
 
 
+def _load_rtlsdr_cdll(path_str: str, loader=ctypes.CDLL):
+    add_dir = getattr(os, "add_dll_directory", None)
+    if sys.platform == "win32" and loader is ctypes.CDLL and add_dir is not None:
+        p = Path(path_str)
+        if p.is_absolute() and p.parent.is_dir():
+            with add_dir(str(p.parent)):
+                return loader(path_str)
+    return loader(path_str)
+
+
 def _select_librtlsdr(candidates: list[tuple[int, Path]], *, env_override: str = "", loader=ctypes.CDLL) -> tuple[ctypes.CDLL | None, str]:
     """Load the most capable librtlsdr (V4L > V4 > legacy), preferring user/system builds over pyrtlsdrlib (issue #20).
 
@@ -154,11 +164,11 @@ def _select_librtlsdr(candidates: list[tuple[int, Path]], *, env_override: str =
     """
     if env_override:
         # Explicit user override: never silently fall back to another library on error (gotcha 8/16).
-        return loader(env_override), env_override
+        return _load_rtlsdr_cdll(env_override, loader), env_override
     ranked = sorted(candidates, key=lambda item: (-_librtlsdr_tier(item[1]), item[0]))
     for _prio, path in ranked:
         try:
-            return loader(str(path)), str(path)
+            return _load_rtlsdr_cdll(str(path), loader), str(path)
         except OSError:
             continue
     return None, ""
