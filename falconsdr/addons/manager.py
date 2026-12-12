@@ -24,7 +24,9 @@ from .stats import StatsStore
 from ..sdr_backend import SoapyBackend
 from . import install as installer
 from .external import BIN_DIR, ExternalRunner, find_program, list_rtl433_protocols, parse_rtl_433, parse_vdl2, parse_wmbusmeters
-from .rtl433_mux import Rtl433MuxRunner, should_use_mux
+from .rtl433_mux import Rtl433MuxRunner, Vdl2PipeRunner, should_use_mux
+
+_LOCAL_RTLSDR_DRIVERS = ("", "auto", "rtlsdr", "rtlsdr_native")
 
 _BUSY_RETRY_S = 3.0               # pause before starting a program again after "receiver busy"
 CLAIM_TOLERANCE_HZ = 4200          # half the 8.333 kHz airband grid: one grid point per claimed channel
@@ -490,6 +492,8 @@ class AddonManager:
     # -- an external program holding the dongle -----------------------------------------------------
     def _device_args(self, addon_id: str, device: dict) -> list[str]:
         driver = str(device.get("driver", "auto"))
+        if driver == "simulated":
+            raise RuntimeError(tr("{name} needs a real SDR receiver.").format(name=SPECS[addon_id].name))
         if driver not in ("auto", "rtlsdr", "rtlsdr_native"):
             raise RuntimeError(tr("{name} works with RTL-SDR receivers only.").format(name=SPECS[addon_id].name))
         args = {k.strip(): v.strip() for k, v in (kv.split("=", 1) for kv in str(device.get("device_args", "")).split(",") if "=" in kv)}
@@ -577,12 +581,22 @@ class AddonManager:
         return _parse
 
     def _runner_spec(self, addon_id: str, program: str, device: dict):
-        """Return (argv_or_factory, parse). Uses Rtl433MuxRunner only when >=2 rtl_433 freqs share one capture window."""
+        """Return (argv_or_factory, parse).
+
+        Local RTL-SDR receivers run rtl_433/wmbusmeters/dumpvdl2 directly (except multi-channel rtl_433
+        which shares one capture window via Rtl433MuxRunner). Every other receiver (HackRF, Airspy,
+        SDRplay, BladeRF, HydraSDR, PlutoSDR, rtl_tcp, SpyServer, SoapySDR) streams IQ from FalconSDR's
+        own backend over stdin so all external add-ons work on any supported SDR with zero extra drivers.
+        """
+        cfg = self._config.addons
+        driver = str(device.get("driver", "auto"))
+        if driver == "simulated":
+            return self._argv(addon_id, program, device)
+        local_rtl = driver in _LOCAL_RTLSDR_DRIVERS
         if addon_id == "rtl_433":
-            cfg = self._config.addons
             opts = clean_options("rtl_433", cfg.options.get("rtl_433", {}), {})
             freqs = self._rtl433_freqs(opts)
-            if should_use_mux(freqs):
+            if should_use_mux(freqs) or not local_rtl:
                 extra = shlex.split(str(cfg.extra_args.get("rtl_433", "")), posix=os.name != "nt")
                 units = [] if opts["units"] == "native" else ["-C", opts["units"]]
                 decoders = self._rtl433_decoders(program, opts)
@@ -595,6 +609,35 @@ class AddonManager:
                     child_flags=child_flags, on_line=on_line, on_exit=on_exit,
                 )
                 return factory, self._rtl433_parser(allow)
+        elif addon_id == "wmbusmeters" and not local_rtl:
+            opts = clean_options("wmbusmeters", cfg.options.get("wmbusmeters", {}), {})
+            meters = opts["meters"]
+            if not meters:
+                raise RuntimeError(tr("Add at least one meter ID in wM-Bus meters settings first."))
+            rtl433 = self.program("rtl_433")
+            if rtl433 is None:
+                raise RuntimeError(tr("wM-Bus meters needs rtl_433 installed to read from the RTL-SDR receiver."))
+            extra = shlex.split(str(cfg.extra_args.get("rtl_433", "")), posix=os.name != "nt")
+            child_flags = ["-R", "104", *self._rtl433_autolevel(extra)]
+            factory = lambda on_line, on_exit: Rtl433MuxRunner(  # noqa: E731
+                rtl433, device, [868.95], hop_s=30, gain=opts["gain"],
+                ppm=int(opts["ppm"]), explicit_rate="1200k",
+                child_flags=child_flags, on_line=on_line, on_exit=on_exit,
+            )
+            base_parse = self._rtl433_parser(False)
+            def _only_wmbus(line: str):
+                res = base_parse(line)
+                return res if (res is not None and res[0].get("decoder") == "wmbusmeters") else None
+            return factory, _only_wmbus
+        elif addon_id == "vdl2" and not local_rtl:
+            opts = clean_options("vdl2", cfg.options.get("vdl2", {}), {})
+            extra = shlex.split(str(cfg.extra_args.get("vdl2", "")), posix=os.name != "nt")
+            freqs_hz = [int(f) for f in cfg.vdl2_frequencies_hz]
+            factory = lambda on_line, on_exit: Vdl2PipeRunner(  # noqa: E731
+                program, device, freqs_hz, gain=opts["gain"], ppm=int(opts["ppm"]),
+                extra_args=extra, on_line=on_line, on_exit=on_exit,
+            )
+            return factory, parse_vdl2
         return self._argv(addon_id, program, device)
 
     def start_external(self, addon_id: str, device: dict) -> None:

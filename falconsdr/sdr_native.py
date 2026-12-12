@@ -27,10 +27,18 @@ from .sdr_backend import SdrBackend, SoapyBackend
 
 HACKRF_NATIVE_DRIVER = "hackrf_native"
 AIRSPY_NATIVE_DRIVER = "airspy_native"
+AIRSPYHF_NATIVE_DRIVER = "airspyhf_native"
+HYDRASDR_NATIVE_DRIVER = "hydrasdr_native"
+BLADERF_NATIVE_DRIVER = "bladerf_native"
+PLUTOSDR_NATIVE_DRIVER = "plutosdr_native"
 
 _HACKRF_SAMPLE_RATES_HZ = (2_000_000.0, 20_000_000.0)   # what the board is specified for
 _HACKRF_GAIN_RANGE_DB = (0.0, 116.0)                    # LNA 40 + VGA 62 + AMP 14, nominal
 _AIRSPY_GAIN_RANGE_DB = (0.0, 21.0)                     # the library's linearity/sensitivity index
+_AIRSPYHF_GAIN_RANGE_DB = (0.0, 54.0)                   # 0..48 dB inverse att (6 dB steps) + 6 dB LNA
+_HYDRASDR_GAIN_RANGE_DB = (0.0, 21.0)                   # same 0..21 sensitivity index as Airspy
+_BLADERF_GAIN_RANGE_DB = (0.0, 60.0)                    # nominal overall RX gain range
+_PLUTOSDR_GAIN_RANGE_DB = (0.0, 73.0)                   # AD9361 hardwaregain range
 _SETTLE_S = 0.003                                       # the PLLs after hackrf_set_freq() returns
 
 
@@ -590,19 +598,736 @@ class AirspyBackend(_NativeStreamBackend):
                  "serial": f"{serials[i]:016X}"} for i in range(max(0, count))]
 
 
+# --------------------------------------------------------------------------------------- Airspy HF+ (libairspyhf)
+class _AirspyHfTransfer(ctypes.Structure):
+    _fields_ = [("device", ctypes.c_void_p), ("ctx", ctypes.c_void_p),
+                ("samples", ctypes.c_void_p), ("sample_count", ctypes.c_int),
+                ("dropped_samples", ctypes.c_uint64)]
+
+
+_AIRSPYHF_CB = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.POINTER(_AirspyHfTransfer))
+_airspyhf_lib: ctypes.CDLL | None = None
+_airspyhf_tried = False
+
+
+def airspyhf_library() -> ctypes.CDLL | None:
+    """libairspyhf (BSD-3-Clause) with prototypes declared, or None."""
+    global _airspyhf_lib, _airspyhf_tried
+    with _lib_lock:
+        if _airspyhf_tried:
+            return _airspyhf_lib
+        _airspyhf_tried = True
+        _hold_default_usb_context()
+        names = ("airspyhf.dll", "libairspyhf.dll") if sys.platform == "win32" else (
+            ("libairspyhf.dylib", "libairspyhf.0.dylib") if sys.platform == "darwin" else ("libairspyhf.so.0", "libairspyhf.so"))
+        lib = _find_library(names, "FALCONSDR_LIBAIRSPYHF", "airspyhf")
+        if lib is None:
+            return None
+        c_vp, c_u32, c_u64, c_u8 = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint64, ctypes.c_uint8
+        try:
+            for fn, argtypes, restype in (
+                ("airspyhf_list_devices", [ctypes.POINTER(c_u64), ctypes.c_int], ctypes.c_int),
+                ("airspyhf_open", [ctypes.POINTER(c_vp)], ctypes.c_int),
+                ("airspyhf_open_sn", [ctypes.POINTER(c_vp), c_u64], ctypes.c_int),
+                ("airspyhf_close", [c_vp], ctypes.c_int),
+                ("airspyhf_get_samplerates", [c_vp, ctypes.POINTER(c_u32), c_u32], ctypes.c_int),
+                ("airspyhf_set_samplerate", [c_vp, c_u32], ctypes.c_int),
+                ("airspyhf_set_freq", [c_vp, c_u32], ctypes.c_int),
+                ("airspyhf_set_hf_agc", [c_vp, c_u8], ctypes.c_int),
+                ("airspyhf_set_hf_att", [c_vp, c_u8], ctypes.c_int),
+                ("airspyhf_set_hf_lna", [c_vp, c_u8], ctypes.c_int),
+                ("airspyhf_start", [c_vp, _AIRSPYHF_CB, c_vp], ctypes.c_int),
+                ("airspyhf_stop", [c_vp], ctypes.c_int),
+            ):
+                f = getattr(lib, fn)
+                f.argtypes, f.restype = argtypes, restype
+            if hasattr(lib, "airspyhf_set_bias_tee"):
+                lib.airspyhf_set_bias_tee.argtypes = [c_vp, ctypes.c_int8]
+                lib.airspyhf_set_bias_tee.restype = ctypes.c_int
+        except AttributeError:
+            return None
+        _airspyhf_lib = lib
+        return lib
+
+
+class AirspyHfBackend(_NativeStreamBackend):
+    """Experimental native Airspy HF+ / HF+ Discovery backend via libairspyhf (BSD-3-Clause)."""
+    label = AIRSPYHF_NATIVE_DRIVER
+    bytes_per_sample = 8        # airspyhf_complex_float_t == complex64
+
+    def __init__(self, device_args: str, sample_rate: float, gain_mode: str, gain_db: float, bias_tee: bool = False):
+        lib = airspyhf_library()
+        if lib is None:
+            raise RuntimeError("libairspyhf was not found (Debian/Ubuntu: sudo apt install libairspyhf1; macOS: brew install airspyhf; Windows: airspyhf.dll next to the program).")
+        super().__init__(sample_rate)
+        self._lib = lib
+        self.gain_range_db = _AIRSPYHF_GAIN_RANGE_DB
+        SoapyBackend._wait_for_reopen_cooldown()
+        args = {k.strip(): v.strip() for k, v in (kv.split("=", 1) for kv in (device_args or "").split(",") if "=" in kv)}
+        dev = ctypes.c_void_p()
+        serial = args.get("serial")
+        rc = lib.airspyhf_open_sn(ctypes.byref(dev), int(serial, 16)) if serial else lib.airspyhf_open(ctypes.byref(dev))
+        if rc != 0:
+            raise RuntimeError(f"Could not open the Airspy HF+ (error {rc})")
+        self._dev = dev
+        self._open = True
+        try:
+            rates = self._supported_rates()
+            if not rates:
+                raise RuntimeError("This Airspy HF+ reports no sample rates")
+            sample_rate = min(rates, key=lambda r: abs(r - sample_rate))
+            if sample_rate != self.sample_rate:
+                self.sample_rate = sample_rate
+                self._stream = CallbackStream(self.bytes_per_sample, sample_rate)
+            self._check(lib.airspyhf_set_samplerate(dev, int(round(sample_rate))), "set_samplerate")
+            self.set_gain(gain_mode, gain_db)
+            self._lost_seen = 0
+            self._cb = _AIRSPYHF_CB(self._on_data)
+            self._check(lib.airspyhf_start(dev, self._cb, None), "start")
+            if bias_tee and hasattr(lib, "airspyhf_set_bias_tee"):
+                self._check(lib.airspyhf_set_bias_tee(dev, 1), "bias tee")
+                self.bias_tee = True
+        except Exception:
+            self.close()
+            raise
+
+    def _check(self, rc: int, what: str) -> None:
+        if rc != 0:
+            raise RuntimeError(f"Airspy HF+ {what} failed (error {rc})")
+
+    def _supported_rates(self) -> list[float]:
+        count = ctypes.c_uint32(0)
+        self._check(self._lib.airspyhf_get_samplerates(self._dev, ctypes.byref(count), 0), "get_samplerates")
+        buf = (ctypes.c_uint32 * max(1, count.value))()
+        self._check(self._lib.airspyhf_get_samplerates(self._dev, buf, count.value), "get_samplerates")
+        return [float(r) for r in buf[:count.value]]
+
+    def _on_data(self, transfer_p) -> int:
+        try:
+            t = transfer_p.contents
+            if t.sample_count > 0:
+                self._stream.push(ctypes.string_at(t.samples, t.sample_count * 8), time.monotonic())
+            if t.dropped_samples > self._lost_seen:
+                self._stream.add_lost(t.dropped_samples - self._lost_seen)
+                self._lost_seen = t.dropped_samples
+        except Exception as exc:  # noqa: BLE001
+            self._stream.fail(f"Airspy HF+ callback failed: {exc}")
+            return 1
+        return 0
+
+    def set_frequency(self, freq_hz: float) -> None:
+        self._check(self._lib.airspyhf_set_freq(self._dev, int(freq_hz)), "set_freq")
+        self._stream.begin_retune(time.monotonic())
+
+    def set_gain(self, gain_mode: str, gain_db: float) -> None:
+        lib, dev = self._lib, self._dev
+        if gain_mode == "auto":
+            self._check(lib.airspyhf_set_hf_agc(dev, 1), "set_hf_agc")
+        else:
+            self._check(lib.airspyhf_set_hf_agc(dev, 0), "set_hf_agc")
+            g = max(0.0, min(54.0, float(gain_db)))
+            lna = 1 if g > 48.0 else 0
+            att_idx = 0 if lna else max(0, min(8, int(round((48.0 - g) / 6.0))))
+            self._check(lib.airspyhf_set_hf_lna(dev, lna), "set_hf_lna")
+            self._check(lib.airspyhf_set_hf_att(dev, att_idx), "set_hf_att")
+        if getattr(self, "_cb", None) is not None:
+            self._stream.begin_retune(time.monotonic())
+
+    @staticmethod
+    def to_iq(raw: np.ndarray) -> np.ndarray:
+        return raw.view(np.complex64)
+
+    def close(self) -> None:
+        if not getattr(self, "_open", False):
+            return
+        self._open = False
+        lib, dev = self._lib, self._dev
+        for call in (lambda: lib.airspyhf_stop(dev),
+                     lambda: lib.airspyhf_set_bias_tee(dev, 0) if hasattr(lib, "airspyhf_set_bias_tee") else None):
+            try:
+                call()
+            except Exception:  # noqa: BLE001
+                pass
+        lib.airspyhf_close(dev)
+        self._cb = None
+        self._stream.clear()
+        SoapyBackend._record_close_time()
+
+    @staticmethod
+    def enumerate_devices() -> list[dict]:
+        lib = airspyhf_library()
+        if lib is None:
+            return []
+        try:
+            count = lib.airspyhf_list_devices(None, 0)
+            if count <= 0:
+                return []
+            serials = (ctypes.c_uint64 * count)()
+            count = lib.airspyhf_list_devices(serials, count)
+        except Exception:  # noqa: BLE001
+            return []
+        return [{"driver": AIRSPYHF_NATIVE_DRIVER, "label": f"Airspy HF+ (libairspyhf) SN {serials[i]:016X}",
+                 "serial": f"{serials[i]:016X}"} for i in range(max(0, count))]
+
+
+# --------------------------------------------------------------------------------------- HydraSDR RFOne (libhydrasdr)
+class _HydraSdrTransfer(ctypes.Structure):
+    _fields_ = [("device", ctypes.c_void_p), ("ctx", ctypes.c_void_p),
+                ("samples", ctypes.c_void_p), ("sample_count", ctypes.c_int),
+                ("dropped_samples", ctypes.c_uint64), ("sample_type", ctypes.c_int)]
+
+
+_HYDRASDR_CB = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.POINTER(_HydraSdrTransfer))
+_HYDRASDR_FLOAT32_IQ = 0
+_hydrasdr_lib: ctypes.CDLL | None = None
+_hydrasdr_tried = False
+
+
+def hydrasdr_library() -> ctypes.CDLL | None:
+    """libhydrasdr (BSD-3-Clause) with prototypes declared, or None."""
+    global _hydrasdr_lib, _hydrasdr_tried
+    with _lib_lock:
+        if _hydrasdr_tried:
+            return _hydrasdr_lib
+        _hydrasdr_tried = True
+        _hold_default_usb_context()
+        names = ("hydrasdr.dll", "libhydrasdr.dll") if sys.platform == "win32" else (
+            ("libhydrasdr.dylib", "libhydrasdr.0.dylib") if sys.platform == "darwin" else ("libhydrasdr.so.0", "libhydrasdr.so"))
+        lib = _find_library(names, "FALCONSDR_LIBHYDRASDR", "hydrasdr")
+        if lib is None:
+            return None
+        c_vp, c_u32, c_u64, c_u8 = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint64, ctypes.c_uint8
+        try:
+            for fn, argtypes, restype in (
+                ("hydrasdr_list_devices", [ctypes.POINTER(c_u64), ctypes.c_int], ctypes.c_int),
+                ("hydrasdr_open", [ctypes.POINTER(c_vp)], ctypes.c_int),
+                ("hydrasdr_open_sn", [ctypes.POINTER(c_vp), c_u64], ctypes.c_int),
+                ("hydrasdr_close", [c_vp], ctypes.c_int),
+                ("hydrasdr_get_samplerates", [c_vp, ctypes.POINTER(c_u32), c_u32], ctypes.c_int),
+                ("hydrasdr_set_samplerate", [c_vp, c_u32], ctypes.c_int),
+                ("hydrasdr_set_sample_type", [c_vp, ctypes.c_int], ctypes.c_int),
+                ("hydrasdr_set_freq", [c_vp, c_u64], ctypes.c_int),
+                ("hydrasdr_set_lna_agc", [c_vp, c_u8], ctypes.c_int),
+                ("hydrasdr_set_mixer_agc", [c_vp, c_u8], ctypes.c_int),
+                ("hydrasdr_set_sensitivity_gain", [c_vp, c_u8], ctypes.c_int),
+                ("hydrasdr_set_rf_bias", [c_vp, c_u8], ctypes.c_int),
+                ("hydrasdr_start_rx", [c_vp, _HYDRASDR_CB, c_vp], ctypes.c_int),
+                ("hydrasdr_stop_rx", [c_vp], ctypes.c_int),
+                ("hydrasdr_error_name", [ctypes.c_int], ctypes.c_char_p),
+            ):
+                f = getattr(lib, fn)
+                f.argtypes, f.restype = argtypes, restype
+        except AttributeError:
+            return None
+        _hydrasdr_lib = lib
+        return lib
+
+
+class HydraSdrBackend(_NativeStreamBackend):
+    """Experimental native HydraSDR RFOne backend via libhydrasdr (BSD-3-Clause)."""
+    label = HYDRASDR_NATIVE_DRIVER
+    bytes_per_sample = 8
+
+    def __init__(self, device_args: str, sample_rate: float, gain_mode: str, gain_db: float, bias_tee: bool = False):
+        lib = hydrasdr_library()
+        if lib is None:
+            raise RuntimeError("libhydrasdr was not found (install libhydrasdr from github.com/hydrasdr/rfone_host, or set FALCONSDR_LIBHYDRASDR).")
+        super().__init__(sample_rate)
+        self._lib = lib
+        self.gain_range_db = _HYDRASDR_GAIN_RANGE_DB
+        SoapyBackend._wait_for_reopen_cooldown()
+        args = {k.strip(): v.strip() for k, v in (kv.split("=", 1) for kv in (device_args or "").split(",") if "=" in kv)}
+        dev = ctypes.c_void_p()
+        serial = args.get("serial")
+        rc = lib.hydrasdr_open_sn(ctypes.byref(dev), int(serial, 16)) if serial else lib.hydrasdr_open(ctypes.byref(dev))
+        if rc != 0:
+            raise RuntimeError(f"Could not open the HydraSDR: {self._err(rc)}")
+        self._dev = dev
+        self._open = True
+        try:
+            self._check(lib.hydrasdr_set_sample_type(dev, _HYDRASDR_FLOAT32_IQ), "set_sample_type")
+            rates = self._supported_rates()
+            if not rates:
+                raise RuntimeError("This HydraSDR reports no sample rates")
+            sample_rate = min(rates, key=lambda r: abs(r - sample_rate))
+            if sample_rate != self.sample_rate:
+                self.sample_rate = sample_rate
+                self._stream = CallbackStream(self.bytes_per_sample, sample_rate)
+            self._check(lib.hydrasdr_set_samplerate(dev, int(round(sample_rate))), "set_samplerate")
+            lib.hydrasdr_set_rf_bias(dev, 0)
+            self.set_gain(gain_mode, gain_db)
+            self._lost_seen = 0
+            self._cb = _HYDRASDR_CB(self._on_data)
+            self._check(lib.hydrasdr_start_rx(dev, self._cb, None), "start_rx")
+            if bias_tee:
+                self._check(lib.hydrasdr_set_rf_bias(dev, 1), "bias tee")
+                self.bias_tee = True
+        except Exception:
+            self.close()
+            raise
+
+    def _err(self, rc: int) -> str:
+        try:
+            s = self._lib.hydrasdr_error_name(rc)
+            return s.decode("utf-8", "replace") if s else str(rc)
+        except Exception:  # noqa: BLE001
+            return str(rc)
+
+    def _check(self, rc: int, what: str) -> None:
+        if rc != 0:
+            raise RuntimeError(f"HydraSDR {what} failed: {self._err(rc)}")
+
+    def _supported_rates(self) -> list[float]:
+        count = ctypes.c_uint32(0)
+        self._check(self._lib.hydrasdr_get_samplerates(self._dev, ctypes.byref(count), 0), "get_samplerates")
+        buf = (ctypes.c_uint32 * max(1, count.value))()
+        self._check(self._lib.hydrasdr_get_samplerates(self._dev, buf, count.value), "get_samplerates")
+        return [float(r) for r in buf[:count.value]]
+
+    def _on_data(self, transfer_p) -> int:
+        try:
+            t = transfer_p.contents
+            if t.sample_count > 0 and t.sample_type == _HYDRASDR_FLOAT32_IQ:
+                self._stream.push(ctypes.string_at(t.samples, t.sample_count * 8), time.monotonic())
+            if t.dropped_samples > self._lost_seen:
+                self._stream.add_lost(t.dropped_samples - self._lost_seen)
+                self._lost_seen = t.dropped_samples
+        except Exception as exc:  # noqa: BLE001
+            self._stream.fail(f"HydraSDR callback failed: {exc}")
+            return 1
+        return 0
+
+    def set_frequency(self, freq_hz: float) -> None:
+        self._check(self._lib.hydrasdr_set_freq(self._dev, int(freq_hz)), "set_freq")
+        self._stream.begin_retune(time.monotonic())
+
+    def set_gain(self, gain_mode: str, gain_db: float) -> None:
+        lib, dev = self._lib, self._dev
+        if gain_mode == "auto":
+            self._check(lib.hydrasdr_set_lna_agc(dev, 1), "set_lna_agc")
+            self._check(lib.hydrasdr_set_mixer_agc(dev, 1), "set_mixer_agc")
+        else:
+            index = int(round(max(_HYDRASDR_GAIN_RANGE_DB[0], min(_HYDRASDR_GAIN_RANGE_DB[1], gain_db))))
+            self._check(lib.hydrasdr_set_sensitivity_gain(dev, index), "set_sensitivity_gain")
+        if getattr(self, "_cb", None) is not None:
+            self._stream.begin_retune(time.monotonic())
+
+    @staticmethod
+    def to_iq(raw: np.ndarray) -> np.ndarray:
+        return raw.view(np.complex64)
+
+    def close(self) -> None:
+        if not getattr(self, "_open", False):
+            return
+        self._open = False
+        lib, dev = self._lib, self._dev
+        for call in (lambda: lib.hydrasdr_stop_rx(dev), lambda: lib.hydrasdr_set_rf_bias(dev, 0)):
+            try:
+                call()
+            except Exception:  # noqa: BLE001
+                pass
+        lib.hydrasdr_close(dev)
+        self._cb = None
+        self._stream.clear()
+        SoapyBackend._record_close_time()
+
+    @staticmethod
+    def enumerate_devices() -> list[dict]:
+        lib = hydrasdr_library()
+        if lib is None:
+            return []
+        try:
+            count = lib.hydrasdr_list_devices(None, 0)
+            if count <= 0:
+                return []
+            serials = (ctypes.c_uint64 * count)()
+            count = lib.hydrasdr_list_devices(serials, count)
+        except Exception:  # noqa: BLE001
+            return []
+        return [{"driver": HYDRASDR_NATIVE_DRIVER, "label": f"HydraSDR (libhydrasdr) SN {serials[i]:016X}",
+                 "serial": f"{serials[i]:016X}"} for i in range(max(0, count))]
+
+
+# --------------------------------------------------------------------------------------- bladeRF (libbladeRF)
+class _BladeRfDevInfo(ctypes.Structure):
+    _fields_ = [("backend", ctypes.c_int), ("serial", ctypes.c_char * 33),
+                ("usb_bus", ctypes.c_uint8), ("usb_addr", ctypes.c_uint8),
+                ("instance", ctypes.c_uint), ("manufacturer", ctypes.c_char * 33),
+                ("product", ctypes.c_char * 33)]
+
+
+_BLADERF_CH_RX0 = 0
+_BLADERF_RX_X1 = 0
+_BLADERF_FMT_SC16_Q11 = 0
+_BLADERF_GAIN_DEFAULT = 0
+_BLADERF_GAIN_MGC = 1
+_bladerf_lib: ctypes.CDLL | None = None
+_bladerf_tried = False
+
+
+def bladerf_library() -> ctypes.CDLL | None:
+    """libbladeRF (LGPL-2.1) with prototypes declared, or None."""
+    global _bladerf_lib, _bladerf_tried
+    with _lib_lock:
+        if _bladerf_tried:
+            return _bladerf_lib
+        _bladerf_tried = True
+        _hold_default_usb_context()
+        names = ("bladeRF.dll", "libbladeRF.dll") if sys.platform == "win32" else (
+            ("libbladeRF.dylib", "libbladeRF.2.dylib") if sys.platform == "darwin" else ("libbladeRF.so.2", "libbladeRF.so"))
+        lib = _find_library(names, "FALCONSDR_LIBBLADERF", "bladeRF")
+        if lib is None:
+            return None
+        c_vp, c_int, c_u, c_u64 = ctypes.c_void_p, ctypes.c_int, ctypes.c_uint, ctypes.c_uint64
+        try:
+            for fn, argtypes, restype in (
+                ("bladerf_get_device_list", [ctypes.POINTER(ctypes.POINTER(_BladeRfDevInfo))], c_int),
+                ("bladerf_free_device_list", [ctypes.POINTER(_BladeRfDevInfo)], None),
+                ("bladerf_open", [ctypes.POINTER(c_vp), ctypes.c_char_p], c_int),
+                ("bladerf_close", [c_vp], None),
+                ("bladerf_set_sample_rate", [c_vp, c_int, c_u, ctypes.POINTER(c_u)], c_int),
+                ("bladerf_set_bandwidth", [c_vp, c_int, c_u, ctypes.POINTER(c_u)], c_int),
+                ("bladerf_set_frequency", [c_vp, c_int, c_u64], c_int),
+                ("bladerf_set_gain_mode", [c_vp, c_int, c_int], c_int),
+                ("bladerf_set_gain", [c_vp, c_int, c_int], c_int),
+                ("bladerf_sync_config", [c_vp, c_int, c_int, c_u, c_u, c_u, c_u], c_int),
+                ("bladerf_enable_module", [c_vp, c_int, ctypes.c_bool], c_int),
+                ("bladerf_sync_rx", [c_vp, c_vp, c_u, c_vp, c_u], c_int),
+                ("bladerf_strerror", [c_int], ctypes.c_char_p),
+            ):
+                f = getattr(lib, fn)
+                f.argtypes, f.restype = argtypes, restype
+            if hasattr(lib, "bladerf_set_bias_tee"):
+                lib.bladerf_set_bias_tee.argtypes = [c_vp, c_int, ctypes.c_bool]
+                lib.bladerf_set_bias_tee.restype = c_int
+        except AttributeError:
+            return None
+        _bladerf_lib = lib
+        return lib
+
+
+class BladeRfBackend(SdrBackend):
+    """Experimental native Nuand bladeRF backend via libbladeRF (LGPL-2.1, synchronous SC16_Q11)."""
+    label = BLADERF_NATIVE_DRIVER
+
+    def __init__(self, device_args: str, sample_rate: float, gain_mode: str, gain_db: float, bias_tee: bool = False):
+        lib = bladerf_library()
+        if lib is None:
+            raise RuntimeError("libbladeRF was not found (Debian/Ubuntu: sudo apt install libbladerf2; macOS: brew install libbladerf; Windows: bladeRF.dll next to the program).")
+        self._lib = lib
+        self.sample_rate = float(sample_rate)
+        self.bias_tee = False
+        self.gain_range_db = _BLADERF_GAIN_RANGE_DB
+        SoapyBackend._wait_for_reopen_cooldown()
+        args = {k.strip(): v.strip() for k, v in (kv.split("=", 1) for kv in (device_args or "").split(",") if "=" in kv)}
+        ident = f"*:serial={args['serial']}".encode("ascii") if args.get("serial") else None
+        dev = ctypes.c_void_p()
+        rc = lib.bladerf_open(ctypes.byref(dev), ident)
+        if rc != 0:
+            raise RuntimeError(f"Could not open the bladeRF: {self._err(rc)}")
+        self._dev = dev
+        self._open = True
+        try:
+            actual_sr = ctypes.c_uint(0)
+            self._check(lib.bladerf_set_sample_rate(dev, _BLADERF_CH_RX0, int(round(sample_rate)), ctypes.byref(actual_sr)), "set_sample_rate")
+            if actual_sr.value:
+                self.sample_rate = float(actual_sr.value)
+            actual_bw = ctypes.c_uint(0)
+            lib.bladerf_set_bandwidth(dev, _BLADERF_CH_RX0, int(round(self.sample_rate * 0.85)), ctypes.byref(actual_bw))
+            self.set_gain(gain_mode, gain_db)
+            self._check(lib.bladerf_sync_config(dev, _BLADERF_RX_X1, _BLADERF_FMT_SC16_Q11, 16, 16384, 8, 3500), "sync_config")
+            self._check(lib.bladerf_enable_module(dev, _BLADERF_CH_RX0, True), "enable_module")
+            if bias_tee and hasattr(lib, "bladerf_set_bias_tee"):
+                self._check(lib.bladerf_set_bias_tee(dev, _BLADERF_CH_RX0, True), "bias tee")
+                self.bias_tee = True
+        except Exception:
+            self.close()
+            raise
+
+    def _err(self, rc: int) -> str:
+        try:
+            s = self._lib.bladerf_strerror(rc)
+            return s.decode("utf-8", "replace") if s else str(rc)
+        except Exception:  # noqa: BLE001
+            return str(rc)
+
+    def _check(self, rc: int, what: str) -> None:
+        if rc != 0:
+            raise RuntimeError(f"bladeRF {what} failed: {self._err(rc)}")
+
+    def set_frequency(self, freq_hz: float) -> None:
+        self._check(self._lib.bladerf_set_frequency(self._dev, _BLADERF_CH_RX0, int(round(freq_hz))), "set_frequency")
+
+    def set_gain(self, gain_mode: str, gain_db: float) -> None:
+        lib, dev = self._lib, self._dev
+        if gain_mode == "auto":
+            self._check(lib.bladerf_set_gain_mode(dev, _BLADERF_CH_RX0, _BLADERF_GAIN_DEFAULT), "set_gain_mode")
+        else:
+            self._check(lib.bladerf_set_gain_mode(dev, _BLADERF_CH_RX0, _BLADERF_GAIN_MGC), "set_gain_mode")
+            g = int(round(max(_BLADERF_GAIN_RANGE_DB[0], min(_BLADERF_GAIN_RANGE_DB[1], gain_db))))
+            self._check(lib.bladerf_set_gain(dev, _BLADERF_CH_RX0, g), "set_gain")
+
+    def read(self, num_samples: int) -> np.ndarray:
+        buf = np.empty(num_samples * 2, dtype="<i2")
+        rc = self._lib.bladerf_sync_rx(self._dev, buf.ctypes.data, int(num_samples), None, 3500)
+        if rc != 0:
+            raise RuntimeError(f"bladeRF sync_rx failed: {self._err(rc)}")
+        return (buf.astype(np.float32) * np.float32(1.0 / 2048.0)).view(np.complex64)
+
+    def close(self) -> None:
+        if not getattr(self, "_open", False):
+            return
+        self._open = False
+        lib, dev = self._lib, self._dev
+        for call in (lambda: lib.bladerf_enable_module(dev, _BLADERF_CH_RX0, False),
+                     lambda: lib.bladerf_set_bias_tee(dev, _BLADERF_CH_RX0, False) if hasattr(lib, "bladerf_set_bias_tee") else None):
+            try:
+                call()
+            except Exception:  # noqa: BLE001
+                pass
+        lib.bladerf_close(dev)
+        SoapyBackend._record_close_time()
+
+    @staticmethod
+    def enumerate_devices() -> list[dict]:
+        lib = bladerf_library()
+        if lib is None:
+            return []
+        dev_list = ctypes.POINTER(_BladeRfDevInfo)()
+        try:
+            count = lib.bladerf_get_device_list(ctypes.byref(dev_list))
+            if count <= 0:
+                return []
+            out = []
+            for i in range(count):
+                info = dev_list[i]
+                serial = info.serial.decode("ascii", "replace").strip()
+                prod = info.product.decode("ascii", "replace").strip() or "bladeRF"
+                out.append({"driver": BLADERF_NATIVE_DRIVER, "label": f"{prod} (libbladeRF) SN {serial[:12]}",
+                            "serial": serial})
+            return out
+        except Exception:  # noqa: BLE001
+            return []
+        finally:
+            if dev_list:
+                lib.bladerf_free_device_list(dev_list)
+
+
+# --------------------------------------------------------------------------------------- ADALM-Pluto / PlutoSDR (libiio 0.x)
+_iio_lib: ctypes.CDLL | None = None
+_iio_tried = False
+
+
+def iio_library() -> ctypes.CDLL | None:
+    """libiio 0.x (LGPL-2.1) with opaque-pointer prototypes declared, or None."""
+    global _iio_lib, _iio_tried
+    with _lib_lock:
+        if _iio_tried:
+            return _iio_lib
+        _iio_tried = True
+        names = ("libiio.dll", "iio.dll") if sys.platform == "win32" else (
+            ("libiio.dylib", "libiio.0.dylib") if sys.platform == "darwin" else ("libiio.so.0", "libiio.so"))
+        lib = _find_library(names, "FALCONSDR_LIBIIO", "iio")
+        if lib is None or not hasattr(lib, "iio_create_context_from_uri"):
+            return None   # guard against libiio 1.0's incompatible C API
+        c_vp, c_cp, c_int, c_ss = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_ssize_t
+        try:
+            for fn, argtypes, restype in (
+                ("iio_create_scan_context", [c_cp, ctypes.c_uint], c_vp),
+                ("iio_scan_context_get_info_list", [c_vp, ctypes.POINTER(ctypes.POINTER(c_vp))], c_ss),
+                ("iio_context_info_get_description", [c_vp], c_cp),
+                ("iio_context_info_get_uri", [c_vp], c_cp),
+                ("iio_context_info_list_free", [ctypes.POINTER(c_vp)], None),
+                ("iio_scan_context_destroy", [c_vp], None),
+                ("iio_create_context_from_uri", [c_cp], c_vp),
+                ("iio_context_destroy", [c_vp], None),
+                ("iio_context_find_device", [c_vp, c_cp], c_vp),
+                ("iio_device_find_channel", [c_vp, c_cp, ctypes.c_bool], c_vp),
+                ("iio_channel_attr_write", [c_vp, c_cp, c_cp], c_ss),
+                ("iio_channel_attr_write_longlong", [c_vp, c_cp, ctypes.c_longlong], c_int),
+                ("iio_channel_attr_write_double", [c_vp, c_cp, ctypes.c_double], c_int),
+                ("iio_channel_attr_write_bool", [c_vp, c_cp, ctypes.c_bool], c_int),
+                ("iio_channel_enable", [c_vp], None),
+                ("iio_channel_disable", [c_vp], None),
+                ("iio_device_create_buffer", [c_vp, ctypes.c_size_t, ctypes.c_bool], c_vp),
+                ("iio_buffer_destroy", [c_vp], None),
+                ("iio_buffer_refill", [c_vp], c_ss),
+                ("iio_buffer_first", [c_vp, c_vp], c_vp),
+            ):
+                f = getattr(lib, fn)
+                f.argtypes, f.restype = argtypes, restype
+        except AttributeError:
+            return None
+        _iio_lib = lib
+        return lib
+
+
+class PlutoSdrBackend(SdrBackend):
+    """Experimental native ADALM-Pluto (PlutoSDR) backend via libiio 0.x (LGPL-2.1, matching SDR++ plutosdr_source)."""
+    label = PLUTOSDR_NATIVE_DRIVER
+
+    def __init__(self, device_args: str, sample_rate: float, gain_mode: str, gain_db: float, bias_tee: bool = False):
+        lib = iio_library()
+        if lib is None:
+            raise RuntimeError("libiio (0.x) was not found (Debian/Ubuntu: sudo apt install libiio0; macOS: brew install libiio; Windows: libiio.dll next to the program).")
+        self._lib = lib
+        self.bias_tee = False
+        self.gain_range_db = _PLUTOSDR_GAIN_RANGE_DB
+        # AD9361 supports 2.084..61.44 MS/s natively without loading custom FIR taps.
+        self.sample_rate = float(max(2_100_000, min(61_440_000, int(round(sample_rate)))))
+        self._buf_bytes = bytearray()
+        args = {k.strip(): v.strip() for k, v in (kv.split("=", 1) for kv in (device_args or "").split(",") if "=" in kv)}
+        uri = args.get("uri") or args.get("serial") or ""
+        if not uri:
+            found = self.enumerate_devices()
+            uri = found[0]["uri"] if found else "ip:192.168.2.1"
+        ctx = lib.iio_create_context_from_uri(uri.encode("utf-8"))
+        if not ctx:
+            raise RuntimeError(f"Could not connect to PlutoSDR at {uri}")
+        self._ctx = ctx
+        self._rxbuf = None
+        self._rx0_i = None
+        self._rx0_q = None
+        self._open = True
+        try:
+            phy = lib.iio_context_find_device(ctx, b"ad9361-phy")
+            dev = lib.iio_context_find_device(ctx, b"cf-ad9361-lpc")
+            if not phy or not dev:
+                raise RuntimeError(f"IIO device at {uri} is not an AD9361 / PlutoSDR")
+            self._rx_chan = lib.iio_device_find_channel(phy, b"voltage0", False)
+            self._rx_lo = lib.iio_device_find_channel(phy, b"altvoltage0", True)
+            tx_lo = lib.iio_device_find_channel(phy, b"altvoltage1", True)
+            if not self._rx_chan or not self._rx_lo:
+                raise RuntimeError("PlutoSDR RX channels not found on ad9361-phy")
+            if tx_lo:
+                lib.iio_channel_attr_write_bool(tx_lo, b"powerdown", True)
+            lib.iio_channel_attr_write_bool(self._rx_lo, b"powerdown", False)
+            lib.iio_channel_attr_write(self._rx_chan, b"rf_port_select", b"A_BALANCED")
+            lib.iio_channel_attr_write_longlong(self._rx_chan, b"sampling_frequency", int(round(self.sample_rate)))
+            lib.iio_channel_attr_write_longlong(self._rx_chan, b"rf_bandwidth", int(min(52_000_000, round(self.sample_rate * 0.85))))
+            self.set_gain(gain_mode, gain_db)
+
+            self._rx0_i = lib.iio_device_find_channel(dev, b"voltage0", False)
+            self._rx0_q = lib.iio_device_find_channel(dev, b"voltage1", False)
+            if not self._rx0_i or not self._rx0_q:
+                raise RuntimeError("PlutoSDR IQ channels not found on cf-ad9361-lpc")
+            lib.iio_channel_enable(self._rx0_i)
+            lib.iio_channel_enable(self._rx0_q)
+            self._block_samples = 65_536
+            self._rxbuf = lib.iio_device_create_buffer(dev, self._block_samples, False)
+            if not self._rxbuf:
+                raise RuntimeError("PlutoSDR could not allocate IIO RX buffer")
+        except Exception:
+            self.close()
+            raise
+
+    def set_frequency(self, freq_hz: float) -> None:
+        rc = self._lib.iio_channel_attr_write_longlong(self._rx_lo, b"frequency", int(round(freq_hz)))
+        if rc < 0:
+            raise RuntimeError(f"PlutoSDR set_frequency failed (error {rc})")
+        self._buf_bytes.clear()
+
+    def set_gain(self, gain_mode: str, gain_db: float) -> None:
+        if gain_mode == "auto":
+            self._lib.iio_channel_attr_write(self._rx_chan, b"gain_control_mode", b"slow_attack")
+        else:
+            self._lib.iio_channel_attr_write(self._rx_chan, b"gain_control_mode", b"manual")
+            g = max(_PLUTOSDR_GAIN_RANGE_DB[0], min(_PLUTOSDR_GAIN_RANGE_DB[1], float(gain_db)))
+            self._lib.iio_channel_attr_write_double(self._rx_chan, b"hardwaregain", g)
+
+    def read(self, num_samples: int) -> np.ndarray:
+        need = num_samples * 4   # 2 * int16 per sample
+        while len(self._buf_bytes) < need:
+            nbytes = self._lib.iio_buffer_refill(self._rxbuf)
+            if nbytes <= 0:
+                raise RuntimeError(f"PlutoSDR iio_buffer_refill failed (code {nbytes})")
+            ptr = self._lib.iio_buffer_first(self._rxbuf, self._rx0_i)
+            if not ptr:
+                raise RuntimeError("PlutoSDR returned empty IIO buffer")
+            self._buf_bytes.extend(ctypes.string_at(ptr, int(nbytes)))
+        raw = bytes(self._buf_bytes[:need])
+        del self._buf_bytes[:need]
+        return (np.frombuffer(raw, dtype="<i2").astype(np.float32) * np.float32(1.0 / 2048.0)).view(np.complex64)
+
+    def close(self) -> None:
+        if not getattr(self, "_open", False):
+            return
+        self._open = False
+        lib = self._lib
+        if self._rxbuf:
+            lib.iio_buffer_destroy(self._rxbuf)
+            self._rxbuf = None
+        for ch in (self._rx0_i, self._rx0_q):
+            if ch:
+                try:
+                    lib.iio_channel_disable(ch)
+                except Exception:  # noqa: BLE001
+                    pass
+        if self._ctx:
+            lib.iio_context_destroy(self._ctx)
+            self._ctx = None
+
+    @staticmethod
+    def enumerate_devices() -> list[dict]:
+        lib = iio_library()
+        if lib is None:
+            return []
+        sctx = lib.iio_create_scan_context(b"usb", 0)
+        if not sctx:
+            return []
+        info_list = ctypes.POINTER(ctypes.c_void_p)()
+        try:
+            count = lib.iio_scan_context_get_info_list(sctx, ctypes.byref(info_list))
+            if count <= 0:
+                return []
+            out = []
+            for i in range(count):
+                desc_b = lib.iio_context_info_get_description(info_list[i])
+                uri_b = lib.iio_context_info_get_uri(info_list[i])
+                desc = desc_b.decode("utf-8", "replace") if desc_b else ""
+                uri = uri_b.decode("utf-8", "replace") if uri_b else ""
+                if uri and ("pluto" in desc.lower() or "adalm" in desc.lower() or "0456:b673" in desc.lower()):
+                    out.append({"driver": PLUTOSDR_NATIVE_DRIVER, "label": f"PlutoSDR (libiio) {uri}",
+                                "serial": uri, "uri": uri})
+            return out
+        except Exception:  # noqa: BLE001
+            return []
+        finally:
+            if info_list:
+                lib.iio_context_info_list_free(info_list)
+            lib.iio_scan_context_destroy(sctx)
+
+
 def enumerate_here() -> dict:
-    """What libhackrf/libairspy and the SDRplay API report, asked IN THIS PROCESS: {"hackrf": loads, "airspy": loads,
-    "sdrplay": {"loads", "version", "error"}, "devices": [...]}. The server must not do this itself - see native_status()
-    (a wedged SDRplay service must not hang the server either)."""
+    """What native SDR libraries and the SDRplay API report, asked IN THIS PROCESS."""
     from . import sdr_sdrplay
-    devices = HackRfBackend.enumerate_devices() + AirspyBackend.enumerate_devices() + sdr_sdrplay.enumerate_devices()
-    return {"hackrf": hackrf_library() is not None, "airspy": airspy_library() is not None,
-            "sdrplay": sdr_sdrplay.api_status(), "devices": devices}
+    devices = (
+        HackRfBackend.enumerate_devices()
+        + AirspyBackend.enumerate_devices()
+        + AirspyHfBackend.enumerate_devices()
+        + HydraSdrBackend.enumerate_devices()
+        + BladeRfBackend.enumerate_devices()
+        + PlutoSdrBackend.enumerate_devices()
+        + sdr_sdrplay.enumerate_devices()
+    )
+    return {
+        "hackrf": hackrf_library() is not None,
+        "airspy": airspy_library() is not None,
+        "airspyhf": airspyhf_library() is not None,
+        "hydrasdr": hydrasdr_library() is not None,
+        "bladerf": bladerf_library() is not None,
+        "plutosdr": iio_library() is not None,
+        "sdrplay": sdr_sdrplay.api_status(),
+        "devices": devices,
+    }
 
 
 _status_lock = threading.Lock()
 _status: tuple[float, dict] | None = None
-_EMPTY_STATUS = {"hackrf": False, "airspy": False, "sdrplay": {"loads": False, "version": "", "error": ""}, "devices": []}
+_EMPTY_STATUS = {
+    "hackrf": False, "airspy": False, "airspyhf": False, "hydrasdr": False, "bladerf": False, "plutosdr": False,
+    "sdrplay": {"loads": False, "version": "", "error": ""}, "devices": [],
+}
 
 
 def self_command(*args: str) -> list[str]:
@@ -629,8 +1354,13 @@ def native_status(max_age_s: float = 15.0) -> dict:
                              timeout=15, stdin=subprocess.DEVNULL,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
         data = json.loads(next(line for line in reversed(out.splitlines()) if line.startswith("{")))
-        status = {"hackrf": bool(data["hackrf"]), "airspy": bool(data["airspy"]), "devices": list(data["devices"]),
-                  "sdrplay": dict(data.get("sdrplay") or _EMPTY_STATUS["sdrplay"])}
+        status = {
+            "hackrf": bool(data.get("hackrf")), "airspy": bool(data.get("airspy")),
+            "airspyhf": bool(data.get("airspyhf")), "hydrasdr": bool(data.get("hydrasdr")),
+            "bladerf": bool(data.get("bladerf")), "plutosdr": bool(data.get("plutosdr")),
+            "devices": list(data.get("devices") or ()),
+            "sdrplay": dict(data.get("sdrplay") or _EMPTY_STATUS["sdrplay"]),
+        }
     except (OSError, subprocess.SubprocessError, StopIteration, ValueError, KeyError, TypeError):
         status = dict(_EMPTY_STATUS)
     with _status_lock:
@@ -639,8 +1369,14 @@ def native_status(max_age_s: float = 15.0) -> dict:
 
 
 # USB ids of receivers that need more than the built-in RTL-SDR path; "*" = every product of that vendor.
-_USB_IDS = {("1d50", "6089"): "hackrf", ("1d50", "604b"): "hackrf", ("1d50", "cc15"): "hackrf",
-            ("1d50", "60a1"): "airspy", ("03eb", "800c"): "airspyhf", ("1df7", "*"): "sdrplay"}
+_USB_IDS = {
+    ("1d50", "6089"): "hackrf", ("1d50", "604b"): "hackrf", ("1d50", "cc15"): "hackrf",
+    ("1d50", "60a1"): "airspy", ("03eb", "800c"): "airspyhf",
+    ("38af", "0001"): "hydrasdr",
+    ("2cf0", "5246"): "bladerf", ("2cf0", "5250"): "bladerf",
+    ("0456", "b673"): "plutosdr",
+    ("1df7", "*"): "sdrplay",
+}
 
 
 def usb_family(vid: str, pid: str) -> str:

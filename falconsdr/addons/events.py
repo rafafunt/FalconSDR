@@ -100,7 +100,7 @@ class EventHub:
             except OSError:
                 continue
         ring_events: list[dict] = []
-        in_ring_ids: set[tuple] = set()
+        in_ring_keys: set[tuple] = set()
         for line in lines:
             try:
                 event = json.loads(line)
@@ -112,12 +112,13 @@ class EventHub:
             ring_events.append(event)
             key = _sensor_key(event)
             if key is not None:
-                in_ring_ids.add((key, event.get("ts")))
+                in_ring_keys.add(("id", event["id"]) if "id" in event else ("sig", key, event.get("ts"), _sensor_signature(event)))
         # Sensor value transitions evicted from the ring still keep their history for the Messages view.
         older: list[dict] = []
         for key, hist in seen_sensors.items():
             for ev in hist:
-                if (key, ev.get("ts")) not in in_ring_ids:
+                marker = ("id", ev["id"]) if "id" in ev else ("sig", key, ev.get("ts"), _sensor_signature(ev))
+                if marker not in in_ring_keys:
                     older.append(ev)
         older.sort(key=lambda e: float(e.get("ts") or 0.0))
         for event in older:

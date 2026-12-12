@@ -40,7 +40,7 @@ export function knownAntennas() {
   return live.length ? live : saved;
 }
 
-const NON_SOAPY = new Set(['', 'auto', 'rtlsdr_native', 'rtl_tcp', 'simulated', 'hackrf_native', 'airspy_native']);
+const NON_SOAPY = new Set(['', 'auto', 'rtlsdr_native', 'rtl_tcp', 'spyserver', 'simulated', 'hackrf_native', 'airspy_native', 'airspyhf_native', 'hydrasdr_native', 'bladerf_native', 'plutosdr_native']);
 export const supportsAntennaSwitch = (driver) => knownAntennas().length > 1 || (!!driver && !NON_SOAPY.has(driver));
 
 // The id is made here, not by the server: a schedule entry refers to the band right away.

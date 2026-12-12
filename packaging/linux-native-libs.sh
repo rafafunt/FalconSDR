@@ -17,7 +17,14 @@ collect_native_libs() {
       NATIVE_ARGS+=(--add-binary "$path:.")
     elif [ "$mode" = strict ]; then
       echo "ERROR: $lib not found on the build machine (apt install libhackrf0 libairspy0)" >&2
-      rm -f "$cache"; return 1
+      # Optional experimental native backends (Airspy HF+, HydraSDR, bladeRF, PlutoSDR) - bundled when present on the build machine.
+  for lib in libairspyhf.so.0 libhydrasdr.so.0 libbladeRF.so.2 libiio.so.0; do
+    path="$(awk -v l="$lib" '$1 == l {print $NF; exit}' "$cache")"
+    if [ -n "$path" ]; then
+      NATIVE_ARGS+=(--add-binary "$path:.")
+    fi
+  done
+  rm -f "$cache"; return 1
     else
       echo "WARNING: $lib not found - this build will not carry it (HackRF/Airspy then need the system library)" >&2
     fi
@@ -32,6 +39,13 @@ collect_native_libs() {
       break
     fi
   done
+  # Optional experimental native backends (Airspy HF+, HydraSDR, bladeRF, PlutoSDR) - bundled when present on the build machine.
+  for lib in libairspyhf.so.0 libhydrasdr.so.0 libbladeRF.so.2 libiio.so.0; do
+    path="$(awk -v l="$lib" '$1 == l {print $NF; exit}' "$cache")"
+    if [ -n "$path" ]; then
+      NATIVE_ARGS+=(--add-binary "$path:.")
+    fi
+  done
   rm -f "$cache"
 }
 
@@ -44,7 +58,7 @@ append_native_licenses() {
     cat "$here/licenses/libhackrf-BSD-3-Clause.txt"
     printf '\n%s\nlibairspy (bundled shared library)\n%s\n\n' "==============================================================================" "=============================================================================="
     cat "$here/licenses/libairspy-BSD-3-Clause.txt"; } >> "$out"
-  for pkg in libhackrf0 libairspy0 librtlsdr2 librtlsdr0 libusb-1.0-0 hackrf airspyone_host rtl-sdr libusb1; do
+  for pkg in libhackrf0 libairspy0 libairspyhf1 libbladerf2 libiio0 librtlsdr2 librtlsdr0 libusb-1.0-0 hackrf airspyone_host airspyhf bladeRF libiio rtl-sdr libusb1; do
     for f in "/usr/share/doc/$pkg/copyright" /usr/share/licenses/"$pkg"/*; do
       [ -f "$f" ] || continue
       { printf '\n%s\n%s (bundled shared library - its distribution'"'"'s licence file %s)\n%s\n\n' \

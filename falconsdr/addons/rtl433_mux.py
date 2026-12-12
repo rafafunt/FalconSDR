@@ -12,6 +12,7 @@ like the main scanner. Single-frequency or all-distant setups keep running
 """
 from __future__ import annotations
 
+import math
 import os
 import signal
 import subprocess
@@ -23,7 +24,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 import numpy as np
-from scipy.signal import firwin, lfilter, lfilter_zi
+from scipy.signal import firwin, lfilter, lfilter_zi, resample_poly
 
 from ..audio_transcode import NO_WINDOW, system_env
 from ..sdr_backend import AcquisitionThread, open_real_backend
@@ -170,8 +171,9 @@ class Rtl433MuxRunner:
     ):
         self.program = program
         self._device = dict(device)
+        self._freqs_mhz = list(freqs_mhz)
         self._capture_rate_hz = int(capture_rate_hz)
-        self.windows = plan_rtl433_windows(freqs_mhz, self._capture_rate_hz)
+        self.windows = plan_rtl433_windows(self._freqs_mhz, self._capture_rate_hz)
         self._hop_s = max(1, int(hop_s))
         self._gain = gain
         self._ppm = int(ppm)
@@ -326,6 +328,12 @@ class Rtl433MuxRunner:
                 async_read=bool(self._device.get("async_read", True)),
                 antenna=str(self._device.get("antenna", "")),
             )
+            # Some hardware snaps to fixed rates (Airspy R2: 2.5 MS/s, Mini: 3 MS/s, HF+: 768 kHz):
+            # re-plan DDC windows and child decimation against the actual rate the hardware opened with.
+            actual_rate = int(round(backend.sample_rate))
+            if actual_rate > 0 and actual_rate != self._capture_rate_hz:
+                self._capture_rate_hz = actual_rate
+                self.windows = plan_rtl433_windows(self._freqs_mhz, self._capture_rate_hz)
             self._acq = AcquisitionThread(backend, chunk_size=_CHUNK_SIZE, max_queued=64)
             self._spawn_children()
 
@@ -385,3 +393,215 @@ class Rtl433MuxRunner:
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=timeout)
         self._close_children()
+
+
+class Vdl2PipeRunner:
+    """ExternalRunner-compatible runner that feeds ``dumpvdl2 --iq-file -`` from any FalconSDR backend.
+
+    Lets VDL2 run on HackRF, Airspy, SDRplay, BladeRF, PlutoSDR, HydraSDR, rtl_tcp, SpyServer and SoapySDR
+    without needing dumpvdl2 compiled against each hardware SDK.
+    """
+
+    _BASE_RATE_HZ = 105_000   # VDL2 symbol rate (10,500) * 10 samples/symbol
+
+    def __init__(
+        self,
+        program: str,
+        device: dict,
+        freqs_hz: list[int],
+        *,
+        gain: str | float = "",
+        ppm: int = 0,
+        extra_args: list[str] | None = None,
+        on_line: Callable[[str], None],
+        on_exit: Callable[[int], None],
+    ):
+        self.program = program
+        self._device = dict(device)
+        self._freqs_hz = sorted({int(f) for f in freqs_hz if int(f) > 0})
+        self._gain = gain
+        self._ppm = int(ppm)
+        self._extra = list(extra_args or [])
+        self._on_line = on_line
+        self._on_exit = on_exit
+
+        span = (self._freqs_hz[-1] - self._freqs_hz[0]) if len(self._freqs_hz) > 1 else 0
+        self._oversample = max(10, int(math.ceil((span + 200_000) / (self._BASE_RATE_HZ * 0.8))))
+        self._target_rate_hz = self._BASE_RATE_HZ * self._oversample
+        center = (self._freqs_hz[0] + self._freqs_hz[-1]) // 2 if self._freqs_hz else 136_975_000
+        if any(abs(f - center) < 25_000 for f in self._freqs_hz):
+            center += 50_000   # nudge off DC spike
+        self._center_hz = center
+
+        self._stop_evt = threading.Event()
+        self._stopping = False
+        self._stderr_lock = threading.Lock()
+        self.stderr_tail: deque[str] = deque(maxlen=40)
+        self._proc: subprocess.Popen | None = None
+        self._thread: threading.Thread | None = None
+        self._acq: AcquisitionThread | None = None
+        self._exited = False
+        self._exit_lock = threading.Lock()
+
+    def live_tuning(self) -> dict:
+        return {
+            "active_freqs_hz": list(self._freqs_hz),
+            "all_freqs_hz": list(self._freqs_hz),
+            "center_hz": self._center_hz,
+            "window_index": 0,
+            "window_count": 1 if self._freqs_hz else 0,
+            "hop_s": 0,
+            "next_hop_in_s": 0,
+        }
+
+    def stderr_lines(self) -> list[str]:
+        with self._stderr_lock:
+            return list(self.stderr_tail)
+
+    def _note_err(self, line: str) -> None:
+        line = line.rstrip()
+        if line:
+            with self._stderr_lock:
+                self.stderr_tail.append(line)
+
+    @property
+    def alive(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._run, name="vdl2-pipe", daemon=True)
+        self._thread.start()
+
+    def _finish(self, code: int) -> None:
+        with self._exit_lock:
+            if self._exited:
+                return
+            self._exited = True
+        self._on_exit(0 if self._stopping else code)
+
+    def _close_child(self) -> None:
+        proc, self._proc = self._proc, None
+        if proc is None:
+            return
+        try:
+            if proc.stdin is not None:
+                proc.stdin.close()
+        except OSError:
+            pass
+        if proc.poll() is None:
+            if os.name != "nt":
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except OSError:
+                    proc.terminate()
+            else:
+                proc.terminate()
+        try:
+            proc.wait(timeout=3.0)
+        except subprocess.TimeoutExpired:
+            if os.name != "nt":
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    proc.kill()
+            else:
+                proc.kill()
+            try:
+                proc.wait(timeout=1.5)
+            except subprocess.TimeoutExpired:
+                pass
+
+    def _run(self) -> None:
+        code = 0
+        try:
+            driver = str(self._device.get("driver", "auto"))
+            device_args = str(self._device.get("device_args", ""))
+            gain_mode = "manual" if self._gain != "" else "auto"
+            gain_db = float(self._gain) if self._gain != "" else 30.0
+            backend = open_real_backend(
+                driver, device_args, float(self._target_rate_hz), gain_mode, gain_db,
+                bias_tee=bool(self._device.get("bias_tee", False)),
+                async_read=bool(self._device.get("async_read", True)),
+                antenna=str(self._device.get("antenna", "")),
+            )
+            actual_rate = int(round(backend.sample_rate))
+            # If the hardware picked a higher rate (e.g. Airspy R2 2.5 MS/s), choose a matching resample ratio.
+            up = max(1, int(round(self._target_rate_hz / 1000)))
+            down = max(1, int(round(actual_rate / 1000)))
+            g = math.gcd(up, down)
+            up, down = up // g, down // g
+            need_resample = abs(actual_rate - self._target_rate_hz) > 500
+
+            self._acq = AcquisitionThread(backend, chunk_size=_CHUNK_SIZE, max_queued=64)
+            self._acq.set_frequency(float(self._center_hz) * (1.0 + self._ppm * 1e-6))
+
+            argv = [
+                self.program, "--output", "decoded:json:file:path=-",
+                "--iq-file", "-", "--sample-format", "S16_LE",
+                "--oversample", str(self._oversample),
+                "--centerfreq", str(self._center_hz),
+                *self._extra,
+                *[str(f) for f in self._freqs_hz],
+            ]
+            kwargs = {"creationflags": NO_WINDOW} if sys.platform == "win32" else {"start_new_session": True}
+            proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    env=system_env(), **kwargs)
+            self._proc = proc
+            threading.Thread(target=self._read_stdout, args=(proc,), name="vdl2-pipe-out", daemon=True).start()
+            threading.Thread(target=self._read_stderr, args=(proc,), name="vdl2-pipe-err", daemon=True).start()
+
+            while not self._stop_evt.is_set():
+                if proc.poll() is not None or proc.stdin is None:
+                    code = proc.returncode or 1
+                    self._note_err(f"dumpvdl2 exited (code {code})")
+                    break
+                iq = self._acq.read(_CHUNK_SIZE)
+                if iq.size == 0:
+                    continue
+                if need_resample:
+                    iq = resample_poly(iq, up, down).astype(np.complex64, copy=False)
+                iq = np.ascontiguousarray(iq, dtype=np.complex64)
+                raw = np.clip(iq.view(np.float32) * 32767.0, -32768.0, 32767.0).astype("<i2").tobytes()
+                try:
+                    proc.stdin.write(raw)
+                    proc.stdin.flush()
+                except (BrokenPipeError, OSError):
+                    code = 1
+                    self._note_err("dumpvdl2 IQ pipe closed")
+                    break
+        except Exception as exc:  # noqa: BLE001
+            self._note_err(str(exc))
+            code = 1
+        finally:
+            if self._acq is not None:
+                try:
+                    self._acq.close()
+                except Exception:  # noqa: BLE001
+                    pass
+                self._acq = None
+            self._close_child()
+            self._finish(code)
+
+    def _read_stdout(self, proc: subprocess.Popen) -> None:
+        assert proc.stdout is not None
+        for raw in proc.stdout:
+            line = raw.decode("utf-8", errors="replace").strip()
+            if line:
+                try:
+                    self._on_line(line)
+                except Exception:  # noqa: BLE001
+                    pass
+        proc.stdout.close()
+
+    def _read_stderr(self, proc: subprocess.Popen) -> None:
+        assert proc.stderr is not None
+        for raw in proc.stderr:
+            self._note_err(raw.decode("utf-8", errors="replace"))
+        proc.stderr.close()
+
+    def stop(self, timeout: float = 5.0) -> None:
+        self._stopping = True
+        self._stop_evt.set()
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=timeout)
+        self._close_child()

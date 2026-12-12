@@ -294,7 +294,9 @@ class ManagerTest(unittest.TestCase):
         import sys
         m.configure("rtl_433", {"path": sys.executable})           # any existing file: only the receiver is checked now
         with self.assertRaises(RuntimeError):
-            m.start_external("rtl_433", {"driver": "hackrf", "device_args": ""})
+            m.start_external("rtl_433", {"driver": "simulated", "device_args": ""})
+        spec, _ = m._runner_spec("rtl_433", sys.executable, {"driver": "hackrf_native", "device_args": ""})
+        self.assertTrue(callable(spec))                            # non-RTL-SDR receivers run through the IQ pipe runner
 
     def test_the_command_line_names_the_dongle_and_the_channels(self) -> None:
         m = self._manager()
@@ -2082,3 +2084,86 @@ class TetraCodecExtractTest(unittest.TestCase):
             tetra_codec._extract(z, out)
             self.assertEqual([p.name for p in out.iterdir()], ["sdec_tet.c"])
             self.assertFalse((Path(d) / "evil.c").exists())
+
+
+class UniversalAddonsTest(unittest.TestCase):
+    """External add-ons (rtl_433, wmbusmeters, vdl2) work on every supported SDR via IQ stdin piping."""
+
+    def test_non_rtlsdr_drivers_route_all_external_addons_to_pipe_runners(self) -> None:
+        from unittest import mock
+        from falconsdr.addons.manager import AddonManager
+        from falconsdr.addons.rtl433_mux import Rtl433MuxRunner, Vdl2PipeRunner
+        from falconsdr.config import AppConfig
+
+        m = AddonManager(AppConfig())
+        m.configure("wmbusmeters", {"options": {"meters": [{"name": "W", "id": "2198715e", "driver": "auto", "key": "NOKEY"}]}})
+        for driver in ("hackrf_native", "airspy_native", "airspyhf_native", "hydrasdr_native",
+                       "bladerf_native", "plutosdr_native", "sdrplay_native", "rtl_tcp", "spyserver"):
+            dev = {"driver": driver, "device_args": "host=127.0.0.1,port=5555" if driver in ("rtl_tcp", "spyserver") else ""}
+            f_rtl, _ = m._runner_spec("rtl_433", "/bin/rtl_433", dev)
+            self.assertTrue(callable(f_rtl), driver)
+            self.assertIsInstance(f_rtl(lambda *_: None, lambda *_: None), Rtl433MuxRunner)
+
+            f_vdl, _ = m._runner_spec("vdl2", "/bin/dumpvdl2", dev)
+            self.assertTrue(callable(f_vdl), driver)
+            vdl = f_vdl(lambda *_: None, lambda *_: None)
+            self.assertIsInstance(vdl, Vdl2PipeRunner)
+            self.assertGreaterEqual(vdl._oversample, 10)
+            self.assertTrue(all(abs(f - vdl._center_hz) >= 25_000 for f in vdl._freqs_hz))
+
+            with mock.patch.object(m, "program", side_effect=lambda aid: f"/bin/{aid}"):
+                f_wmb, parse_wmb = m._runner_spec("wmbusmeters", "/bin/wmbusmeters", dev)
+                self.assertTrue(callable(f_wmb), driver)
+                r_wmb = f_wmb(lambda *_: None, lambda *_: None)
+                self.assertIsInstance(r_wmb, Rtl433MuxRunner)
+                self.assertEqual(r_wmb._freqs_mhz, [868.95])
+                self.assertIn("-R", r_wmb._child_flags)
+                self.assertIn("104", r_wmb._child_flags)
+                # Standalone wM-Bus parser ignores non-wmbusmeters JSON lines.
+                self.assertIsNone(parse_wmb('{"model":"Nexus-T","id":1,"temperature_C":20.5}'))
+
+    @unittest.skipIf(os.name == "nt", "uses a shebang stand-in script")
+    def test_vdl2_pipe_runner_resamples_and_pipes_s16le_iq(self) -> None:
+        import threading
+        import time
+        from unittest import mock
+        import numpy as np
+        from falconsdr.addons import rtl433_mux
+        from falconsdr.sdr_backend import SdrBackend
+
+        folder = tempfile.mkdtemp(dir=_HOME)
+        # Reads 1024 bytes of S16_LE IQ from stdin and prints the passed CLI flags as a line.
+        prog = _script(folder, "import sys\ndata = sys.stdin.buffer.read(1024)\nprint('GOT:' + str(len(data)) + ':' + ' '.join(sys.argv[1:]), flush=True)\n")
+
+        class _FakeBackend(SdrBackend):
+            def __init__(self):
+                self.sample_rate = 2_500_000.0     # Airspy R2 rate -> forces resampling to 105k * oversample
+                self.freq = 0.0
+                self.closed = False
+            def set_frequency(self, f: float) -> None:
+                self.freq = f
+            def set_gain(self, mode: str, db: float) -> None:
+                pass
+            def read(self, n: int) -> np.ndarray:
+                time.sleep(0.005)
+                return np.full(n, 0.25 - 0.25j, dtype=np.complex64)
+            def close(self) -> None:
+                self.closed = True
+
+        backend = _FakeBackend()
+        lines: list[str] = []
+        done = threading.Event()
+        with mock.patch.object(rtl433_mux, "open_real_backend", return_value=backend):
+            runner = rtl433_mux.Vdl2PipeRunner(
+                prog, {"driver": "airspy_native", "device_args": ""}, [136_725_000, 136_975_000],
+                on_line=lambda s: (lines.append(s), done.set()), on_exit=lambda _c: done.set(),
+            )
+            runner.start()
+            done.wait(timeout=5.0)
+            runner.stop()
+        self.assertTrue(backend.closed)
+        self.assertTrue(lines, runner.stderr_lines())
+        self.assertIn("GOT:1024:", lines[0])
+        self.assertIn("--iq-file - --sample-format S16_LE", lines[0])
+        self.assertIn(f"--centerfreq {runner._center_hz}", lines[0])
+        self.assertAlmostEqual(backend.freq, runner._center_hz, delta=1.0)

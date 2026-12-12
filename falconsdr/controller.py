@@ -36,7 +36,7 @@ from .addons import tetra as tetra_addon
 from .notifier import Notifier, clean_channel, clean_options, clean_rule, mask, normalize, place, preview
 from .updates import UpdateChecker
 from .scanner_engine import AUDIO_RATE, ScannerEngine, SharedFrequencies
-from .sdr_backend import HAVE_SOAPY, RTLTCP_DRIVER, device_family, device_method, enumerate_devices
+from .sdr_backend import HAVE_SOAPY, RTLTCP_DRIVER, SPYSERVER_DRIVER, device_family, device_method, enumerate_devices
 
 # Bounds each listener's backlog so a slow or stalled browser can never make
 # the engine wait (old chunks are dropped, not queued forever).
@@ -870,16 +870,18 @@ class Controller:
         for dev in raw_devs:
             out.append(self._device_entry(dev.get("driver", "auto"), {k: str(v) for k, v in dev.items()},
                                           dev.get("label") or dev.get("driver", "device")))
-        # An RTL-SDR on another computer (rtl_tcp): nothing to detect - its address is typed on the Listen page and
-        # kept in device_args, which this entry carries while it is the chosen one.
+        # Network receivers (rtl_tcp and SpyServer): nothing to detect - their address is typed on the Listen page.
         out.append({"driver": RTLTCP_DRIVER, "args": self.config.device.device_args if self.config.device.driver == RTLTCP_DRIVER else "",
                     "label": i18n.tr("Network receiver (rtl_tcp)"), "family": RTLTCP_DRIVER, "method": device_method(RTLTCP_DRIVER),
                     "group": RTLTCP_DRIVER})
+        out.append({"driver": SPYSERVER_DRIVER, "args": self.config.device.device_args if self.config.device.driver == SPYSERVER_DRIVER else "",
+                    "label": i18n.tr("Network receiver (SpyServer, experimental)"), "family": SPYSERVER_DRIVER, "method": device_method(SPYSERVER_DRIVER),
+                    "group": SPYSERVER_DRIVER})
         # A busy receiver (the scanner has it open) can drop out of a fresh listing - the saved choice must not.
         saved = [(self.config.device.driver, self.config.device.device_args)] + \
                 [(x.get("driver", ""), x.get("device_args", "")) for x in self.config.device.extra_devices]
         for driver, args in saved:
-            if driver and driver not in ("auto", "simulated", RTLTCP_DRIVER) and not any(e["driver"] == driver and e["args"] == args for e in out):
+            if driver and driver not in ("auto", "simulated", RTLTCP_DRIVER, SPYSERVER_DRIVER) and not any(e["driver"] == driver and e["args"] == args for e in out):
                 fields_ = dict(kv.split("=", 1) for kv in args.split(",") if "=" in kv)
                 entry = self._device_entry(driver, fields_, fields_.get("label") or driver, args)
                 # The same receiver listed with other details (busy, or another SoapySDR version): the saved
@@ -892,8 +894,16 @@ class Controller:
         # Plugged in (USB ids) but nothing here can open it: still list it, so it is not "missing" - choosing
         # it fails with the exact thing to install (the Listen page shows the error while RECONNECTING).
         have = {e.get("family") for e in out}
-        needs = {"hackrf": "libhackrf/SoapySDR", "airspy": "libairspy/SoapySDR", "sdrplay": "the SDRplay API"}
-        for family, name in (("hackrf", "HackRF"), ("airspy", "Airspy"), ("sdrplay", "SDRplay")):
+        needs = {
+            "hackrf": "libhackrf/SoapySDR", "airspy": "libairspy/SoapySDR",
+            "airspyhf": "libairspyhf/SoapySDR", "hydrasdr": "libhydrasdr",
+            "bladerf": "libbladeRF/SoapySDR", "plutosdr": "libiio/SoapySDR",
+            "sdrplay": "the SDRplay API",
+        }
+        for family, name in (
+            ("hackrf", "HackRF"), ("airspy", "Airspy"), ("airspyhf", "Airspy HF+"),
+            ("hydrasdr", "HydraSDR"), ("bladerf", "bladeRF"), ("plutosdr", "PlutoSDR"), ("sdrplay", "SDRplay"),
+        ):
             if family in usb_seen and family not in have:
                 label = f"{name} (plugged in - needs {needs[family]})"
                 entry = self._device_entry(f"{family}_native", {"label": label}, label)
@@ -912,8 +922,10 @@ class Controller:
             "args": args if args is not None else ",".join(f"{k}={v}" for k, v in dev.items()),
             "label": label, "family": family, "method": device_method(driver), "group": f"{family}:{ident}",
         }
-        if family == "airspy":
+        if family in ("airspy", "hydrasdr"):
             entry["default_rate_hz"] = 2_500_000  # the R2's slow mode; a Mini needs 3 MHz - the error says so
+        elif family == "airspyhf":
+            entry["default_rate_hz"] = 768_000    # Airspy HF+ Discovery max native capture width
         elif family == "sdrplay":
             entry["default_rate_hz"] = 6_000_000  # 5 MHz of analog bandwidth (sdr_sdrplay.bandwidth_khz); 2.4 MS/s would give 1.5
         return entry

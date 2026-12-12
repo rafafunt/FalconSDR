@@ -2957,6 +2957,9 @@ msgstr "{name} nie jest zainstalowany."
 msgid "{name} works with RTL-SDR receivers only."
 msgstr "{name} działa tylko z odbiornikami RTL-SDR."
 
+msgid "{name} needs a real SDR receiver."
+msgstr "{name} wymaga prawdziwego odbiornika SDR."
+
 msgid "{name} stopped by itself (exit {code}) {tail}"
 msgstr "{name} sam się zatrzymał (kod {code}) {tail}"
 
@@ -5135,3 +5138,54 @@ msgstr "Pozostałe czujniki"
 
 msgid "Scan timing and filters"
 msgstr "Czasy skanowania i filtry"
+
+msgid "Network receiver (SpyServer, experimental)"
+msgstr "Odbiornik sieciowy (SpyServer, eksperymentalny)"
+
+msgid "SpyServer (experimental)"
+msgstr "SpyServer (eksperymentalny)"
+
+msgid "SpyServer address"
+msgstr "Adres SpyServer"
+
+msgid "A remote Airspy, Airspy HF+ or RTL-SDR through SpyServer (host or host:port, default port 5555). Works without local drivers; retuning over the network is slower than with a local dongle."
+msgstr "Zdalny Airspy, Airspy HF+ lub RTL-SDR przez SpyServer (host lub host:port, domyślny port 5555). Działa bez lokalnych sterowników; przestraja się wolniej przez sieć niż lokalny odbiornik."
+
+msgid "libairspyhf (experimental)"
+msgstr "libairspyhf (eksperymentalny)"
+
+msgid "libhydrasdr (experimental)"
+msgstr "libhydrasdr (eksperymentalny)"
+
+msgid "libbladeRF (experimental)"
+msgstr "libbladeRF (eksperymentalny)"
+
+msgid "libiio (experimental)"
+msgstr "libiio (eksperymentalny)"
+
+msgid "No SpyServer address set - enter the host (and port) of the SpyServer."
+msgstr "Nie podano adresu SpyServer — wpisz host (i port) serwera SpyServer."
+
+msgid "The SpyServer port must be a number between 1 and 65535."
+msgstr "Port SpyServer musi być liczbą od 1 do 65535."
+
+msgid "Can't connect to SpyServer at {addr} ({error})."
+msgstr "Nie można połączyć ze SpyServer pod {addr} ({error})."
+
+msgid "SpyServer connection is closed"
+msgstr "Połączenie ze SpyServer zostało zamknięte"
+
+msgid "SpyServer connection lost ({error})"
+msgstr "Utracono połączenie ze SpyServer ({error})"
+
+msgid "SpyServer sent no data for {s:g} s - connection lost or not responding"
+msgstr "SpyServer nie wysłał danych przez {s:g} s — połączenie utracone lub serwer nie odpowiada"
+
+msgid "SpyServer closed the connection"
+msgstr "SpyServer zamknął połączenie"
+
+msgid "{addr} is not a SpyServer (unexpected packet size)."
+msgstr "{addr} nie jest serwerem SpyServer (nieoczekiwany rozmiar pakietu)."
+
+msgid "SpyServer at {addr} did not send device info."
+msgstr "SpyServer pod {addr} nie przesłał informacji o urządzeniu."
