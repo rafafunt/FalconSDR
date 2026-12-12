@@ -43,9 +43,12 @@ jobs:
           python-version: "3.12"
       # libhackrf + libairspy (BSD-3-Clause; libusb LGPL-2.1) and librtlsdr 2.0.3+ (GPL-2.0-or-later, Blog V4L
       # support - issue #20) from Homebrew, bundled like on Linux/Windows (AGENTS.md gotcha 55).
+      # hackrf is installed with --ignore-dependencies because libhackrf.dylib only links libusb (fftw -> libomp
+      # is only used by the hackrf_sweep CLI tool, and libomp 23+ has no Intel macOS bottle so it built LLVM from source).
       - name: HackRF, Airspy and RTL-SDR libraries
         run: |
-          brew install hackrf airspy librtlsdr
+          brew install libusb airspy librtlsdr
+          brew install --ignore-dependencies hackrf
           for lib in libhackrf libairspy librtlsdr; do ls -la "$(brew --prefix)/lib/$lib.dylib"; done
       - name: Build FalconSDR.app
         # Same bundling rules as packaging/linux-deb/build.sh (AGENTS.md gotcha 35/43).
