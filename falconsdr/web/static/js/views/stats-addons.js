@@ -13,21 +13,73 @@ const pad = (n) => String(n).padStart(2, '0');
 export function addonStats({ body, sub, utc }) {
   let days = +(localStorage.getItem('statsDays') || 7);
   let snap = null;
+  let selectedMeter = '';
   let reloadTimer = null;
 
   // -- time helpers (UTC or local, as the page's switch says) ----------------------------------------------
   const hourOf = (ts) => (utc ? new Date(ts * 1000).getUTCHours() : new Date(ts * 1000).getHours());
   const dayKey = (ts) => { const d = new Date(ts * 1000); return utc ? d.toISOString().slice(0, 10) : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const hourLabel = (ts) => `${pad(hourOf(ts))}:00`;
+  const fmtInterval = (sec) => {
+    if (sec === null || sec === undefined) return '–';
+    if (sec < 90) return t('~{n} s', { n: Math.max(1, Math.round(sec)) });
+    if (sec < 5400) return t('~{n} min', { n: Math.round(sec / 60) });
+    return t('~{n} h', { n: +(sec / 3600).toFixed(1) });
+  };
+  const fmtDelta = (delta, unit) => {
+    if (delta === null || delta === undefined) return '–';
+    const r = Math.round(delta * 10000) / 10000;
+    if (!r) return t('no change');
+    const sign = r > 0 ? '+' : '';
+    const base = `${sign}${r}${unit ? ' ' + unit : ''}`;
+    if (unit === 'm³' && Math.abs(r) < 1) return `${base} (${sign}${Math.round(r * 1000)} L)`;
+    return base;
+  };
+  const fmtChanges = (s) => (s.changes > 0
+    ? t('{c} / {n}', { c: num(s.changes), n: num(s.n) })
+    : t('0 / {n}', { n: num(s.n) }));
 
-  function bars(values, labels, title, color = 'var(--accent)') {
-    const max = Math.max(1, ...values);
+  function bars(values, labels, title, color = 'var(--accent)', unit = '', extraHead = null) {
+    const max = Math.max(1e-9, ...values);
     const cols = `repeat(${values.length}, 1fr)`;
+    const fmtVal = (v) => (unit ? `${+v.toFixed(3)} ${unit}` : num(v));
     return h('section.card',
-      h('div.card-head', h('h2', title)),
+      h('div.card-head', h('h2', title), extraHead),
       h('div.bars', { style: { gridTemplateColumns: cols } },
-        values.map((v, i) => h('div.bar', { style: { height: `${(v / max) * 100}%`, background: color }, title: `${labels[i]}: ${num(v)}` }))),
+        values.map((v, i) => h('div.bar', { style: { height: `${v > 0 ? Math.max(4, (v / max) * 100) : 0}%`, background: color }, title: `${labels[i]}: ${fmtVal(v)}` }))),
       h('div.bars-axis', { style: { gridTemplateColumns: cols } }, labels.map((l, i) => h('span', values.length > 24 && i % Math.ceil(values.length / 12) ? '' : l))));
+  }
+
+  function meterUsageCard(meters, color) {
+    const withSeries = meters.filter((m) => Array.isArray(m.series) && m.series.length > 0);
+    if (!withSeries.length) return null;
+    const sorted = [...withSeries].sort((a, b) => (b.vdelta || 0) - (a.vdelta || 0) || (b.changes || 0) - (a.changes || 0));
+    const current = withSeries.find((m) => m.device === selectedMeter) || sorted[0];
+    selectedMeter = current.device;
+    const hourly = days && days <= 2;
+    const map = new Map();
+    let prev = null;
+    for (const [hour, vf, vl] of current.series) {
+      const inc = prev === null ? Math.max(0, vl - vf) : Math.max(0, vl - prev);
+      prev = vl;
+      const key = hourly ? hour : dayKey(hour);
+      const s = map.get(key) || { key, label: hourly ? hourLabel(hour) : String(key).slice(5), val: 0 };
+      s.val += inc;
+      map.set(key, s);
+    }
+    const pts = [...map.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
+    const total = pts.reduce((a, p) => a + p.val, 0);
+    if (total <= 0) return null;
+    const useLitres = current.unit === 'm³' && Math.max(...pts.map((p) => p.val)) < 1;
+    const scale = useLitres ? 1000 : 1;
+    const unit = useLitres ? 'L' : (current.unit || '');
+    const headRight = h('div.row.wrap', { style: { gap: '8px', alignItems: 'center' } },
+      withSeries.length > 1
+        ? select(withSeries.map((m) => [m.device, m.device]), current.device, (v) => { selectedMeter = v; draw(); }, { style: { width: 'auto' }, 'aria-label': t('Meter') })
+        : h('span.mono.small.muted', current.device),
+      h('span.chip.accent', fmtDelta(total, current.unit)));
+    return bars(pts.map((p) => p.val * scale), pts.map((p) => p.label),
+      hourly ? t('Meter usage per hour') : t('Meter usage per day'), color, unit, headRight);
   }
 
   // One column per slot, split by add-on (the overview's comparison of activity).
@@ -105,16 +157,29 @@ export function addonStats({ body, sub, utc }) {
       kpis.push(h('div.kpi', h('span', t('Stations')), h('b', num(a.distinct))), h('div.kpi', h('span', t('Positions')), h('b', num(a.pos))),
         h('div.kpi', h('span', t('Farthest')), h('b', a.farthest ? `${a.farthest.km} km` : '–'), a.farthest ? h('small', a.farthest.who) : h('small', t('set your location in Settings'))));
     } else {
+      const meters = a.sensors.filter((s) => s.category === 'meter');
       const withT = a.sensors.filter((s) => s.unit === '°C' && s.vmax !== null);
       const hot = withT.length ? withT.reduce((x, y) => (y.vmax > x.vmax ? y : x)) : null;
       const cold = withT.length ? withT.reduce((x, y) => (y.vmin < x.vmin ? y : x)) : null;
       const kinds = new Set(a.sensors.map((s) => s.category));
-      kpis.push(h('div.kpi', h('span', t('Devices')), h('b', num(a.sensors.length))),
-        h('div.kpi', h('span', t('Kinds of device')), h('b', num(kinds.size))));
+      kpis.push(h('div.kpi', h('span', t('Devices')), h('b', num(a.sensors.length))));
+      if (meters.length) {
+        const moved = meters.filter((m) => (m.vdelta || 0) > 0).sort((x, y) => y.vdelta - x.vdelta);
+        const changed = meters.filter((m) => (m.changes || 0) > 0).sort((x, y) => y.changes - x.changes);
+        const top = moved[0] || changed[0] || meters[0];
+        kpis.push(h('div.kpi', h('span', t('Utility meters')), h('b', num(meters.length))),
+          h('div.kpi', h('span', t('Most active meter')), h('b', fmtDelta(top.vdelta, top.unit)), h('small', top.device)));
+      } else {
+        kpis.push(h('div.kpi', h('span', t('Kinds of device')), h('b', num(kinds.size))));
+      }
       if (hot) kpis.push(h('div.kpi', h('span', t('Warmest')), h('b', `${hot.vmax} °C`), h('small', hot.device)),
         h('div.kpi', h('span', t('Coldest')), h('b', `${cold.vmin} °C`), h('small', cold.device)));
     }
     out.push(h('div.kpis', ...kpis));
+    if (id !== 'vdl2' && id !== 'acars' && id !== 'aprs') {
+      const usage = meterUsageCard(a.sensors.filter((s) => s.category === 'meter'), COLORS[id]);
+      if (usage) out.push(usage);
+    }
     if (slots.length > 1) out.push(bars(slots.map((s) => s.values[id] || 0), slots.map((s) => s.label), days && days <= 2 ? t('Per hour') : t('Per day'), COLORS[id]));
     out.push(bars(hod, hod.map((_, i) => String(i)), t('By hour of day'), COLORS[id]));
 
@@ -140,12 +205,42 @@ export function addonStats({ body, sub, utc }) {
     } else {
       const cat = { thermometer: t('Thermometer'), weather: t('Weather station'), tpms: t('Tyre pressure'), energy: t('Power and energy'), meter: t('Utility meter'),
         security: t('Door, motion or alarm'), remote: t('Remote control'), tank: t('Tank level'), soil: t('Soil'), air: t('Air quality'), lightning: t('Lightning'), other: t('Device') };
-      out.push(h('section.card', h('div.card-head', h('h2', t('Devices')), h('span.faint.small', t('Click a row to see its readings'))),
-        table([[t('Device')], [t('Kind')], [t('Readings'), 'num'], [t('Main reading: min / average / max')], [t('Battery')], [t('Last heard')]],
-          a.sensors.map((s) => ({ name: s.device, cells: [h('td.mono', s.device), h('td.small.muted', cat[s.category] || ''), h('td.num', num(s.n)),
-            h('td.mono', s.vmin === null ? '–' : `${s.label ? t(s.label) + ': ' : ''}${s.vmin} / ${s.vavg} / ${s.vmax}${s.unit ? ' ' + s.unit : ''}`),
-            h('td', s.batt === null || s.batt === undefined ? '–' : h('span.chip', { class: s.batt ? 'good' : 'warn' }, s.batt ? t('battery OK') : t('battery low'))),
-            h('td.small.muted', fmtAgo(iso(s.last)))] })), (r) => toMessages(r.name)())));
+      const meters = a.sensors.filter((s) => s.category === 'meter')
+        .sort((x, y) => ((y.changes || 0) > 0 ? 1 : 0) - ((x.changes || 0) > 0 ? 1 : 0) || Math.abs(y.vdelta || 0) - Math.abs(x.vdelta || 0) || (y.changes || 0) - (x.changes || 0) || y.n - x.n);
+      const others = a.sensors.filter((s) => s.category !== 'meter');
+      const battCell = (s) => h('td', s.batt === null || s.batt === undefined ? '–' : h('span.chip', { class: s.batt ? 'good' : 'warn' }, s.batt ? t('battery OK') : t('battery low')));
+      if (meters.length) {
+        out.push(h('section.card', h('div.card-head', h('h2', t('Utility meters')), h('span.faint.small', t('Sorted by real usage · click a row to see its readings'))),
+          table([[t('Meter')], [t('Start → Latest')], [t('Usage')], [t('Changes / readings'), 'num'], [t('Interval')], [t('Battery')], [t('Last heard')]],
+            meters.map((s) => ({
+              name: s.device,
+              cells: [
+                h('td.mono', s.device),
+                h('td.mono', s.vfirst === null || s.vfirst === undefined ? '–' : `${s.vfirst} → ${s.vlast}${s.unit ? ' ' + s.unit : ''}`),
+                h('td.mono', (s.vdelta || 0) > 0 ? h('span.chip.accent', fmtDelta(s.vdelta, s.unit)) : h('span.faint', fmtDelta(s.vdelta, s.unit))),
+                h('td.num.small', fmtChanges(s)),
+                h('td.small.muted', fmtInterval(s.interval_s)),
+                battCell(s),
+                h('td.small.muted', fmtAgo(iso(s.last))),
+              ],
+            })), (r) => toMessages(r.name)())));
+      }
+      if (others.length) {
+        out.push(h('section.card', h('div.card-head', h('h2', meters.length ? t('Other sensors') : t('Devices')), h('span.faint.small', t('Click a row to see its readings'))),
+          table([[t('Device')], [t('Kind')], [t('Main reading: min / average / max')], [t('Changes / readings'), 'num'], [t('Interval')], [t('Battery')], [t('Last heard')]],
+            others.map((s) => ({
+              name: s.device,
+              cells: [
+                h('td.mono', s.device),
+                h('td.small.muted', cat[s.category] || ''),
+                h('td.mono', s.vmin === null ? '–' : `${s.label ? t(s.label) + ': ' : ''}${s.vmin} / ${s.vavg} / ${s.vmax}${s.unit ? ' ' + s.unit : ''}`),
+                h('td.num.small', fmtChanges(s)),
+                h('td.small.muted', fmtInterval(s.interval_s)),
+                battCell(s),
+                h('td.small.muted', fmtAgo(iso(s.last))),
+              ],
+            })), (r) => toMessages(r.name)())));
+      }
     }
     return out;
   }

@@ -28,6 +28,7 @@ from .rtl433_mux import Rtl433MuxRunner, should_use_mux
 
 _BUSY_RETRY_S = 3.0               # pause before starting a program again after "receiver busy"
 CLAIM_TOLERANCE_HZ = 4200          # half the 8.333 kHz airband grid: one grid point per claimed channel
+METER_KEY_MASK = "••••••••"        # AES-128 keys are secrets: stored in config.json, masked towards the browser
 
 
 @dataclass(frozen=True)
@@ -152,12 +153,17 @@ def _validate_option(key: str, value):
         if not isinstance(value, (list, tuple)):
             raise ValueError("meters: must be a list")
         cleaned_meters: list[dict] = []
+        seen_ids: set[str] = set()
         for item in value[:32]:
             if not isinstance(item, dict):
                 raise ValueError("meter: must be an object")
             meter_id = str(item.get("id", "")).strip()
             if not re.fullmatch(r"[0-9A-Fa-f]{4,16}", meter_id):
                 raise ValueError("meter id: must be 4-16 hex characters")
+            mid = meter_id.lower()
+            if mid in seen_ids:
+                raise ValueError(f"meter id: duplicate {mid}")
+            seen_ids.add(mid)
             name = re.sub(r"[\r\n\t]+", " ", str(item.get("name") or "Meter")).strip()[:40] or "Meter"
             driver = str(item.get("driver") or "auto").strip() or "auto"
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", driver):
@@ -167,9 +173,26 @@ def _validate_option(key: str, value):
                 mkey = "NOKEY"
             elif not re.fullmatch(r"[0-9A-Fa-f]{32}", mkey):
                 raise ValueError("meter key: must be NOKEY or 32 hex characters")
-            cleaned_meters.append({"name": name, "id": meter_id.lower(), "driver": driver, "key": mkey})
+            else:
+                mkey = mkey.lower()
+            cleaned_meters.append({"name": name, "id": mid, "driver": driver, "key": mkey})
         return cleaned_meters
     return value
+
+
+def mask_options(addon_id: str, opts: dict) -> dict:
+    """Return a copy of add-on options safe to send to the browser (masks stored wM-Bus AES keys)."""
+    if addon_id != "wmbusmeters" or not isinstance(opts, dict):
+        return dict(opts) if isinstance(opts, dict) else {}
+    out = dict(opts)
+    meters = opts.get("meters")
+    if isinstance(meters, list):
+        out["meters"] = [
+            {**m, "key": METER_KEY_MASK if m.get("key") and str(m.get("key")).upper() != "NOKEY" else "NOKEY",
+             "key_set": bool(m.get("key") and str(m.get("key")).upper() != "NOKEY")}
+            for m in meters if isinstance(m, dict)
+        ]
+    return out
 
 
 def clean_options(addon_id: str, current: dict, patch: dict) -> dict:
@@ -190,6 +213,17 @@ def clean_options(addon_id: str, current: dict, patch: dict) -> dict:
     for key, value in patch.items():
         if key not in defaults:
             continue
+        if addon_id == "wmbusmeters" and key == "meters" and isinstance(value, (list, tuple)):
+            # Preserve existing stored AES keys whenever the browser echoes back the masked placeholder.
+            stored_keys = {m["id"].lower(): m["key"] for m in out.get("meters", []) if isinstance(m, dict) and m.get("id")}
+            resolved = []
+            for item in value:
+                if isinstance(item, dict) and str(item.get("key", "")).strip() == METER_KEY_MASK:
+                    mid = str(item.get("id", "")).strip().lower()
+                    if mid in stored_keys:
+                        item = {**item, "key": stored_keys[mid]}
+                resolved.append(item)
+            value = resolved
         out[key] = _validate_option(key, value)
     if addon_id == "rtl_433":
         if "band" in patch and "bands" not in patch:
@@ -211,7 +245,9 @@ def _install_hint(spec: AddonSpec) -> str:
             return tr("FalconSDR can download the ready build the author publishes for this system.")
         return tr("Install it from your distribution (for example: sudo apt install rtl-433), or put the program in {folder} or set its path below.").format(folder=BIN_DIR / "rtl_433")
     if spec.id == "wmbusmeters":
-        return tr("Install wmbusmeters and rtl_433 on this computer, or set the wmbusmeters path below.")
+        if installer.can_install("wmbusmeters"):
+            return tr("FalconSDR can build wmbusmeters for you from the author's source code (a couple of minutes). Once installed, your meters are also decoded automatically inside rtl_433.")
+        return tr("wmbusmeters has no ready Windows build: install it in Linux or put the program in {folder} or set its path below.").format(folder=BIN_DIR / "wmbusmeters")
     if spec.id == "vdl2":
         if installer.can_install("vdl2"):
             return tr("FalconSDR can build dumpvdl2 for you from the author's source code (a few minutes).")
@@ -376,7 +412,7 @@ class AddonManager:
                 "running": spec.id in self.running_ids,
                 "frequencies": list(getattr(cfg, spec.frequencies)) if spec.frequencies else [],
                 "receiver": self.receiver(spec.id, 0 if spec.kind == "external" else -1),
-                "options": clean_options(spec.id, cfg.options.get(spec.id, {}), {}) if spec.id in OPTION_DEFAULTS else {},
+                "options": mask_options(spec.id, clean_options(spec.id, cfg.options.get(spec.id, {}), {})) if spec.id in OPTION_DEFAULTS else {},
                 "path": str(cfg.paths.get(spec.id, "")), "extra_args": str(cfg.extra_args.get(spec.id, "")),
                 "install_hint": _install_hint(spec) if spec.exe and program is None else "",
                 "managed": bool(program) and Path(program).is_relative_to(BIN_DIR),
@@ -500,7 +536,7 @@ class AddonManager:
             if rtl433 is None:
                 raise RuntimeError(tr("wM-Bus meters needs rtl_433 installed to read from the RTL-SDR receiver."))
             inner = shlex.join([rtl433, "-F", "csv", "-f", "868.95M", "-s", "1200k", "-R", "104",
-                                *self._device_args("rtl_433", device), *gain, *ppm])
+                                *self._device_args("rtl_433", device), *gain, *ppm, "-Y", "autolevel", "-Y", "magest"])
             meter_args = [arg for m in meters for arg in (m["name"], m["driver"], m["id"], m["key"] or "NOKEY")]
             return ([program, "--format=json", "--silent", "--nodeviceexit", f"rtl433:CMD({inner})", *extra, *meter_args],
                     parse_wmbusmeters)

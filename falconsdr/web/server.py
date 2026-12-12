@@ -33,7 +33,8 @@ from urllib.request import Request, urlopen
 
 from .. import autostart, digital_voice, i18n, military_presets, sdr_probe
 from ..addons import install as installer
-from ..addons.external import list_rtl433_protocols
+from ..addons.external import list_rtl433_protocols, list_wmbus_drivers
+from ..addons.manager import mask_options
 from ..addons.sensors import metrics as sensor_metrics
 from ..config import AppConfig
 from ..controller import Controller, _opt_float, channel_dict, channel_from_dict
@@ -315,6 +316,9 @@ def make_handler(app: App):
             data["mode"] = app.mode
             data["config"].pop("access_token", None)
             data["config"].pop("notify", None)       # secrets: /api/notify serves it masked
+            wmb_opts = ((data["config"].get("addons") or {}).get("options") or {}).get("wmbusmeters")
+            if isinstance(wmb_opts, dict):
+                data["config"]["addons"]["options"]["wmbusmeters"] = mask_options("wmbusmeters", wmb_opts)
             data["password_set"] = bool(app.token)
             self._json(data)
 
@@ -393,6 +397,10 @@ def make_handler(app: App):
             if action == "protocols":
                 program = ctl.addons.program("rtl_433")
                 self._json({"protocols": list_rtl433_protocols(program) if program else []})
+                return
+            if action == "wmbus-drivers":
+                program = ctl.addons.program("wmbusmeters")
+                self._json({"drivers": list_wmbus_drivers(program) if program else []})
                 return
             if action == "metrics":
                 self._json({"metrics": sensor_metrics()})
@@ -790,6 +798,7 @@ def make_handler(app: App):
         ("GET", "/api/addons/events"): Handler.addons,
         ("GET", "/api/addons/stats"): Handler.addons,
         ("GET", "/api/addons/protocols"): Handler.addons,
+        ("GET", "/api/addons/wmbus-drivers"): Handler.addons,
         ("GET", "/api/addons/metrics"): Handler.addons,
         ("POST", "/api/addons/configure"): Handler.addons,
         ("POST", "/api/addons/run"): Handler.addons,

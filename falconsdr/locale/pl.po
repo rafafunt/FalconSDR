@@ -5048,3 +5048,87 @@ msgstr "lat"
 
 msgid "Your configured wM-Bus meters ({n}) are also decoded automatically here when 868.95 MHz is selected."
 msgstr "Twoje skonfigurowane liczniki wM-Bus ({n}) są tu również automatycznie dekodowane, gdy wybrane jest pasmo 868,95 MHz."
+
+msgid "FalconSDR can build wmbusmeters for you from the author's source code (a couple of minutes). Once installed, your meters are also decoded automatically inside rtl_433."
+msgstr "FalconSDR może skompilować wmbusmeters na tym komputerze z kodu źródłowego autora (kilka minut). Po instalacji Twoje liczniki będą też automatycznie dekodowane w rtl_433."
+
+msgid "wmbusmeters has no ready Windows build: install it in Linux or put the program in {folder} or set its path below."
+msgstr "wmbusmeters nie ma gotowej wersji dla Windows: zainstaluj go w systemie Linux lub umieść program w {folder} albo wskaż jego ścieżkę poniżej."
+
+msgid "Install wM-Bus meters below to decode your own water, heat or gas meters automatically inside rtl_433."
+msgstr "Zainstaluj dodatek wM-Bus meters poniżej, aby automatycznie dekodować własne liczniki wody, ciepła lub gazu bezpośrednio w rtl_433."
+
+msgid "wM-Bus meters is installed — add your own meter IDs in its card below to decode them automatically here."
+msgstr "wM-Bus meters jest zainstalowany — dodaj ID własnych liczników na jego karcie poniżej, aby były tu automatycznie dekodowane."
+
+msgid "Select 868.95 MHz above to also decode your {n} configured wM-Bus meters here."
+msgstr "Zaznacz powyżej 868,95 MHz, aby automatycznie dekodować tu także Twoje skonfigurowane liczniki wM-Bus ({n})."
+
+msgid "Once installed, you do not need to run this separately: your saved meters are also decoded automatically inside rtl_433 whenever 868.95 MHz is selected (alongside 868.3 or 433 MHz sensors)."
+msgstr "Po instalacji nie musisz uruchamiać tego dodatku osobno: zapisane liczniki są również automatycznie dekodowane w rtl_433, gdy wybrane jest 868,95 MHz (równolegle z czujnikami 868,3 lub 433 MHz)."
+
+msgid "Only the exact meter IDs listed here are decoded — use only for your own meters. Encrypted meters require the 32-character AES-128 key from your utility or vendor; keys are stored masked and never guessed."
+msgstr "Dekodowane są wyłącznie dokładnie wskazane ID liczników — używaj tylko dla własnych urządzeń. Szyfrowane liczniki wymagają 32-znakowego klucza AES-128 od dostawcy lub sprzedawcy; klucze są zapisywane w formie zamaskowanej i nigdy nie są zgadywane."
+
+msgid "Leave empty to keep saved key, or NOKEY"
+msgstr "Zostaw puste, aby zachować klucz, lub wpisz NOKEY"
+
+msgid "AES key (32 hex, or empty / NOKEY)"
+msgstr "Klucz AES (32 znaki hex, albo puste / NOKEY)"
+
+msgid "Save meter"
+msgstr "Zapisz licznik"
+
+msgid "last {time} · {n} readings · {c} changes"
+msgstr "ostatnio {time} · odczytów: {n} · zmian: {c}"
+
+msgid "last {time} · {n} readings · unchanged"
+msgstr "ostatnio {time} · odczytów: {n} · bez zmian"
+
+msgid "~{n} s"
+msgstr "~{n} s"
+
+msgid "~{n} min"
+msgstr "~{n} min"
+
+msgid "~{n} h"
+msgstr "~{n} godz."
+
+msgid "no change"
+msgstr "bez zmian"
+
+msgid "{c} / {n}"
+msgstr "{c} / {n}"
+
+msgid "0 / {n}"
+msgstr "0 / {n}"
+
+msgid "Meter usage per hour"
+msgstr "Zużycie licznika na godzinę"
+
+msgid "Meter usage per day"
+msgstr "Zużycie licznika na dzień"
+
+msgid "Utility meters"
+msgstr "Liczniki mediów"
+
+msgid "Most active meter"
+msgstr "Największy przyrost"
+
+msgid "Sorted by real usage · click a row to see its readings"
+msgstr "Posortowane wg realnego przyrostu · kliknij wiersz, aby zobaczyć odczyty"
+
+msgid "Start → Latest"
+msgstr "Początek → Ostatni"
+
+msgid "Usage"
+msgstr "Przyrost"
+
+msgid "Changes / readings"
+msgstr "Zmiany / odczyty"
+
+msgid "Interval"
+msgstr "Interwał"
+
+msgid "Other sensors"
+msgstr "Pozostałe czujniki"

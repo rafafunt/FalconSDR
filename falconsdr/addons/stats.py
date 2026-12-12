@@ -179,17 +179,24 @@ class StatsStore:
                     if km > b.get("dist", 0.0):
                         b["dist"], b["dist_who"] = round(km, 1), str(event.get("source", ""))
         if event.get("kind") == "sensor":
-            s = b["sensors"].setdefault(who, {"n": 0, "last": 0.0, "vn": 0, "vsum": 0.0})
+            s = b["sensors"].setdefault(who, {"n": 0, "first": ts, "last": 0.0, "vn": 0, "vsum": 0.0, "changes": 0})
             s["n"] += 1
+            s["first"] = min(s.get("first", ts), ts)
             s["last"] = max(s["last"], ts)
             s["cat"] = event.get("category", "other")
             main = next((r for r in event.get("readings", []) if r["key"] == event.get("primary")), None)
-            if main is not None:
+            if main is not None and isinstance(main.get("value"), (int, float)) and not isinstance(main.get("value"), bool):
                 s["pl"], s["pu"] = main["label"], main["unit"]
                 v = main["value"]
                 s["vmin"], s["vmax"] = min(s.get("vmin", v), v), max(s.get("vmax", v), v)
                 s["vn"] += 1
                 s["vsum"] += v
+                if "vfirst_at" not in s or ts < s["vfirst_at"]:
+                    s["vfirst"], s["vfirst_at"] = v, ts
+                if "vlast_at" not in s or ts >= s["vlast_at"]:
+                    if "vlast" in s and v != s["vlast"]:
+                        s["changes"] = s.get("changes", 0) + 1
+                    s["vlast"], s["vlast_at"] = v, ts
             batt = (event.get("fields") or {}).get("battery_ok")
             if batt is not None:
                 s["batt"] = 1 if batt else 0
@@ -225,8 +232,11 @@ class StatsStore:
                 if b.get("dist") and (a["farthest"] is None or b["dist"] > a["farthest"]["km"]):
                     a["farthest"] = {"km": b["dist"], "who": b.get("dist_who", "")}
                 for name, s in b["sensors"].items():
-                    t = a["sensors"].setdefault(name, {"n": 0, "vn": 0, "vsum": 0.0, "last": 0.0})
-                    t["n"] += s["n"]; t["vn"] += s["vn"]; t["vsum"] += s["vsum"]; t["last"] = max(t["last"], s["last"])
+                    t = a["sensors"].setdefault(name, {"n": 0, "vn": 0, "vsum": 0.0, "first": s.get("first", s["last"]),
+                                                       "last": 0.0, "changes": 0, "series": []})
+                    t["n"] += s["n"]; t["vn"] += s["vn"]; t["vsum"] += s["vsum"]
+                    t["first"] = min(t["first"], s.get("first", s["last"]))
+                    t["last"] = max(t["last"], s["last"])
                     if s["last"] >= t.get("seen_at", 0):
                         t["seen_at"] = s["last"]
                         for k in ("cat", "pl", "pu"):
@@ -234,6 +244,19 @@ class StatsStore:
                                 t[k] = s[k]
                     if "vmin" in s:
                         t["vmin"], t["vmax"] = min(t.get("vmin", s["vmin"]), s["vmin"]), max(t.get("vmax", s["vmax"]), s["vmax"])
+                        vf = s.get("vfirst", s["vmin"])
+                        vl = s.get("vlast", s["vmax"])
+                        vfa = s.get("vfirst_at", s.get("first", s["last"]))
+                        vla = s.get("vlast_at", s["last"])
+                        if "vfirst_at" not in t or vfa < t["vfirst_at"]:
+                            t["vfirst"], t["vfirst_at"] = vf, vfa
+                        if "vlast_at" not in t or vla >= t["vlast_at"]:
+                            t["vlast"], t["vlast_at"] = vl, vla
+                        if "_prev_vlast" in t and vf != t["_prev_vlast"]:
+                            t["changes"] += 1
+                        t["changes"] += int(s.get("changes", 0))
+                        t["_prev_vlast"] = vl
+                        t["series"].append([hour, vf, vl, s["vmin"], s["vmax"], s["n"]])
                     if "batt" in s and s["last"] >= t.get("batt_at", 0):
                         t["batt"], t["batt_at"] = s["batt"], s["last"]
         for a in out.values():
@@ -244,7 +267,21 @@ class StatsStore:
             del a["lvl"]
             a["labels"] = sorted(a["labels"].items(), key=lambda kv: -kv[1])[:20]
             a["types"] = sorted(a["types"].items(), key=lambda kv: -kv[1])
-            a["sensors"] = [{"device": name, "n": s["n"], "last": s["last"], "category": s.get("cat", "other"), "label": s.get("pl", ""), "unit": s.get("pu", ""),
-                             "vmin": s.get("vmin"), "vmax": s.get("vmax"), "vavg": round(s["vsum"] / s["vn"], 2) if s["vn"] else None,
-                             "batt": s.get("batt")} for name, s in sorted(a["sensors"].items(), key=lambda kv: -kv[1]["n"])]
+            sensors_out = []
+            for name, s in sorted(a["sensors"].items(), key=lambda kv: -kv[1]["n"]):
+                vf, vl = s.get("vfirst"), s.get("vlast")
+                span = s["last"] - s.get("first", s["last"])
+                sensors_out.append({
+                    "device": name, "n": s["n"], "first": s.get("first", s["last"]), "last": s["last"],
+                    "category": s.get("cat", "other"), "label": s.get("pl", ""), "unit": s.get("pu", ""),
+                    "vmin": s.get("vmin"), "vmax": s.get("vmax"),
+                    "vavg": round(s["vsum"] / s["vn"], 2) if s["vn"] else None,
+                    "vfirst": vf, "vlast": vl,
+                    "vdelta": round(vl - vf, 4) if vf is not None and vl is not None else None,
+                    "changes": int(s.get("changes", 0)),
+                    "interval_s": round(span / (s["n"] - 1), 1) if s["n"] >= 2 and span > 0 else None,
+                    "series": s["series"] if (s.get("cat") == "meter" or len(s["series"]) > 1) else [],
+                    "batt": s.get("batt"),
+                })
+            a["sensors"] = sensors_out
         return {"days": days, "days_available": available, "addons": out}

@@ -1552,9 +1552,24 @@ class Rtl433OptionsTest(unittest.TestCase):
         argv, parse = m._argv("wmbusmeters", "/usr/local/bin/wmbusmeters", dev)
         self.assertEqual(argv[:4], ["/usr/local/bin/wmbusmeters", "--format=json", "--silent", "--nodeviceexit"])
         self.assertIn("rtl433:CMD(", argv[4])
-        self.assertIn("-F csv -f 868.95M -s 1200k -R 104 -d :00000001 -g 30", argv[4])
+        self.assertIn("-F csv -f 868.95M -s 1200k -R 104 -d :00000001 -g 30 -Y autolevel -Y magest", argv[4])
         self.assertEqual(argv[-4:], ["Wodomierz", "auto", "2198715e", "NOKEY"])
-        for bad in ({"meters": [{"id": "zz"}]}, {"meters": [{"id": "2198715e", "key": "1234"}]}):
+        # AES keys are masked in status(), preserved when the masked sentinel is echoed back, and reject wildcards/duplicates.
+        aes = "0123456789abcdef0123456789abcdef"
+        m.configure("wmbusmeters", {"options": {"meters": [{"name": "Wodomierz", "id": "2198715E", "driver": "apator162", "key": aes.upper()}]}})
+        wmb_status = next(a for a in m.status() if a["id"] == "wmbusmeters")
+        self.assertEqual(wmb_status["options"]["meters"][0]["key"], mgr.METER_KEY_MASK)
+        self.assertTrue(wmb_status["options"]["meters"][0]["key_set"])
+        m.configure("wmbusmeters", {"options": {"meters": [{"name": "Wodomierz dom", "id": "2198715e", "driver": "apator162", "key": mgr.METER_KEY_MASK}]}})
+        argv2, _ = m._argv("wmbusmeters", "/usr/local/bin/wmbusmeters", dev)
+        self.assertEqual(argv2[-4:], ["Wodomierz dom", "apator162", "2198715e", aes])
+        for bad in (
+            {"meters": [{"id": "zz"}]},
+            {"meters": [{"id": "*"}]},
+            {"meters": [{"id": "2198715e", "key": "1234"}]},
+            {"meters": [{"id": "deadbeef", "key": mgr.METER_KEY_MASK}]},
+            {"meters": [{"id": "2198715e"}, {"id": "2198715E"}]},
+        ):
             with self.assertRaises(ValueError, msg=bad):
                 m.configure("wmbusmeters", {"options": bad})
         line = json.dumps({
@@ -1609,6 +1624,54 @@ class Rtl433OptionsTest(unittest.TestCase):
             self.skipTest("a shebang script")
         found = external.list_rtl433_protocols(path)
         self.assertEqual([(p["id"], p["default"]) for p in found], [(1, True), (2, True), (3, False)])
+
+    def test_wmbus_driver_list_and_deduplicated_sensor_history_and_meter_stats(self) -> None:
+        import stat
+        import sys
+        from pathlib import Path
+        from falconsdr.addons import external
+        from falconsdr.addons.events import EventHub
+        from falconsdr.addons.stats import StatsStore
+        folder = Path(tempfile.mkdtemp(dir=_HOME))
+        # list_wmbus_drivers parses --listdrivers and skips 'unknown'.
+        if os.name != "nt":
+            fake = folder / "fake_wmbus"
+            fake.write_text(f"#!{sys.executable}\nprint('auto           AutoMeter (c++)')\nprint('unknown        UnknownMeter (c++)')\nprint('apator162      WaterMeter (builtin) APA,05,06')\n", encoding="utf-8")
+            os.chmod(fake, os.stat(fake).st_mode | stat.S_IEXEC)
+            self.assertEqual(external.list_wmbus_drivers(str(fake)), [
+                {"name": "auto", "type": "AutoMeter"},
+                {"name": "apator162", "type": "WaterMeter"},
+            ])
+        # Deduplicated _sensor_history keeps value transitions instead of 20 copies of the latest plateau.
+        hub = EventHub(folder / "events", keep_days=7, ring=15)
+        def meter_ev(name, mid, val):
+            return {"kind": "sensor", "decoder": "wmbusmeters", "model": name, "device_id": mid, "category": "meter",
+                    "primary": "total_m3", "readings": [{"key": "total_m3", "label": "Meter total", "unit": "m³", "value": val}],
+                    "status": [], "fields": {"battery_ok": 1}}
+        for v in (0.100, 0.110, 0.120):
+            hub.publish("rtl_433", meter_ev("Neighbour", "aaaa1111", v), f"Neighbour: {v}")
+        for _ in range(30):
+            hub.publish("rtl_433", meter_ev("Neighbour", "aaaa1111", 0.120), "Neighbour: 0.120")
+        reloaded = EventHub(folder / "events", keep_days=7, ring=15)
+        vals = [e["readings"][0]["value"] for e in reloaded.since(0, limit=10) if e.get("device_id") == "aaaa1111"]
+        self.assertIn(0.100, vals)
+        self.assertIn(0.110, vals)
+        self.assertIn(0.120, vals)
+        # StatsStore tracks vfirst/vlast/vdelta/changes/interval_s/series across hours.
+        st = StatsStore(folder / "stats")
+        t0 = 1_800_000_000.0
+        for i, v in enumerate((0.047, 0.049, 0.051)):
+            st.record({"addon": "rtl_433", **meter_ev("MyWater", "01133593", v), "ts": t0 + i * 3600})
+        for i in range(10):
+            st.record({"addon": "rtl_433", **meter_ev("Neighbour", "aaaa1111", 0.268), "ts": t0 + i * 8})
+        sensors = {s["device"]: s for s in st.snapshot(0, now=t0 + 10000)["addons"]["rtl_433"]["sensors"]}
+        mine = sensors["MyWater #01133593"]
+        self.assertEqual((mine["vfirst"], mine["vlast"], mine["vdelta"], mine["changes"], mine["interval_s"]),
+                         (0.047, 0.051, 0.004, 2, 3600.0))
+        self.assertEqual(len(mine["series"]), 3)
+        neigh = sensors["Neighbour #aaaa1111"]
+        self.assertEqual((neigh["vfirst"], neigh["vlast"], neigh["vdelta"], neigh["changes"], neigh["interval_s"]),
+                         (0.268, 0.268, 0.0, 0, 8.0))
 
 
 class ReviewFixesTest(unittest.TestCase):

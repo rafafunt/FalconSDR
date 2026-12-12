@@ -134,6 +134,34 @@ class ExternalRunner:
 # -- what the programs print -------------------------------------------------------------------------
 
 _PROTOCOLS: dict[tuple, list[dict]] = {}       # keyed by the program file too: a newer rtl_433 numbers its decoders differently
+_WMBUS_DRIVERS: dict[tuple, list[dict]] = {}
+
+
+def list_wmbus_drivers(program: str) -> list[dict]:
+    """Drivers compiled into the installed wmbusmeters: [{"name", "type"}]. Asked via ``--listdrivers`` (never touches SDR)."""
+    try:
+        key = (program, os.stat(program).st_mtime_ns)
+    except OSError:
+        key = (program, 0)
+    if key in _WMBUS_DRIVERS:
+        return _WMBUS_DRIVERS[key]
+    kwargs = {"creationflags": NO_WINDOW} if sys.platform == "win32" else {}
+    try:
+        out = subprocess.run([program, "--listdrivers"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                             timeout=10, env=system_env(), stdin=subprocess.DEVNULL, **kwargs)
+        text = out.stdout + "\n" + out.stderr
+    except (OSError, subprocess.SubprocessError):
+        return []
+    found: list[dict] = []
+    seen: set[str] = set()
+    for line in text.splitlines():
+        m = re.match(r"^\s*([A-Za-z0-9_-]{2,32})\s+([A-Za-z0-9_]+)\s+\(", line)
+        if m and m.group(1) != "unknown" and m.group(1) not in seen:
+            seen.add(m.group(1))
+            found.append({"name": m.group(1), "type": m.group(2)})
+    if found:
+        _WMBUS_DRIVERS[key] = found
+    return found
 
 
 def list_rtl433_protocols(program: str) -> list[dict]:

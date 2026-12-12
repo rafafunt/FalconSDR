@@ -33,7 +33,12 @@ _VDL2_SOURCES = (
     ("dumpvdl2", "https://codeload.github.com/szpajder/dumpvdl2/tar.gz/refs/tags/v2.7.0",
      "3f5f0648da4d1ab310196ffb143cade75518d5c36669469500ede23a22dfad29"),
 )
+_WMBUSMETERS_SOURCE = (
+    "wmbusmeters", "https://codeload.github.com/wmbusmeters/wmbusmeters/tar.gz/refs/tags/3.0.0",
+    "eddd5db37b2df8ea15f175d4d3e9a8025031941c8663891b2f4ff0af40c07bea",
+)
 _BUILD_PACKAGES = {"glib-2.0": "libglib2.0-dev", "librtlsdr": "librtlsdr-dev"}
+_WMBUS_BUILD_PACKAGES = {"libxml-2.0": "libxml2-dev", "librtlsdr": "librtlsdr-dev", "libusb-1.0": "libusb-1.0-0-dev"}
 
 # rtl_433 publishes ready builds for Windows and macOS (its own releases page): downloaded as they are, checked
 # against the SHA-256 GitHub shows for each asset. Linux has the distribution's package (apt install rtl-433).
@@ -61,7 +66,7 @@ def can_install(addon_id: str) -> bool:
     if addon_id == "tetra_codec":
         from . import tetra_codec
         return tetra_codec.can_install()
-    if addon_id == "vdl2":
+    if addon_id in ("vdl2", "wmbusmeters"):
         return sys.platform != "win32"
     return addon_id == "rtl_433" and _rtl433_asset() is not None
 
@@ -97,7 +102,8 @@ def start(addon_id: str) -> None:
         if _states.get(addon_id, {}).get("running"):
             return
         _states[addon_id] = {"running": True, "log": [], "error": "", "hint": ""}
-    threading.Thread(target=_install_vdl2 if addon_id == "vdl2" else _install_rtl433, daemon=True, name="addon-install").start()
+    target = {"vdl2": _install_vdl2, "wmbusmeters": _install_wmbusmeters}.get(addon_id, _install_rtl433)
+    threading.Thread(target=target, daemon=True, name="addon-install").start()
 
 
 def uninstall(addon_id: str) -> None:
@@ -152,15 +158,74 @@ def _download(addon_id: str, name: str, url: str, sha256: str, dest: Path) -> No
         raise RuntimeError(f"{name}: the download is not the tested version (checksum mismatch) - not installed")
 
 
-def _run(addon_id: str, cmd: list[str], env: dict) -> None:
+def _run(addon_id: str, cmd: list[str], env: dict, cwd: Path | None = None) -> None:
     # A build must not starve a scanner that is running: lowest priority on POSIX (via `nice`, never
     # preexec_fn which can deadlock after fork() in a multithreaded process).
     run_cmd = ["nice", "-n", "15", *cmd] if os.name == "posix" and shutil.which("nice") else cmd
-    proc = subprocess.run(run_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env)
+    proc = subprocess.run(run_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, cwd=cwd)
     if proc.returncode != 0:
         for line in proc.stdout.decode("utf-8", "replace").strip().splitlines()[-6:]:
             _say(addon_id, line)
         raise RuntimeError(f"{Path(cmd[0]).name} failed")
+
+
+def _install_wmbusmeters() -> None:
+    addon_id = "wmbusmeters"
+    try:
+        _say(addon_id, "wmbusmeters (GPL-3.0-or-later) is built here from the author's source code.")
+        missing = [tool for tool in ("make", "pkg-config") if not which(tool)]
+        if not (which("c++") or which("g++") or which("clang++")):
+            missing.insert(0, "c++")
+        env = dict(system_env() or os.environ)
+        env["PATH"] = tool_path()
+        if not missing:
+            for module, pkg in _WMBUS_BUILD_PACKAGES.items():
+                if subprocess.run(["pkg-config", "--exists", module], env=env).returncode != 0:
+                    missing.append(pkg)
+        if missing:
+            with _lock:
+                _states[addon_id]["hint"] = install_hint()
+            raise RuntimeError("Missing for the build: " + ", ".join(missing))
+        work = install_dir(addon_id).with_name("wmbusmeters-build")
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(parents=True, exist_ok=True)
+        try:
+            name, url, sha256 = _WMBUSMETERS_SOURCE
+            archive = work / f"{name}.tar.gz"
+            _download(addon_id, name, url, sha256, archive)
+            with tarfile.open(archive) as tar:
+                top = tar.getnames()[0].split("/")[0]
+                if hasattr(tarfile, "data_filter"):
+                    tar.extractall(work, filter="data")
+                else:
+                    tar.extractall(work)
+            src = work / top
+            jobs = str(max(1, (os.cpu_count() or 2) // 2))
+            _say(addon_id, "Configuring and building wmbusmeters (a couple of minutes)…")
+            _run(addon_id, ["./configure"], env, cwd=src)
+            _run(addon_id, ["make", "-j", jobs], env, cwd=src)
+            built = next((p for p in (src / "build").glob("*/wmbusmeters") if p.is_file()), None)
+            if built is None:
+                raise RuntimeError("wmbusmeters was built but the binary was not found")
+            dest_dir = install_dir(addon_id)
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            exe = dest_dir / "wmbusmeters"
+            shutil.copy2(built, exe)
+            exe.chmod(0o755)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        check = subprocess.run([str(exe), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               timeout=10, env=env, stdin=subprocess.DEVNULL)
+        if check.returncode != 0:
+            shutil.rmtree(install_dir(addon_id), ignore_errors=True)
+            raise RuntimeError("wmbusmeters was built but does not start")
+        _say(addon_id, "Done.")
+    except Exception as exc:
+        with _lock:
+            _states[addon_id]["error"] = str(exc)
+    finally:
+        with _lock:
+            _states[addon_id]["running"] = False
 
 
 def _install_vdl2() -> None:

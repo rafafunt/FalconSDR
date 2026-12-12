@@ -31,6 +31,25 @@ const CATEGORY = () => ({ thermometer: t('Thermometer'), weather: t('Weather sta
   air: t('Air quality'), lightning: t('Lightning'), other: t('Device') });
 const readingText = (r) => `${r.value}${r.unit ? ' ' + (r.unit === 'yr' ? t('yr') : r.unit) : ''}`;
 const isPlain = (r) => ['Temperature', 'Humidity'].includes(r.label.split(' ')[0]);
+const fmtSignedDelta = (delta, unit) => {
+  const rounded = Math.round(delta * 10000) / 10000;
+  if (!rounded) return '';
+  const sign = rounded > 0 ? '+' : '';
+  const base = `${sign}${rounded}${unit ? ' ' + unit : ''}`;
+  if (unit === 'm³' && Math.abs(rounded) < 1) return `${base} (${sign}${Math.round(rounded * 1000)} L)`;
+  return base;
+};
+const sensorSig = (e) => `${readingsOf(e).map((r) => `${r.key}=${r.value}`).join('|')}#${(e.status || []).map((s) => `${s.key}=${s.value}`).join('|')}`;
+function collapseHistory(events) {
+  const runs = [];
+  for (const e of events) {
+    const sig = sensorSig(e);
+    const prev = runs[runs.length - 1];
+    if (prev && prev.sig === sig) { prev.last = e; prev.count += 1; }
+    else runs.push({ sig, first: e, last: e, count: 1 });
+  }
+  return runs;
+}
 
 export function readingsOf(e) {
   if (Array.isArray(e.readings)) return e.readings;
@@ -253,21 +272,44 @@ export function messagesView(root) {
       const readings = readingsOf(e);
       const main = readings.find((r) => r.key === e.primary) || readings[0];
       const rest = readings.filter((r) => r !== main).slice(0, 4);
+      const runs = collapseHistory(d.history);
+      const primaryNum = (ev) => {
+        const r = readingsOf(ev).find((x) => x.key === ev.primary) || readingsOf(ev)[0];
+        return r && typeof r.value === 'number' ? r : null;
+      };
+      const firstMain = primaryNum(d.history[0]);
+      const lastMain = primaryNum(e);
+      const totalDelta = firstMain && lastMain && firstMain.key === lastMain.key ? lastMain.value - firstMain.value : 0;
+      const deltaLabel = totalDelta ? fmtSignedDelta(totalDelta, lastMain.unit) : '';
+      const changes = Math.max(0, runs.length - 1);
       const id = `s${e.model}${e.device_id}${e.channel}`;
       const toggleSensor = () => { if (open.has(id)) open.delete(id); else open.add(id); draw(); };
+      const footer = changes > 0
+        ? t('last {time} · {n} readings · {c} changes', { time: fmtTime(new Date(e.ts * 1000).toISOString()), n: d.count, c: changes })
+        : (d.count >= 5
+          ? t('last {time} · {n} readings · unchanged', { time: fmtTime(new Date(e.ts * 1000).toISOString()), n: d.count })
+          : t('last {time} · {n} readings', { time: fmtTime(new Date(e.ts * 1000).toISOString()), n: d.count }));
+      const shownRuns = runs.slice(-12);
       return h('div.sensor', { tabindex: 0, role: 'button', onclick: toggleSensor,
         onkeydown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggleSensor(); } } },
-        h('div.row', h('b', deviceName(e)), h('span.spacer'), batteryChip(e)),
+        h('div.row', h('b', deviceName(e)), h('span.spacer'), deltaLabel ? h('span.chip.accent', deltaLabel) : null, batteryChip(e)),
         h('div.faint.small', CATEGORY()[e.category || 'other'] || ''),
         main ? h('div.big', `${isPlain(main) ? '' : t(main.label) + ' '}${readingText(main)}`) : h('div.row.wrap', { style: { gap: '4px', minHeight: '34px' } }, ...(e.status || []).map(statusChip)),
         h('div.small.muted', rest.map((r) => `${isPlain(r) ? '' : t(r.label) + ' '}${readingText(r)}`).join(' · ')),
         main && (e.status || []).length ? h('div.row.wrap', { style: { gap: '4px' } }, ...e.status.map(statusChip)) : null,
-        h('div.faint.small', t('last {time} · {n} readings', { time: fmtTime(new Date(e.ts * 1000).toISOString()), n: d.count })),
-        open.has(id) ? h('div.sensor-history', { onclick: (ev) => ev.stopPropagation() }, ...d.history.slice(-10).reverse().map((x) => {
-          const vals = readingsOf(x).map(readingText).join(' · ');
-          const st = (x.status || []).map(statusText).join(' · ');
-          return h('div.small.mono', `${fmtTime(new Date(x.ts * 1000).toISOString())}  ${[vals, st].filter(Boolean).join(' · ')}`);
-        })) : null);
+        h('div.faint.small', footer),
+        open.has(id) ? h('div.sensor-history', { onclick: (ev) => ev.stopPropagation() }, ...shownRuns.map((run, idx) => {
+          const prevRun = idx > 0 ? shownRuns[idx - 1] : null;
+          const prevM = prevRun ? primaryNum(prevRun.last) : null;
+          const curM = primaryNum(run.last);
+          const stepDelta = prevM && curM && prevM.key === curM.key ? fmtSignedDelta(curM.value - prevM.value, '') : '';
+          const vals = readingsOf(run.last).map(readingText).join(' · ');
+          const st = (run.last.status || []).map(statusText).join(' · ');
+          const tFirst = fmtTime(new Date(run.first.ts * 1000).toISOString());
+          const tLast = fmtTime(new Date(run.last.ts * 1000).toISOString());
+          const when = run.count > 1 && tFirst !== tLast ? `${tFirst}–${tLast}` : tLast;
+          return h('div.small.mono', `${when}  ${[vals, stepDelta ? `(${stepDelta})` : '', run.count > 1 ? `×${run.count}` : '', st].filter(Boolean).join(' · ')}`);
+        }).reverse()) : null);
     });
     return h('div.sensor-grid', ...cards);
   }
@@ -352,23 +394,24 @@ export function messagesView(root) {
       if (r.events.length) {
         const all = rows.concat(r.events);
         if (all.length > MAX_ROWS * 3) {
-          // Keep up to 20 recent readings per sensor even if a chatty neighbour floods the tail.
+          // Keep up to 20 distinct value transitions per sensor even if a chatty neighbour floods the tail.
           const tail = all.slice(-MAX_ROWS * 3);
-          const counts = new Map();
-          for (const e of tail) {
+          const perSensor = new Map();
+          for (const e of all.slice(0, all.length - tail.length)) {
             if (e.kind !== 'sensor') continue;
             const k = `${e.addon}|${deviceName(e)}|${e.model}`;
-            counts.set(k, (counts.get(k) || 0) + 1);
+            const hist = perSensor.get(k) || [];
+            const sig = sensorSig(e);
+            if (hist.length >= 2 && sensorSig(hist[hist.length - 1]) === sig && sensorSig(hist[hist.length - 2]) === sig) {
+              hist[hist.length - 1] = e;
+            } else {
+              hist.push(e);
+              if (hist.length > 20) hist.shift();
+            }
+            perSensor.set(k, hist);
           }
-          const saved = [];
-          for (let i = all.length - tail.length - 1; i >= 0; i -= 1) {
-            const e = all[i];
-            if (e.kind !== 'sensor') continue;
-            const k = `${e.addon}|${deviceName(e)}|${e.model}`;
-            const n = counts.get(k) || 0;
-            if (n < 20) { saved.push(e); counts.set(k, n + 1); }
-          }
-          rows = [...saved.reverse(), ...tail];
+          const saved = [...perSensor.values()].flat().sort((a, b) => a.id - b.id);
+          rows = [...saved, ...tail];
         } else {
           rows = all;
         }

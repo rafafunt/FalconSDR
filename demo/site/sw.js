@@ -1129,13 +1129,18 @@ function axRecord(e) {
     if ('lat' in e && 'lon' in e) b.pos += 1;
   }
   if (e.kind === 'sensor') {
-    const s = (b.sensors[who] ||= { n: 0, last: 0, vn: 0, vsum: 0 });
-    s.n += 1; s.last = Math.max(s.last, e.ts); s.cat = e.category || 'other';
+    const s = (b.sensors[who] ||= { n: 0, first: e.ts, last: 0, vn: 0, vsum: 0, changes: 0 });
+    s.n += 1; s.first = Math.min(s.first ?? e.ts, e.ts); s.last = Math.max(s.last, e.ts); s.cat = e.category || 'other';
     const main = (e.readings || []).find((x) => x.key === e.primary);
-    if (main) {
+    if (main && typeof main.value === 'number') {
       s.pl = main.label; s.pu = main.unit;
       s.vmin = Math.min(s.vmin ?? main.value, main.value); s.vmax = Math.max(s.vmax ?? main.value, main.value);
       s.vn += 1; s.vsum += main.value;
+      if (s.vfirstAt === undefined || e.ts < s.vfirstAt) { s.vfirst = main.value; s.vfirstAt = e.ts; }
+      if (s.vlastAt === undefined || e.ts >= s.vlastAt) {
+        if (s.vlast !== undefined && main.value !== s.vlast) s.changes = (s.changes || 0) + 1;
+        s.vlast = main.value; s.vlastAt = e.ts;
+      }
     }
     const batt = (e.fields || {}).battery_ok;
     if (batt !== undefined && batt !== null) s.batt = batt ? 1 : 0;
@@ -1157,10 +1162,22 @@ function axSnapshot(days) {
       for (const key of ['freq', 'labels', 'types']) for (const [k, n] of Object.entries(b[key])) a[key][k] = (a[key][k] || 0) + n;
       for (const [k, [s, n]] of Object.entries(b.lvl)) { const t = (a.lvl[k] ||= [0, 0]); t[0] += s; t[1] += n; }
       for (const [name, s] of Object.entries(b.sensors)) {
-        const t = (a.sensors[name] ||= { n: 0, vn: 0, vsum: 0, last: 0 });
-        t.n += s.n; t.vn += s.vn; t.vsum += s.vsum; t.last = Math.max(t.last, s.last);
+        const t = (a.sensors[name] ||= { n: 0, vn: 0, vsum: 0, first: s.first ?? s.last, last: 0, changes: 0, series: [] });
+        t.n += s.n; t.vn += s.vn; t.vsum += s.vsum;
+        t.first = Math.min(t.first, s.first ?? s.last);
+        t.last = Math.max(t.last, s.last);
         if (s.last >= (t.seenAt || 0)) { t.seenAt = s.last; for (const k of ['cat', 'pl', 'pu']) if (k in s) t[k] = s[k]; }
-        if ('vmin' in s) { t.vmin = Math.min(t.vmin ?? s.vmin, s.vmin); t.vmax = Math.max(t.vmax ?? s.vmax, s.vmax); }
+        if ('vmin' in s) {
+          t.vmin = Math.min(t.vmin ?? s.vmin, s.vmin); t.vmax = Math.max(t.vmax ?? s.vmax, s.vmax);
+          const vf = s.vfirst ?? s.vmin, vl = s.vlast ?? s.vmax;
+          const vfa = s.vfirstAt ?? s.first ?? s.last, vla = s.vlastAt ?? s.last;
+          if (t.vfirstAt === undefined || vfa < t.vfirstAt) { t.vfirst = vf; t.vfirstAt = vfa; }
+          if (t.vlastAt === undefined || vla >= t.vlastAt) { t.vlast = vl; t.vlastAt = vla; }
+          if (t.prevVlast !== undefined && vf !== t.prevVlast) t.changes += 1;
+          t.changes += (s.changes || 0);
+          t.prevVlast = vl;
+          t.series.push([hour, vf, vl, s.vmin, s.vmax, s.n]);
+        }
         if ('batt' in s && s.last >= (t.battAt || 0)) { t.batt = s.batt; t.battAt = s.last; }
       }
     }
@@ -1172,9 +1189,17 @@ function axSnapshot(days) {
     delete a.lvl;
     a.labels = Object.entries(a.labels).sort((x, y) => y[1] - x[1]).slice(0, 20);
     a.types = Object.entries(a.types).sort((x, y) => y[1] - x[1]);
-    a.sensors = Object.entries(a.sensors).sort((x, y) => y[1].n - x[1].n).map(([device, s]) => ({
-      device, n: s.n, last: s.last, category: s.cat || 'other', label: s.pl || '', unit: s.pu || '', vmin: s.vmin ?? null, vmax: s.vmax ?? null,
-      vavg: s.vn ? Math.round((s.vsum / s.vn) * 100) / 100 : null, batt: s.batt ?? null }));
+    a.sensors = Object.entries(a.sensors).sort((x, y) => y[1].n - x[1].n).map(([device, s]) => {
+      const span = s.last - (s.first ?? s.last);
+      return {
+        device, n: s.n, first: s.first ?? s.last, last: s.last, category: s.cat || 'other', label: s.pl || '', unit: s.pu || '',
+        vmin: s.vmin ?? null, vmax: s.vmax ?? null, vavg: s.vn ? Math.round((s.vsum / s.vn) * 100) / 100 : null,
+        vfirst: s.vfirst ?? null, vlast: s.vlast ?? null,
+        vdelta: s.vfirst !== undefined && s.vlast !== undefined ? Math.round((s.vlast - s.vfirst) * 10000) / 10000 : null,
+        changes: s.changes || 0, interval_s: s.n >= 2 && span > 0 ? Math.round((span / (s.n - 1)) * 10) / 10 : null,
+        series: s.cat === 'meter' || s.series.length > 1 ? s.series : [], batt: s.batt ?? null,
+      };
+    });
   }
   return { days, days_available: available.size, addons: out };
 }
@@ -1590,6 +1615,7 @@ const ROUTES = {
   'GET /api/addons/events': (req, q) => ({ events: axSince(+(q.get('since') || 0), q.get('addon') || '') }),
   'GET /api/addons/stats': (req, q) => axSnapshot(+(q.get('days') || 7)),
   'GET /api/addons/protocols': () => ({ protocols: AX_PROTOCOLS }),
+  'GET /api/addons/wmbus-drivers': () => ({ drivers: [{ name: 'auto', type: 'AutoMeter' }, { name: 'apator162', type: 'WaterMeter' }, { name: 'izar', type: 'WaterMeter' }] }),
   'GET /api/addons/metrics': () => ({ metrics: FX.addons.metrics }),
   'POST /api/addons/configure': async (req) => { const b = await body(req); axConfigure(String(b.id || ''), b); return axResponse(); },
   'POST /api/addons/run': async (req) => { axRun(String((await body(req)).id || '')); return axResponse(); },

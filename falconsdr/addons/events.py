@@ -9,13 +9,33 @@ from datetime import date, timedelta
 from pathlib import Path
 
 
-_SENSOR_HISTORY = 20        # per-sensor readings kept even when a chatty neighbour floods the ring / 500-event window
+_SENSOR_HISTORY = 20        # per-sensor transitions kept even when a chatty neighbour floods the ring / 500-event window
 
 
 def _sensor_key(event: dict) -> tuple | None:
     if event.get("kind") != "sensor" or not event.get("model"):
         return None
     return (event.get("addon"), event.get("model"), event.get("device_id"), event.get("channel"))
+
+
+def _sensor_signature(event: dict) -> tuple:
+    """Compact measurement fingerprint used to fold consecutive identical readings while keeping value transitions."""
+    readings = tuple((r.get("key"), r.get("value")) for r in (event.get("readings") or ()) if isinstance(r, dict))
+    status = tuple((s.get("key"), s.get("value")) for s in (event.get("status") or ()) if isinstance(s, dict))
+    batt = (event.get("fields") or {}).get("battery_ok") if isinstance(event.get("fields"), dict) else None
+    return (readings, status, batt)
+
+
+def _append_sensor_history(hist: list[dict], event: dict, limit: int = _SENSOR_HISTORY) -> None:
+    """Keep up to ``limit`` meaningful points per sensor: when a device repeats the exact same reading,
+    keep the first and latest timestamp of that plateau instead of letting identical repeats evict older changes."""
+    sig = _sensor_signature(event)
+    if len(hist) >= 2 and _sensor_signature(hist[-1]) == sig and _sensor_signature(hist[-2]) == sig:
+        hist[-1] = event
+        return
+    hist.append(event)
+    if len(hist) > limit:
+        del hist[0]
 
 
 def _refresh_sensor(event: dict) -> None:
@@ -37,7 +57,7 @@ class EventHub:
         self._io_lock = threading.Lock()
         self._ring: deque[dict] = deque(maxlen=ring)
         self._link_ring: deque[dict] = deque(maxlen=600)    # link-layer frames flood the ring: they get a small one of their own
-        self._sensor_history: dict[tuple, deque[dict]] = {} # last readings per sensor so a chatty neighbour never hides a rare meter
+        self._sensor_history: dict[tuple, list[dict]] = {}  # value transitions per sensor so a chatty neighbour never hides changes or rare meters
         self._next_id = int(time.time() * 1000)      # a page open across a restart must not wait for the new numbers to pass its old ones
         self._pruned_on: date | None = None
         self._load_recent()
@@ -47,7 +67,7 @@ class EventHub:
         if self._dir is None:
             return
         lines: deque[str] = deque(maxlen=self._ring.maxlen)
-        seen_sensors: dict[tuple, deque[dict]] = {}
+        seen_sensors: dict[tuple, list[dict]] = {}
         today = date.today()
         for back in range(self._keep_days, -1, -1):
             path = self._dir / f"events-{(today - timedelta(days=back)).isoformat()}.jsonl"
@@ -63,11 +83,12 @@ class EventHub:
                             if isinstance(ev, dict):
                                 key = _sensor_key(ev)
                                 if key is not None:
-                                    seen_sensors.setdefault(key, deque(maxlen=_SENSOR_HISTORY)).append(ev)
+                                    _refresh_sensor(ev)
+                                    _append_sensor_history(seen_sensors.setdefault(key, []), ev)
             except OSError:
                 continue
         ring_events: list[dict] = []
-        ring_sensor_counts: dict[tuple, int] = {}
+        in_ring_ids: set[tuple] = set()
         for line in lines:
             try:
                 event = json.loads(line)
@@ -79,28 +100,27 @@ class EventHub:
             ring_events.append(event)
             key = _sensor_key(event)
             if key is not None:
-                ring_sensor_counts[key] = ring_sensor_counts.get(key, 0) + 1
-        # Sensor readings evicted from the ring still keep their recent history for the Messages view.
+                in_ring_ids.add((key, event.get("ts")))
+        # Sensor value transitions evicted from the ring still keep their history for the Messages view.
         older: list[dict] = []
         for key, hist in seen_sensors.items():
-            in_ring = ring_sensor_counts.get(key, 0)
-            evicted = list(hist) if in_ring == 0 else (list(hist)[:-in_ring] if in_ring < len(hist) else [])
-            older.extend(evicted)
+            for ev in hist:
+                if (key, ev.get("ts")) not in in_ring_ids:
+                    older.append(ev)
         older.sort(key=lambda e: float(e.get("ts") or 0.0))
         for event in older:
-            _refresh_sensor(event)
             event["id"] = self._next_id
             self._next_id += 1
             key = _sensor_key(event)
             if key is not None:
-                self._sensor_history.setdefault(key, deque(maxlen=_SENSOR_HISTORY)).append(event)
+                _append_sensor_history(self._sensor_history.setdefault(key, []), event)
         for event in ring_events:
             event["id"] = self._next_id
             self._next_id += 1
             self._ring.append(event)
             key = _sensor_key(event)
             if key is not None:
-                self._sensor_history.setdefault(key, deque(maxlen=_SENSOR_HISTORY)).append(event)
+                _append_sensor_history(self._sensor_history.setdefault(key, []), event)
 
     def publish(self, addon: str, event: dict, summary: str) -> dict:
         event = {**event, "addon": addon, "ts": round(time.time(), 3), "summary": summary}
@@ -116,7 +136,7 @@ class EventHub:
             if persist:
                 key = _sensor_key(event)
                 if key is not None:
-                    self._sensor_history.setdefault(key, deque(maxlen=_SENSOR_HISTORY)).append(event)
+                    _append_sensor_history(self._sensor_history.setdefault(key, []), event)
         if persist:
             self._append(event)
             if self.on_event is not None:
