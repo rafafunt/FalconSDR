@@ -203,20 +203,33 @@ def _wmbus_hex_id(raw_hex: str) -> str:
 
 
 def decode_wmbus_telegram(program: str, raw_hex: str, meter: dict) -> tuple[dict, str] | None:
-    """Decode one raw Wireless M-Bus hex telegram offline via wmbusmeters (never touches the SDR hardware)."""
+    """Decode one raw Wireless M-Bus hex telegram offline via wmbusmeters (never touches the SDR hardware).
+    Uses a private 0700 temp dir + 0600 meter config file with --useconfig so AES keys never appear in argv/ps."""
     h = raw_hex.strip()
     if not (20 <= len(h) <= 512) or len(h) % 2 or not re.fullmatch(r"[0-9A-Fa-f]+", h):
         return None
     kwargs = {"creationflags": NO_WINDOW} if sys.platform == "win32" else {}
     try:
         with tempfile.TemporaryDirectory(prefix="falcon-wmbus-") as tmp:
-            sim = Path(tmp) / "simulation_falcon.txt"
+            root = Path(tmp)
+            sim = root / "simulation_falcon.txt"
             sim.write_text(f"telegram={h}\n", encoding="utf-8")
-            argv = [program, "--format=json", "--silent", str(sim),
-                    str(meter.get("name") or "Meter"), str(meter.get("driver") or "auto"),
-                    str(meter["id"]), str(meter.get("key") or "NOKEY")]
-            res = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                 timeout=5, env=system_env(), stdin=subprocess.DEVNULL, **kwargs)
+            (root / "wmbusmeters.conf").write_text(
+                f"format=json\nloglevel=silent\ndevice={sim}\n", encoding="utf-8")
+            meters_dir = root / "wmbusmeters.d"
+            meters_dir.mkdir()
+            meter_file = meters_dir / "m0"
+            mname = re.sub(r"[\r\n=]+", " ", str(meter.get("name") or "Meter")).strip() or "Meter"
+            meter_file.write_text(
+                f"name={mname}\ndriver={meter.get('driver') or 'auto'}\n"
+                f"id={meter['id']}\nkey={meter.get('key') or 'NOKEY'}\n",
+                encoding="utf-8",
+            )
+            if os.name != "nt":
+                meter_file.chmod(0o600)
+            res = subprocess.run([program, f"--useconfig={root}"], capture_output=True, text=True,
+                                 encoding="utf-8", errors="replace", timeout=5, env=system_env(),
+                                 stdin=subprocess.DEVNULL, **kwargs)
     except (OSError, subprocess.SubprocessError):
         return None
     for out_line in res.stdout.splitlines():

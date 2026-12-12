@@ -1587,12 +1587,30 @@ class Rtl433OptionsTest(unittest.TestCase):
         for bad in (
             {"meters": [{"id": "zz"}]},
             {"meters": [{"id": "*"}]},
+            {"meters": [{"id": "2198715e", "driver": "-bad"}]},
             {"meters": [{"id": "2198715e", "key": "1234"}]},
             {"meters": [{"id": "deadbeef", "key": mgr.METER_KEY_MASK}]},
             {"meters": [{"id": "2198715e"}, {"id": "2198715E"}]},
         ):
             with self.assertRaises(ValueError, msg=bad):
                 m.configure("wmbusmeters", {"options": bad})
+        # Leading '-' in meter names is stripped so wmbusmeters never treats it as a CLI flag.
+        m.configure("wmbusmeters", {"options": {"meters": [{"name": "--Wodomierz", "id": "2198715e", "driver": "apator162", "key": mgr.METER_KEY_MASK}]}})
+        self.assertEqual(m._config.addons.options["wmbusmeters"]["meters"][0]["name"], "Wodomierz")
+        # decode_wmbus_telegram passes --useconfig= and never exposes the AES key on argv.
+        seen_argv = []
+        class _FakeRes:
+            stdout = ""
+        def _fake_run(cmd, **_kw):
+            seen_argv.append(list(cmd))
+            return _FakeRes()
+        from unittest import mock as _mock
+        with _mock.patch("subprocess.run", side_effect=_fake_run):
+            external.decode_wmbus_telegram("/usr/local/bin/wmbusmeters", "1744304c5e7198215004a2711e0013d26cb510f968e0e9a8f640cc62",
+                                           {"name": "Wodomierz", "id": "2198715e", "driver": "auto", "key": aes})
+        self.assertEqual(len(seen_argv), 1)
+        self.assertTrue(any(a.startswith("--useconfig=") for a in seen_argv[0]))
+        self.assertFalse(any(aes in a for a in seen_argv[0]))
         line = json.dumps({
             "_": "telegram", "media": "water", "driver": "izarv2", "name": "Wodomierz", "id": "2198715e",
             "battery_y": 15, "target_m3": 0.101, "target_date": "2026-11-30", "total_m3": 0.268,
@@ -1693,6 +1711,13 @@ class Rtl433OptionsTest(unittest.TestCase):
         neigh = sensors["Neighbour #aaaa1111"]
         self.assertEqual((neigh["vfirst"], neigh["vlast"], neigh["vdelta"], neigh["changes"], neigh["interval_s"]),
                          (0.268, 0.268, 0.0, 0, 8.0))
+        # Non-meter sensors omit hourly series so /api/addons/stats stays compact across 90 days.
+        for i in range(3):
+            st.record({"addon": "rtl_433", "kind": "sensor", "model": "Nexus-T", "device_id": 7, "category": "thermometer",
+                       "primary": "temperature_C", "readings": [{"key": "temperature_C", "label": "Temperature", "unit": "°C", "value": 20.0 + i}],
+                       "status": [], "fields": {}, "ts": t0 + i * 3600})
+        sensors2 = {s["device"]: s for s in st.snapshot(0, now=t0 + 10000)["addons"]["rtl_433"]["sensors"]}
+        self.assertEqual(sensors2["Nexus-T #7"]["series"], [])
 
 
 class ReviewFixesTest(unittest.TestCase):
@@ -1706,9 +1731,18 @@ class ReviewFixesTest(unittest.TestCase):
         self.assertFalse(may_change_command_line("", "10.0.0.7"))
         ctl = Controller()
         try:       # the generic config endpoint never takes a command line, whoever asks
-            ctl.patch_config({"addons": {"paths": {"rtl_433": "/bin/sh"}, "extra_args": {"rtl_433": "-c x"}, "listen_to_data": True}})
+            ctl.patch_config({"addons": {"paths": {"rtl_433": "/bin/sh"}, "extra_args": {"rtl_433": "-c x"},
+                                         "options": {"wmbusmeters": {"meters": []}}, "listen_to_data": True}})
             self.assertEqual((ctl.config.addons.paths.get("rtl_433"), ctl.config.addons.extra_args.get("rtl_433")), (None, None))
+            self.assertNotIn("wmbusmeters", ctl.config.addons.options)
             self.assertTrue(ctl.config.addons.listen_to_data)                         # the rest of the patch still applies
+            # /api/settings also masks stored wM-Bus AES keys.
+            from falconsdr.addons.manager import METER_KEY_MASK, mask_options
+            aes = "0123456789abcdef0123456789abcdef"
+            ctl.addons.configure("wmbusmeters", {"options": {"meters": [{"name": "W", "id": "01133593", "driver": "apator162", "key": aes}]}})
+            masked = mask_options("wmbusmeters", ctl.config.addons.options["wmbusmeters"])
+            self.assertEqual(masked["meters"][0]["key"], METER_KEY_MASK)
+            self.assertNotIn(aes, str(masked))
         finally:
             ctl.shutdown()
 

@@ -56,14 +56,17 @@ export function decodersCard(box) {
       toast(t('Starting… the scanner stops first and the receiver needs a moment.'));
       render();
     }
+    let ok = false;
     try {
       const r = await api.post(path, body);
       rows = r.addons;
       await loadSettings();     // the navigation shows "Messages" as soon as something is on
+      ok = true;
     } catch (e) { errorToast(e); }
     busy = false;
     starting = '';
     if (!dead) render();
+    return ok;
   }
 
   // The TETRA speech codec: ETSI's own code, fetched from etsi.org and compiled here - never shipped by FalconSDR.
@@ -261,15 +264,18 @@ export function decodersCard(box) {
         placeholder: ed && ed.keySet ? t('Leave empty to keep saved key, or NOKEY') : t('AES key (32 hex, or empty / NOKEY)'),
         style: { width: '240px' }, 'aria-label': t('AES key'),
       });
-      const saveMeter = () => {
+      const saveMeter = async () => {
         const mid = idIn.value.trim();
         if (!mid) { toast(t('Enter the meter ID first.')); return; }
         const rawKey = keyIn.value.trim();
         const key = rawKey ? rawKey : (ed && ed.keySet ? '••••••••' : 'NOKEY');
         const entry = { name: nameIn.value.trim() || t('Meter'), id: mid, driver: drvIn.value.trim() || 'auto', key };
+        if (ed) editingMeter = { ...ed, name: entry.name, id: mid, driver: entry.driver };
         const next = ed ? meters.map((m, i) => (i === ed.idx ? entry : m)) : [...meters, entry];
-        editingMeter = null;
-        setOption(a, 'meters', next);
+        if (await setOption(a, 'meters', next)) {
+          editingMeter = null;
+          if (!dead) render();
+        }
       };
       const rowsList = meters.length
         ? h('div.col', { style: { gap: '6px', width: '100%' } }, ...meters.map((m, i) => h('div.row.wrap', { style: { gap: '8px', alignItems: 'center' } },

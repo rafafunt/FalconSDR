@@ -132,7 +132,7 @@ def _say(addon_id: str, line: str) -> None:
 def install_hint() -> str:
     """The command that installs what building needs here (root: the user runs it)."""
     if sys.platform == "darwin":
-        return "brew install cmake pkg-config glib librtlsdr"
+        return "brew install cmake pkg-config glib librtlsdr libxml2 libusb"
     ids = ""
     try:
         ids = " ".join(re.findall(r'^(?:ID|ID_LIKE)="?([^"\n]*)', Path("/etc/os-release").read_text(encoding="utf-8"), re.M))
@@ -178,6 +178,11 @@ def _install_wmbusmeters() -> None:
             missing.insert(0, "c++")
         env = dict(system_env() or os.environ)
         env["PATH"] = tool_path()
+        if sys.platform == "darwin":
+            # Homebrew installs libxml2 as keg-only, so pkg-config needs its pkgconfig path explicitly.
+            extra_pc = [p for p in ("/opt/homebrew/opt/libxml2/lib/pkgconfig", "/usr/local/opt/libxml2/lib/pkgconfig") if Path(p).is_dir()]
+            if extra_pc:
+                env["PKG_CONFIG_PATH"] = os.pathsep.join(filter(None, [*extra_pc, env.get("PKG_CONFIG_PATH", "")]))
         if not missing:
             for module, pkg in _WMBUS_BUILD_PACKAGES.items():
                 if subprocess.run(["pkg-config", "--exists", module], env=env).returncode != 0:

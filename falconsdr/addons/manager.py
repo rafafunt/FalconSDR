@@ -164,9 +164,9 @@ def _validate_option(key: str, value):
             if mid in seen_ids:
                 raise ValueError(f"meter id: duplicate {mid}")
             seen_ids.add(mid)
-            name = re.sub(r"[\r\n\t]+", " ", str(item.get("name") or "Meter")).strip()[:40] or "Meter"
+            name = re.sub(r"[\r\n\t]+", " ", str(item.get("name") or "Meter")).strip().lstrip("-").strip()[:40] or "Meter"
             driver = str(item.get("driver") or "auto").strip() or "auto"
-            if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", driver):
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}", driver):
                 raise ValueError("meter driver: invalid")
             mkey = str(item.get("key") or "NOKEY").strip() or "NOKEY"
             if mkey.upper() == "NOKEY":
@@ -562,11 +562,19 @@ class AddonManager:
     def _rtl433_parser(self, allow: bool):
         cfg = self._config.addons
         wmbus_prog = self.program("wmbusmeters")
-        return lambda line: parse_rtl_433(
-            line, allow,
-            wmbus_program=wmbus_prog,
-            wmbus_meters=clean_options("wmbusmeters", cfg.options.get("wmbusmeters", {}), {})["meters"] if wmbus_prog else None,
-        )
+        cache: list = [None, None]  # [raw_options_obj, cleaned_meters] - avoids re-running regex validation on every packet
+
+        def _parse(line: str):
+            meters = None
+            if wmbus_prog:
+                raw = cfg.options.get("wmbusmeters")
+                if raw is not cache[0]:
+                    cache[0] = raw
+                    cache[1] = clean_options("wmbusmeters", raw or {}, {})["meters"]
+                meters = cache[1]
+            return parse_rtl_433(line, allow, wmbus_program=wmbus_prog, wmbus_meters=meters)
+
+        return _parse
 
     def _runner_spec(self, addon_id: str, program: str, device: dict):
         """Return (argv_or_factory, parse). Uses Rtl433MuxRunner only when >=2 rtl_433 freqs share one capture window."""

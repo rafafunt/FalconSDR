@@ -1197,7 +1197,7 @@ function axSnapshot(days) {
         vfirst: s.vfirst ?? null, vlast: s.vlast ?? null,
         vdelta: s.vfirst !== undefined && s.vlast !== undefined ? Math.round((s.vlast - s.vfirst) * 10000) / 10000 : null,
         changes: s.changes || 0, interval_s: s.n >= 2 && span > 0 ? Math.round((span / (s.n - 1)) * 10) / 10 : null,
-        series: s.cat === 'meter' || s.series.length > 1 ? s.series : [], batt: s.batt ?? null,
+        series: s.cat === 'meter' ? s.series : [], batt: s.batt ?? null,
       };
     });
   }

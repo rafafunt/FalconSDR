@@ -50,16 +50,12 @@ export function addonStats({ body, sub, utc }) {
       h('div.bars-axis', { style: { gridTemplateColumns: cols } }, labels.map((l, i) => h('span', values.length > 24 && i % Math.ceil(values.length / 12) ? '' : l))));
   }
 
-  function meterUsageCard(meters, color) {
-    const withSeries = meters.filter((m) => Array.isArray(m.series) && m.series.length > 0);
-    if (!withSeries.length) return null;
-    const sorted = [...withSeries].sort((a, b) => (b.vdelta || 0) - (a.vdelta || 0) || (b.changes || 0) - (a.changes || 0));
-    const current = withSeries.find((m) => m.device === selectedMeter) || sorted[0];
-    selectedMeter = current.device;
+  function computeMeterUsage(meter) {
+    if (!Array.isArray(meter.series) || !meter.series.length) return { pts: [], total: 0 };
     const hourly = days && days <= 2;
     const map = new Map();
     let prev = null;
-    for (const [hour, vf, vl] of current.series) {
+    for (const [hour, vf, vl] of meter.series) {
       const inc = prev === null ? Math.max(0, vl - vf) : Math.max(0, vl - prev);
       prev = vl;
       const key = hourly ? hour : dayKey(hour);
@@ -68,17 +64,27 @@ export function addonStats({ body, sub, utc }) {
       map.set(key, s);
     }
     const pts = [...map.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
-    const total = pts.reduce((a, p) => a + p.val, 0);
-    if (total <= 0) return null;
-    const useLitres = current.unit === 'm³' && Math.max(...pts.map((p) => p.val)) < 1;
+    return { pts, total: pts.reduce((a, p) => a + p.val, 0) };
+  }
+
+  function meterUsageCard(meters, color) {
+    const active = meters.map((m) => ({ meter: m, ...computeMeterUsage(m) }))
+      .filter((x) => x.total > 0)
+      .sort((a, b) => b.total - a.total || (b.meter.changes || 0) - (a.meter.changes || 0));
+    if (!active.length) return null;
+    const entry = active.find((x) => x.meter.device === selectedMeter) || active[0];
+    const current = entry.meter;
+    selectedMeter = current.device;
+    const hourly = days && days <= 2;
+    const useLitres = current.unit === 'm³' && Math.max(...entry.pts.map((p) => p.val)) < 1;
     const scale = useLitres ? 1000 : 1;
     const unit = useLitres ? 'L' : (current.unit || '');
     const headRight = h('div.row.wrap', { style: { gap: '8px', alignItems: 'center' } },
-      withSeries.length > 1
-        ? select(withSeries.map((m) => [m.device, m.device]), current.device, (v) => { selectedMeter = v; draw(); }, { style: { width: 'auto' }, 'aria-label': t('Meter') })
+      active.length > 1
+        ? select(active.map((x) => [x.meter.device, x.meter.device]), current.device, (v) => { selectedMeter = v; draw(); }, { style: { width: 'auto' }, 'aria-label': t('Meter') })
         : h('span.mono.small.muted', current.device),
-      h('span.chip.accent', fmtDelta(total, current.unit)));
-    return bars(pts.map((p) => p.val * scale), pts.map((p) => p.label),
+      h('span.chip.accent', fmtDelta(entry.total, current.unit)));
+    return bars(entry.pts.map((p) => p.val * scale), entry.pts.map((p) => p.label),
       hourly ? t('Meter usage per hour') : t('Meter usage per day'), color, unit, headRight);
   }
 
@@ -164,11 +170,12 @@ export function addonStats({ body, sub, utc }) {
       const kinds = new Set(a.sensors.map((s) => s.category));
       kpis.push(h('div.kpi', h('span', t('Devices')), h('b', num(a.sensors.length))));
       if (meters.length) {
-        const moved = meters.filter((m) => (m.vdelta || 0) > 0).sort((x, y) => y.vdelta - x.vdelta);
-        const changed = meters.filter((m) => (m.changes || 0) > 0).sort((x, y) => y.changes - x.changes);
-        const top = moved[0] || changed[0] || meters[0];
+        const ranked = meters.map((m) => ({ m, usage: computeMeterUsage(m).total }))
+          .sort((x, y) => y.usage - x.usage || (y.m.changes || 0) - (x.m.changes || 0));
+        const top = ranked[0];
+        const shownDelta = top.usage > 0 ? top.usage : top.m.vdelta;
         kpis.push(h('div.kpi', h('span', t('Utility meters')), h('b', num(meters.length))),
-          h('div.kpi', h('span', t('Most active meter')), h('b', fmtDelta(top.vdelta, top.unit)), h('small', top.device)));
+          h('div.kpi', h('span', t('Most active meter')), h('b', fmtDelta(shownDelta, top.m.unit)), h('small', top.m.device)));
       } else {
         kpis.push(h('div.kpi', h('span', t('Kinds of device')), h('b', num(kinds.size))));
       }

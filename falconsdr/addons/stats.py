@@ -280,7 +280,7 @@ class StatsStore:
                     "vdelta": round(vl - vf, 4) if vf is not None and vl is not None else None,
                     "changes": int(s.get("changes", 0)),
                     "interval_s": round(span / (s["n"] - 1), 1) if s["n"] >= 2 and span > 0 else None,
-                    "series": s["series"] if (s.get("cat") == "meter" or len(s["series"]) > 1) else [],
+                    "series": s["series"] if s.get("cat") == "meter" else [],
                     "batt": s.get("batt"),
                 })
             a["sensors"] = sensors_out
