@@ -335,6 +335,8 @@ export function listenView(root) {
 
   // ---------------------------------------------------------- quick settings
   let gainSlider = null;
+  // On phones/touch screens, collapse rarely-changed timing & filter sliders so scrolling never bumps Tuning time.
+  let moreOpen = !(window.matchMedia && window.matchMedia('(max-width: 720px), (pointer: coarse)').matches);
   function renderQuick() {
     const c = cfg();
     const gainMode = c.device.gain_mode;
@@ -345,6 +347,15 @@ export function listenView(root) {
     const nr = slider({ name: t('Noise reduction strength'), min: 0, max: 100, step: 1, value: Math.round(c.noise_reduction.strength * 100), unit: '%', oninput: (v) => patchConfig({ noise_reduction: { strength: v / 100 } }) });
     nr.input.disabled = !c.noise_reduction.enabled;
     const ownTrigger = c.bands.filter((b) => b.enabled && b.trigger_level_dbfs != null);
+    const more = h('details.quick-more', { open: moreOpen, ontoggle: (e) => { moreOpen = e.target.open; } },
+      h('summary', t('Scan timing and filters')),
+      h('div.col', { style: { gap: '12px' } },
+        slider({ name: t('Tuning time'), min: 0, max: 1000, step: 10, value: c.timing.tuning_time_ms, unit: 'ms', oninput: (v) => patchConfig({ timing: { tuning_time_ms: v } }) }),
+        slider({ name: t('Hold after a transmission'), min: 0, max: 30000, step: 100, value: c.timing.linger_time_ms, format: (v) => `${(v / 1000).toFixed(1)} s`, oninput: (v) => patchConfig({ timing: { linger_time_ms: v } }) }),
+        h('div.col', { style: { gap: '6px' } },
+          toggle(t('Noise reduction'), c.noise_reduction.enabled, (v) => { patchConfig({ noise_reduction: { enabled: v } }); nr.input.disabled = !v; }, { hint: t('Adaptive filter for weak, noisy voice') }),
+          nr),
+        recencyBoost(c.recency_boost)));
     mount(quick,
       h('div.card-head', h('h2', t('Receiver')), h('span.faint.small', t('Changes apply live'))),
       slider({ name: t('Trigger level'), min: -90, max: 0, step: 1, value: c.trigger_level_dbfs, unit: 'dBFS', oninput: (v) => patchConfig({ trigger_level_dbfs: v }) }),
@@ -356,12 +367,7 @@ export function listenView(root) {
         h('span.small.muted', t('Gain')),
         seg([['manual', t('Manual')], ['auto', t('Auto (hardware)')], ['sw_auto', t('Auto (software)')]], gainMode, (v) => { patchConfig({ device: { gain_mode: v } }); renderQuick(); }),
         gainMode === 'auto' ? h('span.faint.small', t('The tuner sets its own gain. Can overload on very strong stations - try software auto then.')) : gainSlider),
-      slider({ name: t('Tuning time'), min: 0, max: 1000, step: 10, value: c.timing.tuning_time_ms, unit: 'ms', oninput: (v) => patchConfig({ timing: { tuning_time_ms: v } }) }),
-      slider({ name: t('Hold after a transmission'), min: 0, max: 30000, step: 100, value: c.timing.linger_time_ms, format: (v) => `${(v / 1000).toFixed(1)} s`, oninput: (v) => patchConfig({ timing: { linger_time_ms: v } }) }),
-      h('div.col', { style: { gap: '6px' } },
-        toggle(t('Noise reduction'), c.noise_reduction.enabled, (v) => { patchConfig({ noise_reduction: { enabled: v } }); nr.input.disabled = !v; }, { hint: t('Adaptive filter for weak, noisy voice') }),
-        nr),
-      recencyBoost(c.recency_boost));
+      more);
   }
 
   function recencyBoost(rb) {

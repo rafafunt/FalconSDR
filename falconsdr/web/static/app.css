@@ -519,6 +519,9 @@ details summary { cursor: pointer; color: var(--accent); font-size: 14px; }
 .addon-name { font-size: 17px; font-weight: 650; }
 .addon-sub { margin: 6px 0 0; font-size: 13px; font-weight: 600; color: var(--secondary); text-transform: uppercase; letter-spacing: .04em; }
 .addon-advanced summary { cursor: pointer; color: var(--accent); padding: 4px 0; }
+.quick-more { border-top: 1px solid var(--separator); padding-top: 8px; }
+.quick-more summary { cursor: pointer; color: var(--accent); font-size: 14px; font-weight: 500; padding: 4px 0; user-select: none; }
+.quick-more > .col { padding-top: 8px; }
 .band-picks { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; flex: 1 1 360px; }
 button.band-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 10px; line-height: 1.25; text-align: left; color: var(--secondary); background: var(--fill); border: 1px solid var(--separator); }
 button.band-pick b { font: 600 13px var(--mono); color: var(--label); }
@@ -557,5 +560,9 @@ button.band-pick.on span { opacity: .88; }
   th button.sort { min-height: 44px; }  /* `all: unset` on the header button would drop the 44pt target */
   .seg button { min-height: 40px; }  /* + the 2px track padding = 44 */
   .slider input[type="range"], .volume input, .switch, .facet, details summary { min-height: 44px; }
+  /* On touch screens, vertical scrolling over a slider track must never drag its value - grab the thumb directly. */
+  .slider input[type="range"], .volume input[type="range"] { pointer-events: none; touch-action: pan-y; }
+  .slider input[type="range"]::-webkit-slider-thumb, .volume input[type="range"]::-webkit-slider-thumb { pointer-events: auto; touch-action: pan-x; }
+  .slider input[type="range"]::-moz-range-thumb, .volume input[type="range"]::-moz-range-thumb { pointer-events: auto; touch-action: pan-x; }
   .star { min-width: 44px; min-height: 44px; }
 }

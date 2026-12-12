@@ -5132,3 +5132,6 @@ msgstr "Interwał"
 
 msgid "Other sensors"
 msgstr "Pozostałe czujniki"
+
+msgid "Scan timing and filters"
+msgstr "Czasy skanowania i filtry"
