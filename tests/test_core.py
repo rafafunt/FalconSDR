@@ -1554,16 +1554,15 @@ class DigitalVoiceTest(unittest.TestCase):
         r = StreamResampler(fs, to)
         self.assertIsNotNone(r._pre)                                          # 192:1 gets the pre-stage...
         self.assertIsNone(StreamResampler(250_000, 48_000)._pre)               # ...a small ratio does not
-        reps = 5
-        started = time.perf_counter()
-        for _ in range(reps):
-            StreamResampler(fs, to, predecimate=False).process(x)
-        slow = time.perf_counter() - started
-        started = time.perf_counter()
-        for _ in range(reps):
-            StreamResampler(fs, to).process(x)
-        fast = time.perf_counter() - started
-        self.assertLess(fast, slow / 1.8)                                      # measured 3.6x; slow CI runners get slack
+        def best_of(predecimate: bool) -> float:
+            times = []
+            for _ in range(5):
+                t0 = time.perf_counter()
+                StreamResampler(fs, to, predecimate=predecimate).process(x)
+                times.append(time.perf_counter() - t0)
+            return min(times)
+        slow, fast = best_of(False), best_of(True)
+        self.assertLess(fast, slow / 1.8)                                      # measured 3.6x; min-of-5 avoids VM jitter on CI
 
     @staticmethod
     def _fsk4_iq(seconds, offset_hz, neighbour_db=None, fs=2_400_000):
