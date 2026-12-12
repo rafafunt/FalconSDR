@@ -20,9 +20,9 @@ const TEXT = {
     tips: [
       'Press Start - the scanner stops only on transmissions.',
       'Stuck on a steady whistle? That is a birdie - the demo shows how to get rid of it.',
-      'Try other bands (FM radio, marine, military…), a lower Trigger level, or the 10 MHz receiver in “SDR device”.',
+      'Try other bands (FM radio, marine, military…), a lower Trigger level, or the 10 MHz / SpyServer receiver in “SDR device”.',
       'Turn on “Auto-record transmissions”, then look at Recordings and Statistics.',
-      'Messages and Add-ons hold simulated ACARS, VDL2, APRS and sensor traffic - turn an add-on on or press Run for live messages.',
+      'Messages and Add-ons hold simulated ACARS, VDL2, APRS, rtl_433 sensors and wM-Bus meters - turn an add-on on or press Run for live messages and meter charts.',
       'Add-ons → Notifications: add a rule for speech on a frequency, record a few transmissions and see the notice with its transcript and a link to the recording.',
       'Settings → Receiver health shows how the receiver is doing; stop the scanner and try “Test the receiver”.',
     ],
@@ -55,9 +55,9 @@ const TEXT = {
     tips: [
       'Naciśnij Start - skaner zatrzymuje się tylko na transmisjach.',
       'Utknął na stałym gwizdzie? To birdie - demo pokaże, jak się go pozbyć.',
-      'Wypróbuj inne pasma (radio FM, morskie, wojskowe…), niższy próg wyzwalania albo odbiornik 10 MHz w „Urządzenie SDR”.',
+      'Wypróbuj inne pasma (radio FM, morskie, wojskowe…), niższy próg wyzwalania albo odbiornik 10 MHz / SpyServer w „Urządzenie SDR”.',
       'Włącz „Automatycznie nagrywaj transmisje”, a potem zajrzyj do Nagrań i Statystyk.',
-      'Wiadomości i Dodatki mają symulowany ruch ACARS, VDL2, APRS i czujników - włącz dodatek lub naciśnij Uruchom, żeby zobaczyć wiadomości na żywo.',
+      'Wiadomości i Dodatki mają symulowany ruch ACARS, VDL2, APRS, czujników rtl_433 i liczników wM-Bus - włącz dodatek lub naciśnij Uruchom, żeby zobaczyć wiadomości na żywo i wykresy zużycia.',
       'Dodatki → Powiadomienia: dodaj regułę dla mowy na częstotliwości, nagraj kilka transmisji i zobacz powiadomienie z transkrypcją i linkiem do nagrania.',
       'Ustawienia → Stan odbiornika pokazują, jak radzi sobie odbiornik; zatrzymaj skaner i wypróbuj „Przetestuj odbiornik”.',
     ],

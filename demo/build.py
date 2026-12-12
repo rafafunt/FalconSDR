@@ -26,7 +26,7 @@ from falconsdr import __version__, i18n, military_presets  # noqa: E402
 from falconsdr.config import AppConfig  # noqa: E402
 from falconsdr.controller import channel_dict  # noqa: E402
 from falconsdr.addons import aprs as aprs_mod, sensors  # noqa: E402
-from falconsdr.addons.external import parse_rtl_433  # noqa: E402
+from falconsdr.addons.external import parse_rtl_433, parse_wmbusmeters  # noqa: E402
 from falconsdr.addons.manager import AddonManager, summarize  # noqa: E402
 
 sys.path.insert(0, str(DEMO))
@@ -60,17 +60,29 @@ _APRS = [   # (source, destination, path, information field)
 ]
 
 
+_WMBUS_METERS = [
+    # Fictional home water meter passed through the real wmbusmeters parser (0.04..0.28 m3/day drift in sw.js).
+    ({"_": "telegram", "media": "water", "driver": "izarv2", "name": "Home water meter", "id": "01133593",
+      "total_m3": 142.310, "target_m3": 139.850, "target_date": "2026-12-01", "battery_y": 14, "status": "OK"}, 45),
+]
+
+
 def addon_fixtures() -> dict:
     sensor_devices = []
     for raw, gen, every in _SENSORS:
         event, _ = parse_rtl_433(json.dumps(raw))
         sensor_devices.append({"event": event, "gen": gen, "every": every})
+    wmbus_devices = []
+    for raw, every in _WMBUS_METERS:
+        event, _ = parse_wmbusmeters(json.dumps(raw))
+        wmbus_devices.append({"event": event, "every": every})
     aprs_stations = []
     for source, dest, path, info in _APRS:
         event = {"kind": "aprs", "source": source, "dest": dest, "path": path, "pid": 240, "raw": info.decode("latin-1")}
         event.update(aprs_mod.parse_aprs(dest, info))
         aprs_stations.append({"event": event, "summary": summarize(event)})
-    return {"status": AddonManager(AppConfig()).status(), "sensors": sensor_devices, "aprs": aprs_stations, "metrics": sensors.metrics()}
+    return {"status": AddonManager(AppConfig()).status(), "sensors": sensor_devices, "wmbus": wmbus_devices,
+            "aprs": aprs_stations, "metrics": sensors.metrics()}
 
 
 def fixtures() -> dict:

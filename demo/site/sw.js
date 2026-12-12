@@ -6,13 +6,14 @@
 
 const RATE = 12500;
 const STATE_KEY = '/demo/state.json';
-const STATE_VERSION = 5;  // bump when saved state stops matching the code (clip ids, defaults)
-// Two virtual receivers; picking one sets its capture width (demo.js).
+const STATE_VERSION = 6;  // bump when saved state stops matching the code (clip ids, defaults)
+// Virtual receivers; picking one sets its capture width (demo.js).
 const DEVICES = [
   { driver: 'demo-rtl', label: 'Demo RTL-SDR (simulated, 2.4 MHz)', rate: 2.4e6, gain: [0, 49.6] },
   { driver: 'demo-wide', label: 'Demo wideband SDR (simulated, 10 MHz)', rate: 10e6, gain: [0, 59] },
-  // The app's "Network receiver (rtl_tcp)": the address field is real UI, nothing is contacted - it scans like the first one.
+  // The app's network receivers: the address field is real UI, nothing is contacted - they scan like the first one.
   { driver: 'rtl_tcp', label: 'Network receiver (rtl_tcp)', rate: 2.4e6, gain: [0, 49.6] },
+  { driver: 'spyserver', label: 'Network receiver (SpyServer, experimental)', rate: 2.5e6, gain: [0, 21] },
 ];
 const KEEPALIVE_S = 5;
 
@@ -154,6 +155,12 @@ function defaultConfig() {
   c.squelch_offset_db = -3;
   // The question would stack on the demo's welcome dialog, and there is nothing to update here: Settings -> Updates says so.
   c.updates = { check: true };
+  // Pre-seed one fictional home water meter so wM-Bus meters works out of the box in the demo.
+  c.addons.options = {
+    ...(c.addons.options || {}),
+    rtl_433: { band: '433', bands: ['433', '868', 'wmbus'], custom_mhz: '', hop_s: 30, gain: '', ppm: 0, units: 'native', sample_rate: '', remotes: false, extra_decoders: [] },
+    wmbusmeters: { meters: [{ name: 'Home water meter', id: '01133593', driver: 'auto', key: '' }], gain: '', ppm: 0 },
+  };
   return c;
 }
 
@@ -676,14 +683,31 @@ function finishTranscripts() {
   if (changed) save();
 }
 
-const names = () => new Map(st.channels.map((c) => [Math.round(c.freq_hz / 1000), c.name]));
+const freqTag = (hz) => {
+  const n = Math.round(hz);
+  if (!n) return '0';
+  return n % 1000 === 0 ? String(Math.round(n / 1000)) : (n / 1000).toFixed(3).replace(/0+$/, '');
+};
+const parseFreqTagHz = (tag) => {
+  const n = Number(tag);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 1000) : null;
+};
+const lookupName = (hz) => {
+  if (!hz) return '';
+  let best = '', dist = 501;
+  for (const c of st.channels) {
+    const d = Math.abs(c.freq_hz - hz);
+    if (d < dist) { dist = d; best = c.name; }
+  }
+  return best;
+};
 const khz = (e) => Math.round(e.f / 1000);
 const iso = (ts) => new Date(ts).toISOString().replace('Z', '+00:00');
 const sizeOf = (e) => 44 + e.samples * 2;
 
-function item(e, nm) {
+function item(e) {
   return {
-    id: e.id, freq_khz: khz(e), name: nm.get(khz(e)) || '', manual: e.f === 0, time: iso(e.ts), size: sizeOf(e),
+    id: e.id, freq_khz: khz(e), freq_hz: e.f, name: lookupName(e.f), manual: e.f === 0, time: iso(e.ts), size: sizeOf(e),
     duration: Math.round((e.samples / RATE) * 100) / 100, quality: e.quality, snr: e.snr, clipping: 0,
     transcript: e.transcript, queued: !!e.queuedAt, favorite: e.favorite, mirrored: false,
   };
@@ -692,22 +716,21 @@ function item(e, nm) {
 function select(q) {
   const sel = q.getAll('sel').filter((s) => s && s !== 'all');
   const bands = sel.filter((s) => s.startsWith('band:')).map((s) => s.slice(5).split('-').map(Number));
-  const freqs = new Set(sel.filter((s) => s.startsWith('freq:')).map((s) => +s.slice(5)));
+  const freqsHz = new Set(sel.filter((s) => s.startsWith('freq:')).map((s) => parseFreqTagHz(s.slice(5))).filter((x) => x !== null));
   const langs = new Set(sel.filter((s) => s.startsWith('lang:')).map((s) => s.slice(5)));
   const fav = sel.includes('fav');
   const text = (q.get('q') || '').trim().toLowerCase();
   const since = q.get('since') ? +q.get('since') : null, until = q.get('until') ? +q.get('until') : null;
   const minq = +(q.get('minq') || 0);
-  const nm = names();
   return st.library.filter((e) => {
     if (sel.length) {
       const lang = (e.transcript && e.transcript.language) || '';
-      if (!((fav && e.favorite) || freqs.has(khz(e)) || langs.has(lang) || bands.some(([lo, hi]) => lo <= khz(e) * 1000 && khz(e) * 1000 <= hi))) return false;
+      if (!((fav && e.favorite) || freqsHz.has(e.f) || langs.has(lang) || bands.some(([lo, hi]) => lo <= e.f && e.f <= hi))) return false;
     }
     if (since !== null && e.ts / 1000 < since) return false;
     if (until !== null && e.ts / 1000 > until) return false;
     if (minq > 0 && e.quality < minq) return false;
-    if (text && !`${e.id} ${(e.f / 1e6).toFixed(3)} ${nm.get(khz(e)) || ''} ${(e.transcript && e.transcript.text) || ''}`.toLowerCase().includes(text)) return false;
+    if (text && !`${e.id} ${(e.f / 1e6).toFixed(5)} ${(e.f / 1e6).toFixed(3)} ${lookupName(e.f)} ${(e.transcript && e.transcript.text) || ''}`.toLowerCase().includes(text)) return false;
     return true;
   });
 }
@@ -717,10 +740,10 @@ function query(q) {
   const sort = q.get('sort') || 'new';
   const by = { quality: (a, b) => b.quality - a.quality, old: (a, b) => a.ts - b.ts, long: (a, b) => b.samples - a.samples }[sort] || ((a, b) => b.ts - a.ts);
   rows.sort(by);
-  const offset = +(q.get('offset') || 0), limit = Math.min(+(q.get('limit') || 100), 500), nm = names();
+  const offset = +(q.get('offset') || 0), limit = Math.min(+(q.get('limit') || 100), 500);
   return {
     total: rows.length, total_bytes: rows.reduce((a, e) => a + sizeOf(e), 0),
-    items: rows.slice(offset, offset + limit).map((e) => item(e, nm)),
+    items: rows.slice(offset, offset + limit).map((e) => item(e)),
     pending: st.library.filter((e) => e.queuedAt).length,
   };
 }
@@ -737,27 +760,27 @@ function groupBy(list, key) {
 }
 
 function facets() {
-  const nm = names(), lib = st.library;
+  const lib = st.library;
   return {
     total: lib.length,
     favorites: lib.filter((e) => e.favorite).length,
-    frequencies: [...groupBy(lib, khz)].map(([f, g]) => ({ key: `freq:${f}`, freq_khz: f, name: nm.get(f) || '', ...agg(g) })),
-    bands: st.presets.map((p) => [p, lib.filter((e) => p.start_hz <= khz(e) * 1000 && khz(e) * 1000 <= p.stop_hz)]).filter(([, g]) => g.length)
+    frequencies: [...groupBy(lib, (e) => e.f)].map(([f, g]) => ({ key: `freq:${freqTag(f)}`, freq_khz: Math.round(f / 1000), freq_hz: f, name: lookupName(f), ...agg(g) })),
+    bands: st.presets.map((p) => [p, lib.filter((e) => p.start_hz <= e.f && e.f <= p.stop_hz)]).filter(([, g]) => g.length)
       .map(([p, g]) => ({ key: `band:${p.start_hz}-${p.stop_hz}`, label: p.label, start_hz: p.start_hz, ...agg(g) })),
     languages: [...groupBy(lib, (e) => (e.transcript && e.transcript.language) || '')].map(([l, g]) => ({ key: `lang:${l}`, language: l, ...agg(g) })),
   };
 }
 
 function stats(q) {
-  const recs = select(q), utc = q.get('utc') === '1', nm = names();
+  const recs = select(q), utc = q.get('utc') === '1';
   const parts = (e) => {
     const d = new Date(e.ts);
     return utc ? [d.toISOString().slice(0, 10), d.getUTCHours(), (d.getUTCDay() + 6) % 7]
       : [`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, d.getHours(), (d.getDay() + 6) % 7];
   };
   const dur = (e) => e.samples / RATE;
-  const freqs = [...groupBy(recs, khz)].map(([f, g]) => ({
-    freq_khz: f, name: nm.get(f) || '', count: g.length, quality: agg(g).quality, duration: g.reduce((a, e) => a + dur(e), 0), last: agg(g).last,
+  const freqs = [...groupBy(recs, (e) => e.f)].map(([f, g]) => ({
+    key: `freq:${freqTag(f)}`, freq_khz: Math.round(f / 1000), freq_hz: f, name: lookupName(f), count: g.length, quality: agg(g).quality, duration: g.reduce((a, e) => a + dur(e), 0), last: agg(g).last,
   })).sort((a, b) => b.count - a.count);
   const perDay = [...groupBy(recs, (e) => parts(e)[0])].map(([d, g]) => [d, g.length]).sort();
   const perHour = Array.from({ length: 24 }, (_, h) => [h, recs.filter((e) => parts(e)[1] === h).length]);
@@ -767,7 +790,7 @@ function stats(q) {
     summary: {
       count: recs.length, duration: recs.reduce((a, e) => a + dur(e), 0), from: ts.length ? iso(Math.min(...ts)) : null, to: ts.length ? iso(Math.max(...ts)) : null,
       quality: recs.length ? Math.round((recs.reduce((a, e) => a + e.quality, 0) / recs.length) * 10) / 10 : 0,
-      frequencies: freqs.length, busiest: freqs.length ? freqs[0].freq_khz : null,
+      frequencies: freqs.length, busiest: freqs.length ? freqs[0].freq_khz : null, busiest_hz: freqs.length ? freqs[0].freq_hz : null,
     },
     frequencies: freqs, per_day: perDay, per_hour: perHour, per_weekday: perWeekday,
   };
@@ -885,7 +908,7 @@ function live(since = Infinity) {
     solo_band: sim.solo, schedule_active: activeIndices(st.config), uncovered: uncovered(), clock: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
     spectrum: spectrum(), log: log.filter((e) => e.id > since), audio_rate: RATE,
     demo_birdie: !!(primary && primary.src.birdie),
-    addon: ax.running || '', addons: ax.running ? [{ id: ax.running, receiver: 0 }] : [], addon_since: ax.since, notify_seq: ax.seq, schedule_now: axScheduleNow(),
+    addon: ax.running || '', addons: ax.running ? [{ id: ax.running, receiver: 0 }] : [], addon_tuning: ax.running ? axLiveTuning(ax.running) : null, addon_since: ax.since, notify_seq: ax.seq, schedule_now: axScheduleNow(),
     update: '',     // the demo always is the newest version
   };
 }
@@ -894,11 +917,11 @@ function live(since = Infinity) {
 function settings() {
   return {
     version: FX.version, config: st.config, channels: st.channels, blacklist: st.blacklist, presets: st.presets,
-    // Like Controller.devices(): the network entry carries the typed address while it is the chosen one, or the UI loses it.
-    devices: DEVICES.map((d) => ({ driver: d.driver, args: d.driver === 'rtl_tcp' && st.config.device.driver === 'rtl_tcp' ? st.config.device.device_args || '' : '', label: tr(d.label), rate: d.rate })),
+    // Like Controller.devices(): network entries carry the typed address while chosen, or the UI loses it.
+    devices: DEVICES.map((d) => ({ driver: d.driver, args: (d.driver === 'rtl_tcp' || d.driver === 'spyserver') && st.config.device.driver === d.driver ? st.config.device.device_args || '' : '', label: tr(d.label), rate: d.rate })),
     languages: FX.languages,
     capabilities: { demo: true, addon_messages: true, ffmpeg: true, transcription_installed: true, digital: false, platform: 'linux', autostart: null,
-      soapy: false, usb_seen: [], native: { hackrf: false, airspy: false, sdrplay: { loads: false, version: '', error: '' } } },
+      soapy: false, usb_seen: [], native: { hackrf: false, airspy: false, airspyhf: false, hydrasdr: false, bladerf: false, plutosdr: false, sdrplay: { loads: false, version: '', error: '' } } },
     curated: FX.curated, mode: 'local', password_set: false,
   };
 }
@@ -1090,6 +1113,7 @@ function axValue(spec, r, now) {
 }
 function axSensor(dev, r, now) {
   const ev = clone(dev.event);
+  if (!ev.freq_hz) ev.freq_hz = (ev.model === 'Toyota' || ev.model === 'Fineoffset-WH51') ? 868300000 : 433920000;
   for (const [key, spec] of Object.entries(dev.gen)) {
     const v = axValue(spec, r, now);
     if (key in ev.fields) ev.fields[key] = v;
@@ -1219,8 +1243,68 @@ function axPublish(addon, pair, ts) {
 }
 
 // A week of past traffic and the last hours as messages, so Messages and Statistics have something to show from the first visit.
+function axWmbusMeter(ts, originTs) {
+  const base = (FX.addons.wmbus && FX.addons.wmbus[0]) || null;
+  if (!base) return null;
+  const ev = clone(base.event);
+  const meters = (st.config.addons.options && st.config.addons.options.wmbusmeters && st.config.addons.options.wmbusmeters.meters) || [];
+  const first = meters[0];
+  if (first) {
+    if (first.name) ev.model = first.name;
+    if (first.id) ev.device_id = first.id;
+  }
+  ev.freq_hz = 868950000;
+  // Realistic household water consumption: stepped ~0.005..0.025 m3 bursts during daytime hours.
+  const elapsedHours = Math.max(0, (ts - originTs) / 3600);
+  const day = Math.floor(elapsedHours / 24), h = elapsedHours % 24;
+  const diurnal = h < 6 ? 0.0 : h < 9 ? (h - 6) * 0.015 : h < 18 ? 0.045 + (h - 9) * 0.004 : h < 22 ? 0.081 + (h - 18) * 0.012 : 0.129;
+  const total = +(141.400 + day * 0.130 + diurnal).toFixed(3);
+  const rTotal = (ev.readings || []).find((x) => x.key === 'total_m3');
+  if (rTotal) rTotal.value = total;
+  if (ev.fields) ev.fields.total_m3 = total;
+  return [ev, `${ev.model} #${ev.device_id}: ${total.toFixed(3)} m³`];
+}
+const AX_RTL433_BANDS = { '433': [433.92], '868': [868.3], wmbus: [868.95], '315': [315.0], '345': [345.0], '915': [915.0], '433+868': [433.92, 868.3] };
+function axLiveTuning(id) {
+  const now = Date.now() / 1000;
+  if (id === 'wmbusmeters') {
+    return { active_freqs_hz: [868950000], all_freqs_hz: [868950000], center_hz: 868950000, window_index: 0, window_count: 1, hop_s: 0, next_hop_in_s: 0 };
+  }
+  if (id === 'vdl2') {
+    const fs = (st.config.addons.vdl2_frequencies_hz || [136725000, 136975000]).map(Number);
+    const center = fs.length ? Math.round((Math.min(...fs) + Math.max(...fs)) / 2) : 136975000;
+    return { active_freqs_hz: fs, all_freqs_hz: fs, center_hz: center, window_index: 0, window_count: fs.length ? 1 : 0, hop_s: 0, next_hop_in_s: 0 };
+  }
+  const opts = (st.config.addons.options && st.config.addons.options.rtl_433) || {};
+  const bands = Array.isArray(opts.bands) ? opts.bands : ['433'];
+  const mhz = [];
+  for (const b of bands) for (const f of (AX_RTL433_BANDS[b] || [])) if (!mhz.includes(f)) mhz.push(f);
+  for (const tok of String(opts.custom_mhz || '').split(/[\s,;]+/).filter(Boolean)) {
+    const f = Number(tok.replace(',', '.'));
+    if (Number.isFinite(f) && f >= 10 && f <= 6000 && !mhz.includes(f)) mhz.push(f);
+  }
+  const allHz = (mhz.length ? mhz : [433.92]).map((f) => Math.round(f * 1e6)).sort((a, b) => a - b);
+  // Group nearby channels within 75% of the active receiver's capture width into one simultaneous DDC window.
+  const maxSpan = Math.max(1.8e6, (st.config.device.sample_rate_hz || 2.4e6) * 0.75);
+  const wins = [];
+  for (const f of allHz) {
+    const w = wins[wins.length - 1];
+    if (w && f - w[0] <= maxSpan) w.push(f);
+    else wins.push([f]);
+  }
+  const hop = Math.max(5, Number(opts.hop_s) || 30);
+  const elapsed = Math.max(0, now - (ax.since || now));
+  const idx = wins.length > 1 ? Math.floor(elapsed / hop) % wins.length : 0;
+  const active = wins[idx] || [];
+  const center = active.length ? Math.round((active[0] + active[active.length - 1]) / 2) : 0;
+  const rem = wins.length > 1 ? Math.max(0, Math.ceil(hop - (elapsed % hop))) : 0;
+  return { active_freqs_hz: active, all_freqs_hz: allHz, center_hz: center, window_index: idx, window_count: wins.length, hop_s: hop, next_hop_in_s: rem };
+}
+
 function axSeed() {
   const now = Date.now() / 1000, r = axRng(20261116);
+  const origin = Math.floor(now / 3600) * 3600 - AX_HISTORY_DAYS * 86400;
+  ax.origin = origin;
   const traffic = (hour) => { const h = (hour / 3600) % 24; return 0.3 + 0.7 * Math.max(0, Math.sin((Math.PI * (h - 4)) / 16)); };
   const keepFrom = now - 3 * 3600;
   const add = (addon, pair, ts) => {     // history goes straight to the statistics; only the last hours become messages
@@ -1228,7 +1312,7 @@ function axSeed() {
     axRecord(e);
     if (ts >= keepFrom && !(e.kind === 'vdl2' && e.layer === 'link')) { e.id = ax.nextId++; ax.ring.push(e); }
   };
-  for (let t = Math.floor(now / 3600) * 3600 - AX_HISTORY_DAYS * 86400; t < now; t += 3600) {
+  for (let t = origin; t < now; t += 3600) {
     const f = traffic(t), end = Math.min(t + 3600, now);
     const times = (perHour) => Array.from({ length: Math.round(perHour * f * (0.7 + r() * 0.6)) }, () => t + r() * (end - t)).sort((a, b) => a - b);
     times(16).forEach((ts) => add('acars', axAcars(r, ts), ts));
@@ -1242,6 +1326,11 @@ function axSeed() {
     const night = hourOfDay >= 22 || hourOfDay < 2, lastRun = t > now - 3 * 3600 && t < now - 1.2 * 3600;
     const limit = Math.min(end, now - 1.2 * 3600);       // the last run ended a while ago
     if (night || lastRun) for (const dev of axSensors()) for (let ts = t + r() * dev.every; ts < limit; ts += dev.every * (0.85 + r() * 0.3)) add('rtl_433', axSensor(dev, r, ts), ts);
+    // Home water meter (wM-Bus): a few readings per hour across the week so Statistics shows usage & hourly chart.
+    for (let ts = t + 600 + r() * 300; ts < end; ts += 1800) {
+      const m = axWmbusMeter(ts, origin);
+      if (m) add('wmbusmeters', m, ts);
+    }
   }
   ax.ring.sort((a, b) => a.ts - b.ts);
   ax.ring.forEach((e) => { e.id = ax.nextId++; });
@@ -1272,6 +1361,21 @@ function axTick(now) {
       if (ax.next[i] === undefined) ax.next[i] = now + r() * Math.min(dev.every, 12);
       if (now >= ax.next[i]) { axPublish('rtl_433', axSensor(dev, r, now), now); ax.next[i] = now + dev.every * (0.85 + r() * 0.3); }
     });
+    const rOpts = (st.config.addons.options && st.config.addons.options.rtl_433) || {};
+    const wMeters = (st.config.addons.options && st.config.addons.options.wmbusmeters && st.config.addons.options.wmbusmeters.meters) || [];
+    const hasWmbus = wMeters.length > 0 && ((Array.isArray(rOpts.bands) && rOpts.bands.includes('wmbus')) || /\b868[.,]95\b/.test(String(rOpts.custom_mhz || '')));
+    if (hasWmbus && r() < dt / 18) {
+      const m = axWmbusMeter(now, ax.origin || (now - 7 * 86400));
+      if (m) axPublish('rtl_433', m, now);
+    }
+  }
+  if (ax.running === 'wmbusmeters') {
+    if (ax.next[0] === undefined) ax.next[0] = now + 2 + r() * 4;
+    if (now >= ax.next[0]) {
+      const m = axWmbusMeter(now, ax.origin || (now - 7 * 86400));
+      if (m) axPublish('wmbusmeters', m, now);
+      ax.next[0] = now + 8 + r() * 6;
+    }
   }
 }
 
@@ -1279,6 +1383,10 @@ function axRun(id, byTimer = false) {
   const spec = FX.addons.status.find((s) => s.id === id);
   if (!spec || spec.kind !== 'external') throw new Error('No such add-on');
   if (ax.running) throw new Error(tr('Another add-on is running - stop it first.'));
+  if (id === 'wmbusmeters') {
+    const meters = (st.config.addons.options && st.config.addons.options.wmbusmeters && st.config.addons.options.wmbusmeters.meters) || [];
+    if (!meters.length) throw new Error(tr('Add at least one meter ID in wM-Bus meters settings first.'));
+  }
   ax.resume = sim.running;
   if (sim.running) stopScanner();
   ax.running = id; ax.since = Date.now() / 1000; ax.next = []; ax.byTimer = byTimer;
@@ -1299,13 +1407,18 @@ function axSchedule() {
   if (ax.running && ax.byTimer && ax.running !== wanted) axStop(true);
 }
 
+const AX_EXT_BIN = { vdl2: '/usr/bin/dumpvdl2', rtl_433: '/usr/bin/rtl_433', wmbusmeters: '/usr/bin/wmbusmeters' };
 function axStatus() {
   const a = st.config.addons;
   return FX.addons.status.map((s) => {
     const ext = s.kind === 'external';
-    return { ...s, summary: tr(s.summary), license: tr(s.license), enabled: a.enabled.includes(s.id), installed: true, program: ext ? `/usr/bin/${s.id === 'vdl2' ? 'dumpvdl2' : 'rtl_433'}` : '',
+    const opts = { ...s.options, ...(a.options[s.id] || {}) };
+    if (s.id === 'wmbusmeters' && Array.isArray(opts.meters)) {
+      opts.meters = opts.meters.map((m) => ({ ...m, key: m.key ? AX_MASK : '', key_set: !!m.key }));
+    }
+    return { ...s, summary: tr(s.summary), license: tr(s.license), enabled: a.enabled.includes(s.id), installed: true, program: ext ? (AX_EXT_BIN[s.id] || `/usr/bin/${s.id}`) : '',
       running: ax.running === s.id, frequencies: AX_FIELD[s.id] ? [...a[AX_FIELD[s.id]]] : [], receiver: a.receivers[s.id] ?? (ext ? 0 : -1),
-      options: { ...s.options, ...(a.options[s.id] || {}) }, path: a.paths[s.id] || '', extra_args: a.extra_args[s.id] || '', install_hint: '', managed: false,
+      options: opts, path: a.paths[s.id] || '', extra_args: a.extra_args[s.id] || '', install_hint: '', managed: false,
       can_install: false, install: null, stats: { slots: 0, events: 0, ...(ax.counts[s.id] || {}) }, error: '' };
   });
 }
@@ -1319,7 +1432,36 @@ function axConfigure(id, patch) {
   if ('frequencies' in patch && AX_FIELD[id]) a[AX_FIELD[id]] = [...new Set(patch.frequencies.map(Math.round).filter((f) => f >= 1e6 && f <= 6e9))].sort((x, y) => x - y);
   if ('options' in patch && spec.options && Object.keys(spec.options).length) {
     const known = Object.keys(spec.options), out = { ...(a.options[id] || {}) };
-    for (const [k, v] of Object.entries(patch.options)) if (known.includes(k)) out[k] = v;
+    const prevMeters = new Map(((out.meters) || []).map((m) => [String(m.id || '').toLowerCase(), m]));
+    for (const [k, v] of Object.entries(patch.options)) {
+      if (!known.includes(k)) continue;
+      if (id === 'wmbusmeters' && k === 'meters' && Array.isArray(v)) {
+        const seen = new Set();
+        const cleaned = [];
+        for (const m of v) {
+          const mid = String(m.id || '').trim().toLowerCase();
+          if (!/^[0-9a-f]{4,16}$/.test(mid)) throw new Error('Meter ID must be 4-16 hex characters.');
+          if (seen.has(mid)) throw new Error(`Duplicate meter ID: ${mid}`);
+          seen.add(mid);
+          const drv = String(m.driver || 'auto').trim() || 'auto';
+          if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(drv)) throw new Error(`Invalid driver: ${drv}`);
+          const prev = prevMeters.get(mid);
+          const rawKey = String(m.key || '').trim();
+          let key = '';
+          if (rawKey === AX_MASK) {
+            if (!prev || !prev.key) throw new Error('Enter the 32-hex AES key (or leave empty).');
+            key = prev.key;
+          } else if (rawKey && rawKey.toUpperCase() !== 'NOKEY') {
+            if (!/^[0-9a-fA-F]{32}$/.test(rawKey)) throw new Error('AES key must be 32 hex characters (or empty).');
+            key = rawKey.toLowerCase();
+          }
+          cleaned.push({ name: String(m.name || '').replace(/^-+/, '').trim() || 'Meter', id: mid, driver: drv, key });
+        }
+        out[k] = cleaned;
+      } else {
+        out[k] = v;
+      }
+    }
     a.options = { ...a.options, [id]: out };
   }
   if ('receiver' in patch) a.receivers = { ...a.receivers, [id]: +patch.receiver };
