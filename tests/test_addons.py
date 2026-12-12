@@ -251,6 +251,15 @@ class HubTest(unittest.TestCase):
         got2 = reloaded.since(0, limit=10)
         rare_vals = [e["fields"]["volume_m3"] for e in got2 if e.get("device_id") == "01133593"]
         self.assertEqual(rare_vals, [0.047, 0.051])
+        # LRU cap prevents unbounded RAM / since(0) growth from passing one-off sensors (e.g. TPMS).
+        from unittest import mock
+        from falconsdr.addons import events as ev_mod
+        with mock.patch.object(ev_mod, "_MAX_TRACKED_SENSORS", 4):
+            capped = EventHub(None, keep_days=7, ring=10)
+            for i in range(10):
+                capped.publish("rtl_433", {"kind": "sensor", "model": "TPMS", "device_id": f"car{i}", "channel": None, "fields": {}}, f"car{i}")
+            self.assertEqual(len(capped._sensor_history), 4)
+            self.assertEqual([k[2] for k in capped._sensor_history], ["car6", "car7", "car8", "car9"])
 
 
 class ManagerTest(unittest.TestCase):
@@ -701,6 +710,18 @@ class OptionsTest(unittest.TestCase):
         argv, _ = m._argv("rtl_433", "/x/rtl_433", {"driver": "auto", "device_args": ""})
         self.assertNotIn("autolevel", argv)
         self.assertEqual(argv[-2:], ["-Y", "classic"])
+        m.configure("rtl_433", {"extra_args": "-Yclassic"})
+        argv, _ = m._argv("rtl_433", "/x/rtl_433", {"driver": "auto", "device_args": ""})
+        self.assertNotIn("autolevel", argv)
+        # Mux runner path also gets -Y autolevel -Y magest by default and respects -Yclassic.
+        m.configure("rtl_433", {"extra_args": "", "options": {"bands": ["wmbus", "868"]}})
+        factory, _ = m._runner_spec("rtl_433", "/x/rtl_433", {"driver": "auto", "device_args": ""})
+        mux = factory(lambda *_a: None, lambda *_a: None)
+        self.assertIn("autolevel", mux._child_flags)
+        self.assertIn("magest", mux._child_flags)
+        m.configure("rtl_433", {"extra_args": "-Yclassic"})
+        factory2, _ = m._runner_spec("rtl_433", "/x/rtl_433", {"driver": "auto", "device_args": ""})
+        self.assertNotIn("autolevel", factory2(lambda *_a: None, lambda *_a: None)._child_flags)
         m.configure("rtl_433", {"extra_args": "", "options": {"band": "custom", "custom_mhz": "868,95 915"}})
         argv, _ = m._argv("rtl_433", "/x/rtl_433", {"driver": "auto", "device_args": ""})
         self.assertIn("868.95M", argv)

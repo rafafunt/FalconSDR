@@ -75,13 +75,8 @@ class Recording:
 
     @property
     def freq_label(self) -> str:
-        if self.freq_hz == 0:
-            return tr("Manual recording")
-        if self.freq_hz % 100:
-            return f"{self.freq_mhz:.5f} MHz"
-        if self.freq_hz % 1000:
-            return f"{self.freq_mhz:.4f} MHz"
-        return f"{self.freq_mhz:.3f} MHz"
+        from falconsdr.playback.organizer import format_freq_label
+        return format_freq_label(self.freq_hz)
 
     @property
     def size_bytes(self) -> int:

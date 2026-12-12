@@ -22,12 +22,16 @@ collect_native_libs() {
       echo "WARNING: $lib not found - this build will not carry it (HackRF/Airspy then need the system library)" >&2
     fi
   done
-  # Bundle system librtlsdr.so.0 as well when the build machine carries one with RTL-SDR Blog V4L support (2.0.3+, issue #20);
-  # older build containers fall back to pyrtlsdrlib while sdr_backend.py still prefers a newer /usr/local/lib on the user's host.
-  path="$(awk '$1 == "librtlsdr.so.0" {print $NF; exit}' "$cache")"
-  if [ -n "$path" ] && grep -qa "Blog V4L" "$path" 2>/dev/null; then
-    NATIVE_ARGS+=(--add-binary "$path:.")
-  fi
+  # Bundle system librtlsdr (.so.2 on osmocom 2.0.x, .so.0 on rtl-sdr-blog forks) when the build machine carries
+  # one with RTL-SDR Blog V4L support (issue #20); older containers fall back to pyrtlsdrlib while sdr_backend.py
+  # still prefers a newer /usr/local/lib on the user's host.
+  for lib in librtlsdr.so.2 librtlsdr.so.0; do
+    path="$(awk -v l="$lib" '$1 == l {print $NF; exit}' "$cache")"
+    if [ -n "$path" ] && grep -qa "Blog V4L" "$path" 2>/dev/null; then
+      NATIVE_ARGS+=(--add-binary "$path:.")
+      break
+    fi
+  done
   rm -f "$cache"
 }
 

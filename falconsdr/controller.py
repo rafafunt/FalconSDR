@@ -28,6 +28,7 @@ from .audio_transcode import ffmpeg_available
 from .config import CONFIG_DIR, DEFAULT_RECORDINGS_DIR, AppConfig, ScheduleEntry, VfoRangeConfig, _from_dict
 from .models import BlacklistEntry, Channel, Modulation, snap_airband_hz
 from .playback.index import Library
+from .playback.organizer import lookup_freq_name
 from .playback.transcription_availability import is_transcription_installed
 from . import sdr_native
 from .addons.manager import AddonManager
@@ -175,7 +176,7 @@ class Controller:
         self.addons.hub.on_event = self.notifier.on_message
         self.addons.on_failed = lambda _id, why: self.notifier.on_system("addon_failed", why, _id)
         self.library.on_transcript = lambda freq_hz, text, rel, status: self.notifier.on_transcript(
-            freq_hz, text, str(self.library.root / rel), rel, status, self.freq_names().get(round(freq_hz / 1000), ""))
+            freq_hz, text, str(self.library.root / rel), rel, status, lookup_freq_name(self.freq_names(), freq_hz))
         self._held: set[int] = set()            # receivers an external add-on holds (antenna_range.device_ranges reads it)
         self.config._held_dongles = self._held
         self._addon_dongles: dict[str, int] = {}     # running external add-on -> the receiver it holds
@@ -218,11 +219,15 @@ class Controller:
 
     # -- helpers used by the library ----------------------------------------
     def freq_names(self) -> dict[int, str]:
-        names = {round(c.freq_hz / 1000): c.name for c in self.channels if c.name}
-        # Filenames keep whole kHz and the same carrier lands ±1 kHz apart (130.874/130.875).
-        for khz, name in list(names.items()):
-            names.setdefault(khz - 1, name)
-            names.setdefault(khz + 1, name)
+        names = {c.freq_hz: c.name for c in self.channels if c.name}
+        # Legacy pre-#21 whole-kHz filenames (and ±1 kHz drift like 130.874/130.875) use kHz keys
+        # so exact sub-kHz channels never overwrite each other.
+        for c in self.channels:
+            if c.name:
+                khz = round(c.freq_hz / 1000)
+                names.setdefault(khz, c.name)
+                names.setdefault(khz - 1, c.name)
+                names.setdefault(khz + 1, c.name)
         return names
 
     def open_recording_paths(self) -> set[Path]:
@@ -560,7 +565,7 @@ class Controller:
             rel = self.library.relative(Path(path))
         except ValueError:
             rel = ""
-        self.notifier.on_recording(parsed.freq_hz, names.get(parsed.freq_khz, ""), str(path), rel)
+        self.notifier.on_recording(parsed.freq_hz, lookup_freq_name(names, parsed.freq_hz), str(path), rel)
 
     def _on_spectrum(self, k: int, freqs: Any, db: Any, trigger_dbfs: float, custom: bool) -> None:
         if k != self._audible:
@@ -779,7 +784,7 @@ class Controller:
             names = self.freq_names()
             history = []
             for ts, e in self.library.recent_events(since):
-                e["name"] = names.get(round(e["freq_hz"] / 1000), "")
+                e["name"] = lookup_freq_name(names, e["freq_hz"])
                 if source == "transcript":
                     if not e.get("transcript"):
                         continue

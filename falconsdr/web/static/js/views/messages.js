@@ -394,12 +394,12 @@ export function messagesView(root) {
       if (r.events.length) {
         const all = rows.concat(r.events);
         if (all.length > MAX_ROWS * 3) {
-          // Keep up to 20 distinct value transitions per sensor even if a chatty neighbour floods the tail.
+          // Keep up to 20 distinct value transitions per sensor (capped overall so passing TPMS IDs can't grow rows unbounded).
           const tail = all.slice(-MAX_ROWS * 3);
           const perSensor = new Map();
           for (const e of all.slice(0, all.length - tail.length)) {
             if (e.kind !== 'sensor') continue;
-            const k = `${e.addon}|${deviceName(e)}|${e.model}`;
+            const k = `${e.addon}|${deviceName(e)}`;
             const hist = perSensor.get(k) || [];
             const sig = sensorSig(e);
             if (hist.length >= 2 && sensorSig(hist[hist.length - 1]) === sig && sensorSig(hist[hist.length - 2]) === sig) {
@@ -410,7 +410,7 @@ export function messagesView(root) {
             }
             perSensor.set(k, hist);
           }
-          const saved = [...perSensor.values()].flat().sort((a, b) => a.id - b.id);
+          const saved = [...perSensor.values()].flat().sort((a, b) => a.id - b.id).slice(-MAX_ROWS);
           rows = [...saved, ...tail];
         } else {
           rows = all;

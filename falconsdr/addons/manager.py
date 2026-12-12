@@ -519,6 +519,12 @@ class AddonManager:
         ids = sorted({p["id"] for p in known if p["default"]} | set(opts["extra_decoders"]))
         return [x for n in ids for x in ("-R", str(n))]
 
+    @staticmethod
+    def _rtl433_autolevel(extra: list[str]) -> list[str]:
+        # Auto-adjust the pulse detector floor to the real noise floor (-Y autolevel needs -Y magest so it doesn't stall);
+        # skipped if the user passed any -Y flag (either "-Y classic" or "-Yclassic") in extra_args.
+        return [] if any(a.startswith("-Y") for a in extra) else ["-Y", "autolevel", "-Y", "magest"]
+
     def _argv(self, addon_id: str, program: str, device: dict):
         cfg = self._config.addons
         opts = clean_options(addon_id, cfg.options.get(addon_id, {}), {})
@@ -548,9 +554,7 @@ class AddonManager:
         sample = ["-s", rate] if rate else []
         decoders = self._rtl433_decoders(program, opts)
         allow = bool(opts["remotes"])
-        # Auto-adjust the pulse detector floor to the real noise floor (-Y autolevel needs -Y magest so it doesn't stall);
-        # skipped if the user passed their own -Y in extra_args.
-        autolevel = [] if "-Y" in extra else ["-Y", "autolevel", "-Y", "magest"]
+        autolevel = self._rtl433_autolevel(extra)
         # "-F log" as well: without it rtl_433 says nothing about why it failed
         return ([program, "-F", "json", "-F", "log", *self._device_args(addon_id, device), *band, *sample, *gain, *ppm, *units, *autolevel, *decoders, *extra],
                 self._rtl433_parser(allow))
@@ -575,7 +579,7 @@ class AddonManager:
                 units = [] if opts["units"] == "native" else ["-C", opts["units"]]
                 decoders = self._rtl433_decoders(program, opts)
                 allow = bool(opts["remotes"])
-                autolevel = [] if "-Y" in extra else ["-Y", "autolevel", "-Y", "magest"]
+                autolevel = self._rtl433_autolevel(extra)
                 child_flags = [*units, *autolevel, *decoders, *extra]
                 factory = lambda on_line, on_exit: Rtl433MuxRunner(  # noqa: E731
                     program, device, freqs, hop_s=int(opts["hop_s"]), gain=opts["gain"],
@@ -594,7 +598,7 @@ class AddonManager:
             raise RuntimeError(tr("{name} is not installed.").format(name=spec.name))
         argv, parse = self._runner_spec(addon_id, program, device)
         run_meta: dict = {}
-        if addon_id == "rtl_433":
+        if addon_id == "rtl_433" and not callable(argv):
             opts = clean_options("rtl_433", self._config.addons.options.get("rtl_433", {}), {})
             run_meta = {"freqs_hz": [int(round(f * 1_000_000)) for f in self._rtl433_freqs(opts)], "hop_s": max(1, int(opts["hop_s"]))}
         with self._lock:
