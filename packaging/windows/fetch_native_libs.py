@@ -52,13 +52,23 @@ _NOTE = (
 )
 
 
-def _download(name: str, sha256: str) -> bytes:
-    with urllib.request.urlopen(_BASE + name, timeout=120) as r:
+# RTL-SDR Blog V4 + V4 Lite (V4L) driver (issue #20): pyrtlsdrlib ships librtlsdr 0.9 from March 2024,
+# which predates the V4L (R828S) by two years. V1.4.1 adds V4L and pyrtlsdr symbol compatibility.
+_RTLSDR_URL = "https://github.com/rtlsdrblog/rtl-sdr-blog/releases/download/V1.4.1/Release.zip"
+_RTLSDR_SHA256 = "33d843f872ff317a43cb95300d011aa44a78ca9cfc1578f40a9b91fa90b88ea5"
+
+
+def _download_url(url: str, sha256: str, label: str) -> bytes:
+    with urllib.request.urlopen(url, timeout=120) as r:
         data = r.read()
     got = hashlib.sha256(data).hexdigest()
     if got != sha256:
-        raise SystemExit(f"{name}: SHA-256 is {got}, expected {sha256} - refusing to use it")
+        raise SystemExit(f"{label}: SHA-256 is {got}, expected {sha256} - refusing to use it")
     return data
+
+
+def _download(name: str, sha256: str) -> bytes:
+    return _download_url(_BASE + name, sha256, name)
 
 
 def _package_files(data: bytes):
@@ -90,6 +100,17 @@ def fetch(out: Path) -> None:
         licences.append(f"{what}  ({dll})\nLicence: {licence}\nSource: {source}\nBinary: conda-forge, {name}\n\n"
                         + "\n".join(texts) + "\n" + "-" * 78 + "\n\n")
         print(f"{dll}: {(out / dll).stat().st_size} bytes ({what})")
+    with zipfile.ZipFile(io.BytesIO(_download_url(_RTLSDR_URL, _RTLSDR_SHA256, "rtl-sdr-blog V1.4.1"))) as z:
+        rtlsdr_bytes = z.read("x64/rtlsdr.dll")
+    (out / "rtlsdr.dll").write_bytes(rtlsdr_bytes)
+    licences.append(
+        "librtlsdr / rtl-sdr-blog V1.4.1  (rtlsdr.dll)\n"
+        "Licence: GPL-2.0-or-later\n"
+        "Source: https://github.com/rtlsdrblog/rtl-sdr-blog\n"
+        "Binary: rtl-sdr-blog V1.4.1 Release.zip (x64/rtlsdr.dll)\n\n"
+        + "-" * 78 + "\n\n"
+    )
+    print(f"rtlsdr.dll: {(out / 'rtlsdr.dll').stat().st_size} bytes (rtl-sdr-blog V1.4.1)")
     (out / "LICENSES.txt").write_text("".join(licences), encoding="utf-8")
 
 

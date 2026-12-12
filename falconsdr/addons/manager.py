@@ -305,9 +305,12 @@ class AddonManager:
             return {"addon": aid, **info}
         cfg = self._config.addons
         if aid == "rtl_433":
-            opts = clean_options("rtl_433", cfg.options.get("rtl_433", {}), {})
-            freqs_hz = [int(round(f * 1_000_000)) for f in self._rtl433_freqs(opts)]
-            hop_s = max(1, int(opts["hop_s"]))
+            freqs_hz = list(run.get("freqs_hz") or ())
+            hop_s = max(1, int(run.get("hop_s") or 1))
+            if not freqs_hz:
+                opts = clean_options("rtl_433", cfg.options.get("rtl_433", {}), {})
+                freqs_hz = [int(round(f * 1_000_000)) for f in self._rtl433_freqs(opts)]
+                hop_s = max(1, int(opts["hop_s"]))
             active = freqs_hz[:1]
             idx = 0
             if len(freqs_hz) > 1:
@@ -509,14 +512,12 @@ class AddonManager:
         sample = ["-s", rate] if rate else []
         decoders = self._rtl433_decoders(program, opts)
         allow = bool(opts["remotes"])
-        wmbus_prog = self.program("wmbusmeters")
+        # Auto-adjust the pulse detector floor to the real noise floor (-Y autolevel needs -Y magest so it doesn't stall);
+        # skipped if the user passed their own -Y in extra_args.
+        autolevel = [] if "-Y" in extra else ["-Y", "autolevel", "-Y", "magest"]
         # "-F log" as well: without it rtl_433 says nothing about why it failed
-        return ([program, "-F", "json", "-F", "log", *self._device_args(addon_id, device), *band, *sample, *gain, *ppm, *units, *decoders, *extra],
-                lambda line: parse_rtl_433(
-                    line, allow,
-                    wmbus_program=wmbus_prog,
-                    wmbus_meters=clean_options("wmbusmeters", cfg.options.get("wmbusmeters", {}), {})["meters"] if wmbus_prog else None,
-                ))
+        return ([program, "-F", "json", "-F", "log", *self._device_args(addon_id, device), *band, *sample, *gain, *ppm, *units, *autolevel, *decoders, *extra],
+                self._rtl433_parser(allow))
 
     def _rtl433_parser(self, allow: bool):
         cfg = self._config.addons
@@ -538,7 +539,8 @@ class AddonManager:
                 units = [] if opts["units"] == "native" else ["-C", opts["units"]]
                 decoders = self._rtl433_decoders(program, opts)
                 allow = bool(opts["remotes"])
-                child_flags = [*units, *decoders, *extra]
+                autolevel = [] if "-Y" in extra else ["-Y", "autolevel", "-Y", "magest"]
+                child_flags = [*units, *autolevel, *decoders, *extra]
                 factory = lambda on_line, on_exit: Rtl433MuxRunner(  # noqa: E731
                     program, device, freqs, hop_s=int(opts["hop_s"]), gain=opts["gain"],
                     ppm=int(opts["ppm"]), explicit_rate=opts["sample_rate"],
@@ -555,11 +557,15 @@ class AddonManager:
         if program is None:
             raise RuntimeError(tr("{name} is not installed.").format(name=spec.name))
         argv, parse = self._runner_spec(addon_id, program, device)
+        run_meta: dict = {}
+        if addon_id == "rtl_433":
+            opts = clean_options("rtl_433", self._config.addons.options.get("rtl_433", {}), {})
+            run_meta = {"freqs_hz": [int(round(f * 1_000_000)) for f in self._rtl433_freqs(opts)], "hop_s": max(1, int(opts["hop_s"]))}
         with self._lock:
             if addon_id in self._runs:
                 raise RuntimeError(tr("{name} is already running.").format(name=spec.name))
             self.last_error = ""
-            self._runs[addon_id] = {"runner": None, "since": time.time(), "cancelled": False, "timer": None}
+            self._runs[addon_id] = {"runner": None, "since": time.time(), "cancelled": False, "timer": None, **run_meta}
         # The dongle that the scanner just closed is not free for a moment (usb_claim_interface -6): the same
         # cooldown the backends keep between a close and the next open.
         SoapyBackend._wait_for_reopen_cooldown()

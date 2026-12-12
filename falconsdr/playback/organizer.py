@@ -18,14 +18,32 @@ logger = logging.getLogger(__name__)
 _NAME_RE = re.compile(FILENAME_REGEX)
 
 
+def format_freq_tag(freq_hz: int | float) -> str:
+    """Filename frequency tag in kHz: whole integer when exact (121500), trimmed
+    fractional kHz otherwise (140237.5, 446006.25). 0 -> 'session' (gotcha 19)."""
+    hz = round(freq_hz)
+    if hz <= 0:
+        return "session"
+    if hz % 1000 == 0:
+        return str(hz // 1000)
+    return f"{hz / 1000:.3f}".rstrip("0").rstrip(".")
+
+
 @dataclass
 class ParsedName:
     dt_local: datetime
     freq_khz: int
+    freq_hz: int = 0
+
+    def __post_init__(self) -> None:
+        if not self.freq_hz and self.freq_khz:
+            self.freq_hz = self.freq_khz * 1000
+        elif self.freq_hz and not self.freq_khz:
+            self.freq_khz = round(self.freq_hz / 1000)
 
 
 def parse_filename(name: str) -> ParsedName | None:
-    """Extracts the date/time (local time) and frequency (kHz) from a
+    """Extracts the date/time (local time) and frequency (Hz / rounded kHz) from a
     filename. Microseconds (see FILENAME_REGEX) are optional - filenames
     from before that change still parse, just with zero microseconds."""
     m = _NAME_RE.match(name)
@@ -42,8 +60,13 @@ def parse_filename(name: str) -> ParsedName | None:
     # freq is None for a "..._session.wav" name (manual/"Single File" mode -
     # see FILENAME_REGEX's own comment) - no single fixed frequency, so
     # MANUAL_FREQ_KHZ (0, never a real radio frequency) stands in for it.
-    freq_khz = int(freq) if freq is not None else MANUAL_FREQ_KHZ
-    return ParsedName(dt_local=dt_local, freq_khz=freq_khz)
+    if freq is None:
+        freq_hz = 0
+        freq_khz = MANUAL_FREQ_KHZ
+    else:
+        freq_hz = round(float(freq) * 1000)
+        freq_khz = round(freq_hz / 1000)
+    return ParsedName(dt_local=dt_local, freq_khz=freq_khz, freq_hz=freq_hz)
 
 
 def organize(root: Path = FALCONSDR_DIR) -> List[Path]:
@@ -77,7 +100,7 @@ def organize(root: Path = FALCONSDR_DIR) -> List[Path]:
                 continue
             # Name already taken by another file - bump the microsecond field so the
             # moved file still matches FILENAME_REGEX and stays visible in the library.
-            tag = "session" if parsed.freq_khz == MANUAL_FREQ_KHZ else str(parsed.freq_khz)
+            tag = format_freq_tag(parsed.freq_hz)
             base_stamp = parsed.dt_local.strftime("%Y-%m-%d_%H-%M-%S")
             us = parsed.dt_local.microsecond
             while dest.exists() and us < 999_999:

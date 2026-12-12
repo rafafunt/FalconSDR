@@ -6,11 +6,12 @@ scipy>=1.11
 # Windows has no system time zone database - zoneinfo needs this package
 # there (on Linux/macOS it's harmless, the system one is used first).
 tzdata
-# RTL-SDR without SoapySDR: pyrtlsdrlib ships a prebuilt librtlsdr (incl.
-# RTL-SDR Blog V4 support) for Windows/macOS/Linux, so the dongle works with
-# pip alone. On Windows the dongle still needs the WinUSB driver (Zadig) -
-# the same one SDR++/SDR# already need.
-pyrtlsdr>=0.3
+# RTL-SDR without SoapySDR: pyrtlsdr (+ pyrtlsdrlib fallback) lets the dongle
+# work with pip alone. When a newer system/user librtlsdr is installed (e.g.
+# 2.0.3+ for RTL-SDR Blog V4 Lite), sdr_backend.py prefers it over pyrtlsdrlib.
+# On Windows the dongle still needs the WinUSB driver (Zadig) - the same one
+# SDR++/SDR# already need.
+pyrtlsdr>=0.5
 pyrtlsdrlib
 #
 # Optional - SoapySDR, for non-RTL-SDR hardware (HackRF, LimeSDR, Airspy,

@@ -57,7 +57,8 @@ export function statsView(root, hash = '') {
       const label = sortedFreqs.length > 50 ? t('Top {n} frequencies', { n: 50 }) : t('Frequencies');
       const grp = h('optgroup', { label });
       topFreqs.forEach((f) => {
-        const name = f.freq_khz === 0 ? t('Manual recording') : `${fmtChannel(f.freq_khz * 1000)} MHz${f.name ? ` · ${f.name}` : ''}`;
+        const hz = f.freq_hz !== undefined ? f.freq_hz : f.freq_khz * 1000;
+        const name = hz === 0 ? t('Manual recording') : `${fmtChannel(hz)} MHz${f.name ? ` · ${f.name}` : ''}`;
         grp.append(opt(f.key, `${name} (${f.count.toLocaleString()})`));
       });
       sel.append(grp);
@@ -108,8 +109,10 @@ export function statsView(root, hash = '') {
     const freqTableHost = h('div.col', { style: { gap: '10px' } });
     const renderFreqTable = () => {
       const q = freqQ.trim().toLowerCase();
+      const fHz = (f) => (f.freq_hz !== undefined ? f.freq_hz : f.freq_khz * 1000);
+      const fKey = (f) => f.key || `freq:${f.freq_khz}`;
       const rows = q
-        ? s.frequencies.filter((f) => `${f.freq_khz ? fmtChannel(f.freq_khz * 1000) : t('Manual recording')} ${f.name || ''}`.toLowerCase().includes(q))
+        ? s.frequencies.filter((f) => `${fHz(f) ? fmtChannel(fHz(f)) : t('Manual recording')} ${f.name || ''}`.toLowerCase().includes(q))
         : s.frequencies;
       const limit = showAllFreqs || q ? rows.length : 100;
       const visible = rows.slice(0, limit);
@@ -119,17 +122,17 @@ export function statsView(root, hash = '') {
             h('thead', h('tr', h('th', t('MHz')), h('th', t('Name')), h('th.num', t('Count')), h('th', t('Quality')), h('th', t('Total time')), h('th', t('Last heard')), h('th', ''))),
             h('tbody', visible.map((f) => h('tr', {
               style: { cursor: 'pointer' },
-              onclick: () => { sessionStorage.setItem('openFreq', `freq:${f.freq_khz}`); location.hash = '#/recordings'; },
+              onclick: () => { sessionStorage.setItem('openFreq', fKey(f)); location.hash = '#/recordings'; },
             },
-            h('td.mono', f.freq_khz ? fmtChannel(f.freq_khz * 1000) : t('Manual recording')),
+            h('td.mono', fHz(f) ? fmtChannel(fHz(f)) : t('Manual recording')),
             h('td', f.name || h('span.faint', '–')),
             h('td.num', f.count.toLocaleString()),
             h('td', qualityBadge(f.quality)),
             h('td.mono', fmtDuration(f.duration)),
             h('td.small.muted', fmtAgo(f.last)),
-            h('td', h('div.actions', selectedFilter === `freq:${f.freq_khz}` ? null : h('button.icon.ghost', {
+            h('td', h('div.actions', selectedFilter === fKey(f) ? null : h('button.icon.ghost', {
               title: t('Show statistics for this frequency'),
-              onclick: (e) => { e.stopPropagation(); selectedFilter = `freq:${f.freq_khz}`; renderFilter(); load(); },
+              onclick: (e) => { e.stopPropagation(); selectedFilter = fKey(f); renderFilter(); load(); },
             }, icon('stats')))))))))
           : h('div.empty', t('Nothing matches these filters.')),
         rows.length > limit

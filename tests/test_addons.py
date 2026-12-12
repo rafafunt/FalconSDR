@@ -232,6 +232,26 @@ class HubTest(unittest.TestCase):
         hub = EventHub(folder, keep_days=7)                        # nothing received today
         self.assertEqual([e["summary"] for e in hub.since(0)], ["three days ago", "yesterday"])
 
+    def test_rare_sensor_survives_chatty_neighbour_in_since_and_across_restart(self) -> None:
+        from pathlib import Path
+        from falconsdr.addons.events import EventHub
+        folder = Path(tempfile.mkdtemp(dir=_HOME))
+        hub = EventHub(folder, keep_days=7, ring=30)
+        rare1 = hub.publish("rtl_433", {"kind": "sensor", "model": "WaterMeter", "device_id": "01133593", "channel": None, "fields": {"volume_m3": 0.047}}, "WaterMeter #01133593 (1)")
+        for i in range(40):                                        # evicts rare1 from ring=30
+            hub.publish("rtl_433", {"kind": "sensor", "model": "Neighbour", "device_id": "2198715e", "channel": None, "fields": {"volume_m3": 0.268}}, f"Neighbour {i}")
+        rare2 = hub.publish("rtl_433", {"kind": "sensor", "model": "WaterMeter", "device_id": "01133593", "channel": None, "fields": {"volume_m3": 0.051}}, "WaterMeter #01133593 (2)")
+        for i in range(15):                                        # overflows limit=10
+            hub.publish("rtl_433", {"kind": "sensor", "model": "Neighbour", "device_id": "2198715e", "channel": None, "fields": {"volume_m3": 0.268}}, f"Neighbour b{i}")
+        got = hub.since(0, limit=10)
+        rare_ids = [e["id"] for e in got if e.get("device_id") == "01133593"]
+        self.assertEqual(rare_ids, [rare1["id"], rare2["id"]])
+        self.assertEqual(len(hub.since(got[-1]["id"], limit=10)), 0)
+        reloaded = EventHub(folder, keep_days=7, ring=30)          # both readings survive restart without duplication
+        got2 = reloaded.since(0, limit=10)
+        rare_vals = [e["fields"]["volume_m3"] for e in got2 if e.get("device_id") == "01133593"]
+        self.assertEqual(rare_vals, [0.047, 0.051])
+
 
 class ManagerTest(unittest.TestCase):
     def _manager(self):
@@ -673,14 +693,29 @@ class OptionsTest(unittest.TestCase):
     def test_rtl_433_flags_follow_the_settings(self) -> None:
         m = self._manager()
         argv, _ = m._argv("rtl_433", "/x/rtl_433", {"driver": "auto", "device_args": ""})
-        self.assertEqual(argv, ["/x/rtl_433", "-F", "json", "-F", "log", "-f", "433.92M"])           # the defaults
+        self.assertEqual(argv, ["/x/rtl_433", "-F", "json", "-F", "log", "-f", "433.92M", "-Y", "autolevel", "-Y", "magest"])
         m.configure("rtl_433", {"options": {"band": "433+868", "hop_s": 45, "gain": "28,5", "ppm": -3, "units": "si"}})
         argv, _ = m._argv("rtl_433", "/x/rtl_433", {"driver": "auto", "device_args": ""})
-        self.assertEqual(argv[5:], ["-f", "433.92M", "-f", "868.3M", "-H", "45", "-g", "28.5", "-p", "-3", "-C", "si"])
-        m.configure("rtl_433", {"options": {"band": "custom", "custom_mhz": "868,95 915"}})
+        self.assertEqual(argv[5:], ["-f", "433.92M", "-f", "868.3M", "-H", "45", "-g", "28.5", "-p", "-3", "-C", "si", "-Y", "autolevel", "-Y", "magest"])
+        m.configure("rtl_433", {"extra_args": "-Y classic"})
+        argv, _ = m._argv("rtl_433", "/x/rtl_433", {"driver": "auto", "device_args": ""})
+        self.assertNotIn("autolevel", argv)
+        self.assertEqual(argv[-2:], ["-Y", "classic"])
+        m.configure("rtl_433", {"extra_args": "", "options": {"band": "custom", "custom_mhz": "868,95 915"}})
         argv, _ = m._argv("rtl_433", "/x/rtl_433", {"driver": "auto", "device_args": ""})
         self.assertIn("868.95M", argv)
         self.assertEqual(argv.count("-f"), 2)
+
+    def test_live_tuning_keeps_started_frequencies_when_bands_change_mid_run(self) -> None:
+        m = self._manager()
+        m.configure("rtl_433", {"options": {"bands": ["wmbus"]}})
+        with m._lock:
+            m._runs["rtl_433"] = {"runner": None, "since": 100.0, "cancelled": False, "timer": None,
+                                  "freqs_hz": [868_950_000], "hop_s": 29}
+        m.configure("rtl_433", {"options": {"bands": ["wmbus", "868"]}})
+        lt = m.live_tuning("rtl_433")
+        self.assertEqual(lt["active_freqs_hz"], [868_950_000])
+        self.assertEqual(lt["all_freqs_hz"], [868_950_000])
 
     def test_vdl2_gets_gain_and_correction_before_the_channels(self) -> None:
         m = self._manager()

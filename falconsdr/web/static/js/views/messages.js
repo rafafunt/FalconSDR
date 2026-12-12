@@ -350,7 +350,28 @@ export function messagesView(root) {
     try {
       const r = await api.get(`/api/addons/events?since=${lastId}`);
       if (r.events.length) {
-        rows = rows.concat(r.events).slice(-MAX_ROWS * 3);
+        const all = rows.concat(r.events);
+        if (all.length > MAX_ROWS * 3) {
+          // Keep up to 20 recent readings per sensor even if a chatty neighbour floods the tail.
+          const tail = all.slice(-MAX_ROWS * 3);
+          const counts = new Map();
+          for (const e of tail) {
+            if (e.kind !== 'sensor') continue;
+            const k = `${e.addon}|${deviceName(e)}|${e.model}`;
+            counts.set(k, (counts.get(k) || 0) + 1);
+          }
+          const saved = [];
+          for (let i = all.length - tail.length - 1; i >= 0; i -= 1) {
+            const e = all[i];
+            if (e.kind !== 'sensor') continue;
+            const k = `${e.addon}|${deviceName(e)}|${e.model}`;
+            const n = counts.get(k) || 0;
+            if (n < 20) { saved.push(e); counts.set(k, n + 1); }
+          }
+          rows = [...saved.reverse(), ...tail];
+        } else {
+          rows = all;
+        }
         lastId = r.events[r.events.length - 1].id;
         const sel = window.getSelection();
         if (sel && !sel.isCollapsed && list.contains(sel.anchorNode)) pendingDraw = true;      // a redraw would drop what is being selected/copied

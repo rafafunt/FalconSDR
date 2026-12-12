@@ -32,7 +32,7 @@ from falconsdr.playback.audio_analysis import ANALYSIS_VERSION, analyze_wav, cle
 from falconsdr.playback.config import APP_DATA_DIR, UTC_TZ
 from falconsdr.playback.favorites_store import FavoritesStore
 from falconsdr.playback.models import MANUAL_FREQ_KHZ, QualityMetrics, Recording, TranscriptionResult
-from falconsdr.playback.organizer import organize, parse_filename
+from falconsdr.playback.organizer import format_freq_tag, organize, parse_filename
 from falconsdr.playback.quality_cache import QualityCache
 from falconsdr.playback.transcription_cache import TranscriptionCache
 
@@ -209,9 +209,10 @@ class Library:
             st = path.stat()
         except OSError:
             return None
+        snapped_hz = snap_airband_hz(parsed.freq_hz)
         rec = Recording(
             path=path, dt_local=parsed.dt_local, dt_utc=parsed.dt_local.astimezone(UTC_TZ),
-            freq_khz=round(snap_airband_hz(parsed.freq_khz * 1000) / 1000), size=st.st_size,
+            freq_khz=round(snapped_hz / 1000), freq_hz=snapped_hz, size=st.st_size,
         )
         rec.key = self._key(path, st)
         rec.quality = self.quality.get(rec.key)
@@ -371,7 +372,7 @@ class Library:
             recs = [(rel, r) for rel, r in self._recs.items() if r.dt_utc.timestamp() >= since and r.freq_khz != MANUAL_FREQ_KHZ]
         out = []
         for rel, r in recs:
-            e = {"freq_hz": r.freq_khz * 1000, "rel": rel}
+            e = {"freq_hz": r.freq_hz, "rel": rel}
             if r.quality is not None and r.quality.readable:
                 e.update(duration=r.quality.duration_sec, speech=r.quality.speech_prob)
             if r.transcript is not None and r.transcript.status in ("ok", "low_confidence"):
@@ -402,7 +403,8 @@ class Library:
             blob = self._blobs.get(rel)
         if blob is None:
             blob = " ".join((
-                f"{rec.freq_khz / 1000:.3f}", airband_channel(rec.freq_khz * 1000, ch833=True), names.get(rec.freq_khz, ""),
+                f"{rec.freq_hz / 1_000_000:.5f}" if rec.freq_hz % 100 else f"{rec.freq_hz / 1_000_000:.4f}",
+                f"{rec.freq_khz / 1000:.3f}", airband_channel(rec.freq_hz, ch833=True), names.get(rec.freq_khz, ""),
                 rec.dt_local.strftime("%Y-%m-%d %H:%M:%S"), rec.dt_utc.strftime("%Y-%m-%d %H:%M"),
                 rec.path.name, rec.transcript_text,
             )).lower()
@@ -414,7 +416,7 @@ class Library:
                 min_quality: float) -> list[tuple[str, Recording]]:
         sel = [s for s in sel if s and s != "all"]
         bands = [tuple(int(x) for x in s[5:].split("-")) for s in sel if s.startswith("band:")]
-        freqs = {int(s[5:]) for s in sel if s.startswith("freq:")}
+        freqs_hz = {round(float(s[5:]) * 1000) for s in sel if s.startswith("freq:")}
         langs = {s[5:] for s in sel if s.startswith("lang:")}
         fav = "fav" in sel
         q = q.strip().lower()
@@ -427,8 +429,8 @@ class Library:
         for rel, rec in snapshot:
             if sel:
                 lang = rec.transcript.language if rec.transcript and rec.transcript.language else ""
-                if not ((fav and rec.is_favorite) or rec.freq_khz in freqs or lang in langs
-                        or any(lo <= rec.freq_khz * 1000 <= hi for lo, hi in bands)):
+                if not ((fav and rec.is_favorite) or rec.freq_hz in freqs_hz or lang in langs
+                        or any(lo <= rec.freq_hz <= hi for lo, hi in bands)):
                     continue
             ts = rec.dt_utc.timestamp()
             if since is not None and ts < since:
@@ -449,8 +451,9 @@ class Library:
         return {
             "id": rel,
             "freq_khz": rec.freq_khz,
+            "freq_hz": rec.freq_hz,
             "name": names.get(rec.freq_khz, ""),
-            "manual": rec.freq_khz == MANUAL_FREQ_KHZ,
+            "manual": rec.freq_hz == 0,
             "time": rec.dt_utc.isoformat(),
             "size": rec.size,
             "duration": qm.duration_sec if qm else None,
@@ -511,19 +514,20 @@ class Library:
         by_freq: dict[int, list[Recording]] = {}
         by_lang: dict[str, list[Recording]] = {}
         for r in recs:
-            by_freq.setdefault(r.freq_khz, []).append(r)
+            by_freq.setdefault(r.freq_hz, []).append(r)
             lang = r.transcript.language if r.transcript and r.transcript.language else ""
             by_lang.setdefault(lang, []).append(r)
         bands = []
         for preset in presets:
-            members = [r for r in recs if preset.start_hz <= r.freq_khz * 1000 <= preset.stop_hz]
+            members = [r for r in recs if preset.start_hz <= r.freq_hz <= preset.stop_hz]
             if members:
                 bands.append({"key": f"band:{preset.start_hz}-{preset.stop_hz}", "label": preset.label,
                               "start_hz": preset.start_hz, **agg(members)})
         out = {
             "total": len(recs),
             "favorites": sum(1 for r in recs if r.is_favorite),
-            "frequencies": [{"key": f"freq:{f}", "freq_khz": f, "name": names.get(f, ""), **agg(g)}
+            "frequencies": [{"key": f"freq:{'0' if f == 0 else format_freq_tag(f)}", "freq_khz": round(f / 1000),
+                             "freq_hz": f, "name": names.get(round(f / 1000), ""), **agg(g)}
                             for f, g in by_freq.items()],
             "bands": bands,
             "languages": [{"key": f"lang:{lang}", "language": lang, **agg(g)} for lang, g in by_lang.items()],
@@ -557,7 +561,8 @@ class Library:
                 "busiest": summary.busiest_freq.freq_khz if summary.busiest_freq else None,
             },
             "frequencies": [
-                {"freq_khz": s.freq_khz, "name": names.get(s.freq_khz, ""), "count": s.count,
+                {"key": f"freq:{'0' if s.freq_hz == 0 else format_freq_tag(s.freq_hz)}", "freq_khz": s.freq_khz,
+                 "freq_hz": s.freq_hz, "name": names.get(s.freq_khz, ""), "count": s.count,
                  "quality": round(s.avg_quality, 1), "duration": s.total_duration_sec,
                  "last": s.last_heard.isoformat()}
                 for s in freq_st
@@ -753,10 +758,10 @@ class Library:
             self._dirty = True
             if rec.transcript.status != "error" and rec.transcript.language != old_lang:
                 self._version += 1
-            done = (rec.freq_khz, rec.transcript.text, rec.transcript.status) if self.on_transcript else None
+            done = (rec.freq_hz, rec.transcript.text, rec.transcript.status) if self.on_transcript else None
         if done:
             try:
-                self.on_transcript(done[0] * 1000, done[1], rel, done[2])
+                self.on_transcript(done[0], done[1], rel, done[2])
             except Exception:  # noqa: BLE001 - a listener must never break the worker protocol
                 pass
         return True

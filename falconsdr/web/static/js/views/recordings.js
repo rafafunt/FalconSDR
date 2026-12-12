@@ -21,8 +21,10 @@ function rangeSince(range) {
 // Flight replays only make sense for aircraft voice: civil airband and NATO military UHF.
 const isAviation = (khz) => (khz >= 118000 && khz <= 138000) || (khz >= 225000 && khz <= 400000);
 
+const freqHz = (x) => (x.freq_hz !== undefined ? x.freq_hz : x.freq_khz * 1000);
+
 function freqLabel(item) {
-  return item.manual ? t('Manual recording') : `${fmtChannel(item.freq_khz * 1000)} MHz`;
+  return item.manual ? t('Manual recording') : `${fmtChannel(freqHz(item))} MHz`;
 }
 
 export function transcriptStatus(tr, queued) {
@@ -155,7 +157,10 @@ export function recordingsView(root) {
   function renderFacets() {
     if (!facets) return;
     let rows = facets[F.mode].map((f) => {
-      if (F.mode === 'frequencies') return { ...f, label: f.freq_khz === 0 ? h('span', t('Manual recording')) : h('b', fmtChannel(f.freq_khz * 1000)), sub: f.name || '', text: `${fmtChannel(f.freq_khz * 1000)} ${fmtKhz(f.freq_khz)} ${f.name}`, sortv: f.freq_khz };
+      if (F.mode === 'frequencies') {
+        const hz = freqHz(f);
+        return { ...f, label: hz === 0 ? h('span', t('Manual recording')) : h('b', fmtChannel(hz)), sub: f.name || '', text: `${fmtChannel(hz)} ${fmtKhz(f.freq_khz)} ${f.name}`, sortv: hz };
+      }
       if (F.mode === 'bands') return { ...f, label: h('span', t(f.label)), sub: '', text: t(f.label), sortv: f.start_hz };
       return { ...f, label: h('span', f.language ? (LANGUAGE_NAMES[f.language] || f.language.toUpperCase()) : t('(no transcript)')), sub: '', text: f.language, sortv: f.language };
     });
@@ -490,7 +495,7 @@ export function recordingsView(root) {
 
   async function saveFrequency(it) {
     const channels = S.settings.channels;
-    const hz = carrierHz(it.freq_khz / 1000);  // filenames keep whole kHz; back onto the exact raster
+    const hz = it.freq_hz || carrierHz(it.freq_khz / 1000);  // exact Hz when stored, else back onto the raster
     const existing = channels.find((c) => c.freq_hz === hz);
     const folders = [...new Set([...cfg().channel_folders, ...channels.map((c) => c.folder).filter(Boolean)])];
     const v = await formDialog(t('Save {f} MHz', { f: fmtChannel(hz) }), [
@@ -505,7 +510,7 @@ export function recordingsView(root) {
     if (folder && !cfg().channel_folders.includes(folder)) patchConfig({ channel_folders: [...cfg().channel_folders, folder] });
     await saveChannels(channels);
     toast(t('Saved to the Memory List'), 'good');
-    items.filter((x) => x.freq_khz === it.freq_khz).forEach((x) => { x.name = v.name.trim(); refreshRow(x); });
+    items.filter((x) => freqHz(x) === freqHz(it)).forEach((x) => { x.name = v.name.trim(); refreshRow(x); });
     renderPlayer();
   }
 

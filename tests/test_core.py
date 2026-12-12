@@ -3329,6 +3329,110 @@ class AuditRegressionsTest(unittest.TestCase):
         self.assertEqual(len(peaks), 100)
         self.assertGreater(float(peaks[-1]), 0.5)
 
+    def test_sub_khz_recording_frequency_precision(self) -> None:
+        """Issue #21: 12.5/6.25 kHz channels (e.g. 140.2375 MHz) must not round to whole kHz."""
+        import numpy as np
+        from falconsdr.config import AppConfig, RecordingConfig
+        from falconsdr.playback.index import Library
+        from falconsdr.playback.organizer import format_freq_tag, parse_filename
+        from falconsdr.recorder import Recorder
+
+        self.assertEqual(format_freq_tag(121_500_000), "121500")
+        self.assertEqual(format_freq_tag(140_237_500), "140237.5")
+        self.assertEqual(format_freq_tag(446_006_250), "446006.25")
+        self.assertEqual(format_freq_tag(0), "session")
+
+        out_dir = Path(tempfile.mkdtemp(dir=Path.home()))
+        cfg = AppConfig(recording=RecordingConfig(enabled=True, output_dir=str(out_dir)))
+        rec = Recorder(cfg.recording, audio_rate=12500)
+        rec.start_session()
+        tone = (np.sin(np.linspace(0, 20 * np.pi, 1000)) * 0.5).astype(np.float32)
+
+        saved = []
+        for hz in (140_237_500, 140_238_000, 446_006_250):
+            rec.begin_transmission(hz)
+            rec.write_audio(tone, real=True)
+            p = rec.end_transmission()
+            self.assertIsNotNone(p)
+            saved.append(p)
+        self.assertTrue(saved[0].name.endswith("_140237.5.wav"))
+        self.assertTrue(saved[1].name.endswith("_140238.wav"))
+        self.assertTrue(saved[2].name.endswith("_446006.25.wav"))
+        self.assertEqual(parse_filename(saved[0].name).freq_hz, 140_237_500)
+        self.assertEqual(parse_filename(saved[1].name).freq_hz, 140_238_000)
+        self.assertEqual(parse_filename(saved[2].name).freq_hz, 446_006_250)
+
+        # Manual session rename preserves sub-kHz precision too.
+        sess = out_dir / "2026-12-12" / "2026-12-12_12-00-00-000001_session.wav"
+        sess.parent.mkdir(parents=True, exist_ok=True)
+        sess.write_bytes(saved[0].read_bytes())
+        renamed = Recorder.rename_session_file_with_frequency(sess, 140_237_500)
+        self.assertIsNotNone(renamed)
+        self.assertTrue(renamed.name.endswith("_140237.5.wav"))
+
+        # Library keeps 140.2375 MHz and 140.2380 MHz separate in facets, query, and stats.
+        lib = Library(cfg, lambda: set(), lambda: {})
+        try:
+            lib.rescan()
+            facets = lib.facets()["frequencies"]
+            by_hz = {f["freq_hz"]: f for f in facets}
+            self.assertEqual(set(by_hz), {140_237_500, 140_238_000, 446_006_250})
+            self.assertEqual(by_hz[140_237_500]["key"], "freq:140237.5")
+            self.assertEqual(by_hz[140_237_500]["count"], 2)
+            self.assertEqual(by_hz[140_238_000]["count"], 1)
+            q = lib.query(sel=("freq:140237.5",))
+            self.assertEqual(q["total"], 2)
+            self.assertTrue(all(it["freq_hz"] == 140_237_500 for it in q["items"]))
+            st = lib.stats()["frequencies"]
+            self.assertEqual({f["freq_hz"] for f in st}, {140_237_500, 140_238_000, 446_006_250})
+        finally:
+            lib.stop()
+
+    def test_librtlsdr_loader_prefers_v4l_and_never_regresses_to_pre_v4(self) -> None:
+        """Issue #20: prefer V4L-capable /usr/local or system librtlsdr over pyrtlsdrlib, without
+        regressing to an old distro 0.6.0 that lacks even Blog V4."""
+        from falconsdr.sdr_backend import _librtlsdr_tier, _select_librtlsdr
+
+        tmp = Path(tempfile.mkdtemp(dir=Path.home()))
+        old_sys = tmp / "sys_0_6.so"
+        pyrtl_v4 = tmp / "pyrtlsdrlib_0_9.so"
+        local_v4l = tmp / "local_2_0_3.so"
+        old_sys.write_bytes(b"\x7fELF Found Rafael Micro R828D tuner")
+        pyrtl_v4.write_bytes(b"\x7fELF RTLSDRBlog\x00Blog V4\x00RTL-SDR Blog V4 Detected")
+        local_v4l.write_bytes(b"\x7fELF RTLSDRBlog\x00Blog V4\x00Blog V4L\x00RTL-SDR Blog V4 Lite Detected")
+
+        self.assertEqual(_librtlsdr_tier(old_sys), 0)
+        self.assertEqual(_librtlsdr_tier(pyrtl_v4), 1)
+        self.assertEqual(_librtlsdr_tier(local_v4l), 2)
+
+        # Old Debian/Ubuntu 0.6.0 in system paths must NOT beat pyrtlsdrlib's Blog V4 build.
+        dll, picked = _select_librtlsdr([(1, old_sys), (2, pyrtl_v4)], loader=lambda p: ("DLL", p))
+        self.assertEqual(picked, str(pyrtl_v4))
+
+        # User-built /usr/local/lib 2.0.3 (V4L) MUST beat pyrtlsdrlib's March-2024 V4-only build.
+        dll, picked = _select_librtlsdr([(2, pyrtl_v4), (0, local_v4l)], loader=lambda p: ("DLL", p))
+        self.assertEqual(picked, str(local_v4l))
+
+        # Explicit FALCONSDR_LIBRTLSDR override always wins.
+        dll, picked = _select_librtlsdr([(0, local_v4l), (2, pyrtl_v4)], env_override=str(old_sys), loader=lambda p: ("DLL", p))
+        self.assertEqual(picked, str(old_sys))
+
+        # Same tier (both V4): system/local wins over pyrtlsdrlib.
+        sys_v4 = tmp / "sys_2_0_1.so"
+        sys_v4.write_bytes(b"\x7fELF RTLSDRBlog\x00Blog V4\x00")
+        dll, picked = _select_librtlsdr([(2, pyrtl_v4), (1, sys_v4)], loader=lambda p: ("DLL", p))
+        self.assertEqual(picked, str(sys_v4))
+
+        # _CompatRtlSdrDll provides safe no-op stubs for optional fork-only symbols (e.g. osmocom 2.0.3 + pyrtlsdr 0.3).
+        from falconsdr.sdr_backend import _CompatRtlSdrDll
+        class _MinimalDll:
+            rtlsdr_open = staticmethod(lambda: 42)
+        compat = _CompatRtlSdrDll(_MinimalDll())
+        self.assertEqual(compat.rtlsdr_open(), 42)
+        self.assertEqual(compat.rtlsdr_set_dithering(None, 1), 0)
+        with self.assertRaises(AttributeError):
+            _ = compat.nonexistent_symbol
+
     def test_delete_models_rejects_traversal_and_empty_candidate_languages(self) -> None:
         from unittest import mock
         from falconsdr.playback import transcription_engine as te

@@ -52,6 +52,13 @@ class Recording:
     # re-stat the file: cache_key() at scan time, and the size it saw.
     key: str = ""
     size: int = 0
+    freq_hz: int = 0
+
+    def __post_init__(self) -> None:
+        if not self.freq_hz and self.freq_khz:
+            self.freq_hz = self.freq_khz * 1000
+        elif self.freq_hz and not self.freq_khz:
+            self.freq_khz = round(self.freq_hz / 1000)
 
     @property
     def transcript_text(self) -> str:
@@ -64,12 +71,16 @@ class Recording:
 
     @property
     def freq_mhz(self) -> float:
-        return self.freq_khz / 1000.0
+        return self.freq_hz / 1_000_000.0
 
     @property
     def freq_label(self) -> str:
-        if self.freq_khz == MANUAL_FREQ_KHZ:
+        if self.freq_hz == 0:
             return tr("Manual recording")
+        if self.freq_hz % 100:
+            return f"{self.freq_mhz:.5f} MHz"
+        if self.freq_hz % 1000:
+            return f"{self.freq_mhz:.4f} MHz"
         return f"{self.freq_mhz:.3f} MHz"
 
     @property

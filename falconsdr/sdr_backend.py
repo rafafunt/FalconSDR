@@ -4,13 +4,18 @@ device for testing without hardware.
 from __future__ import annotations
 
 import ctypes
+import ctypes.util
 import os
 import socket
 import struct
+import subprocess
+import sys
 import threading
 import time
+import types
 from abc import ABC, abstractmethod
 from collections import deque
+from pathlib import Path
 
 import numpy as np
 
@@ -25,11 +30,212 @@ try:
 except ImportError:
     HAVE_SOAPY = False
 
-# Native librtlsdr via pyrtlsdr (+ pyrtlsdrlib's bundled library) - the
-# pip-only path for Windows/macOS, where SoapySDR has no pip wheel (gotcha 16).
+
+def _librtlsdr_tier(path: Path) -> int:
+    """2 = RTL-SDR Blog V4 Lite (V4L) + V4, 1 = Blog V4 only, 0 = legacy pre-V4 (e.g. distro 0.6.0)."""
+    try:
+        with path.open("rb") as f:
+            data = f.read(8 * 1024 * 1024)
+    except OSError:
+        return 0
+    if b"Blog V4L" in data:
+        return 2
+    if b"Blog V4" in data:
+        return 1
+    return 0
+
+
+def _rtlsdr_lib_names() -> tuple[str, ...]:
+    if sys.platform == "win32":
+        return ("rtlsdr.dll", "librtlsdr.dll")
+    if sys.platform == "darwin":
+        return ("librtlsdr.dylib",)
+    return ("librtlsdr.so.0", "librtlsdr.so")
+
+
+def _resolve_linux_soname(name: str) -> Path | None:
+    p = Path(name)
+    if p.is_file():
+        return p
+    for d in ("/usr/local/lib", "/usr/local/lib64", "/usr/local/lib/x86_64-linux-gnu", "/usr/local/lib/aarch64-linux-gnu",
+              "/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib64", "/usr/lib"):
+        cand = Path(d) / name
+        if cand.is_file():
+            return cand
+    try:
+        out = subprocess.check_output(["ldconfig", "-p"], text=True, stderr=subprocess.DEVNULL, timeout=3)
+        for line in out.splitlines():
+            if line.strip().startswith(name + " ") and " => " in line:
+                cand = Path(line.rsplit(" => ", 1)[-1].strip())
+                if cand.is_file():
+                    return cand
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def _discover_librtlsdr_candidates(pyrtlsdrlib_mod=None) -> list[tuple[int, Path]]:
+    """Collect (priority, path) candidates for librtlsdr, deduplicated by realpath.
+
+    Priority 0: bundled/app folder, LD_LIBRARY_PATH, /usr/local/lib (user builds from source - issue #20).
+    Priority 1: system paths (find_library, /usr/lib, Homebrew).
+    Priority 2: pyrtlsdrlib's bundled wheels (fallback; ships v0.9.0 from 2024 without V4L).
+    """
+    names = _rtlsdr_lib_names()
+    raw: list[tuple[int, Path]] = []
+
+    app_dirs: list[Path] = []
+    if getattr(sys, "frozen", False) and getattr(sys, "_MEIPASS", None):
+        app_dirs.append(Path(sys._MEIPASS))
+    app_dirs += [Path(sys.executable).parent, Path(__file__).resolve().parent.parent]
+    for folder in app_dirs:
+        for n in names:
+            p = folder / n
+            if p.is_file():
+                raw.append((0, p))
+
+    if sys.platform != "win32":
+        local_dirs = [Path(d) for d in os.environ.get("LD_LIBRARY_PATH", "").split(":") if d.strip()]
+        local_dirs += [Path("/usr/local/lib"), Path("/usr/local/lib64"),
+                       Path("/usr/local/lib/x86_64-linux-gnu"), Path("/usr/local/lib/aarch64-linux-gnu")]
+        for folder in local_dirs:
+            for n in names:
+                p = folder / n
+                if p.is_file():
+                    raw.append((0, p))
+
+        if sys.platform == "darwin":
+            for p in (Path("/opt/homebrew/lib/librtlsdr.dylib"), Path("/usr/local/lib/librtlsdr.dylib")):
+                if p.is_file():
+                    raw.append((1, p))
+        else:
+            for d in ("/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib64", "/usr/lib"):
+                for n in names:
+                    p = Path(d) / n
+                    if p.is_file():
+                        raw.append((1, p))
+
+    found = ctypes.util.find_library("rtlsdr")
+    if found:
+        resolved = _resolve_linux_soname(found) if sys.platform.startswith("linux") else Path(found)
+        if resolved is not None and resolved.is_file():
+            raw.append((1, resolved))
+
+    if pyrtlsdrlib_mod is not None:
+        try:
+            for p in pyrtlsdrlib_mod.get_library_files():
+                pp = Path(p)
+                if pp.is_file():
+                    raw.append((2, pp))
+        except Exception:  # noqa: BLE001
+            pass
+
+    best: dict[str, tuple[int, Path]] = {}
+    for prio, path in raw:
+        try:
+            real = os.path.realpath(str(path))
+        except OSError:
+            real = str(path)
+        prev = best.get(real)
+        if prev is None or prio < prev[0]:
+            best[real] = (prio, path)
+    return list(best.values())
+
+
+def _select_librtlsdr(candidates: list[tuple[int, Path]], *, env_override: str = "", loader=ctypes.CDLL) -> tuple[ctypes.CDLL | None, str]:
+    """Load the most capable librtlsdr (V4L > V4 > legacy), preferring user/system builds over pyrtlsdrlib (issue #20).
+
+    Comparing capability tiers prevents regressing to an ancient distro package (e.g. Debian 12 / Ubuntu 22.04
+    librtlsdr0 0.6.0, which lacks even Blog V4) while letting a user's /usr/local/lib 2.0.3 or modern distro
+    package win over pyrtlsdrlib's March-2024 build.
+    """
+    if env_override:
+        try:
+            return loader(env_override), env_override
+        except OSError:
+            pass
+    ranked = sorted(candidates, key=lambda item: (-_librtlsdr_tier(item[1]), item[0]))
+    for _prio, path in ranked:
+        try:
+            return loader(str(path)), str(path)
+        except OSError:
+            continue
+    return None, ""
+
+
+# Fork-only librtlsdr symbols that older pyrtlsdr (<0.5) binds unconditionally and even calls in RtlSdr.open(),
+# but that upstream osmocom/rtl-sdr (including 2.0.1 and 2.0.3 with V4L support) does not export.
+_OPTIONAL_RTLSDR_SYMS = frozenset({
+    "rtlsdr_set_dithering", "rtlsdr_set_gpio_output", "rtlsdr_set_gpio_input",
+    "rtlsdr_set_gpio_bit", "rtlsdr_get_gpio_bit", "rtlsdr_set_gpio_byte",
+    "rtlsdr_get_gpio_byte", "rtlsdr_set_gpio_status", "rtlsdr_set_and_get_tuner_bandwidth",
+    "rtlsdr_set_tuner_bandwidth",
+})
+
+
+class _CompatStub:
+    restype = None
+    argtypes = None
+
+    def __call__(self, *_args) -> int:
+        return 0
+
+
+class _CompatRtlSdrDll:
+    """Wraps a standard osmocom/rtl-sdr CDLL so pyrtlsdr works even when fork-only symbols are absent."""
+
+    def __init__(self, dll: ctypes.CDLL):
+        self._dll = dll
+
+    def __getattr__(self, name: str):
+        try:
+            return getattr(self._dll, name)
+        except AttributeError:
+            if name in _OPTIONAL_RTLSDR_SYMS:
+                stub = _CompatStub()
+                setattr(self, name, stub)
+                return stub
+            raise
+
+
+def _import_rtlsdr():
+    """Import pyrtlsdr.RtlSdr using our ranked librtlsdr loader instead of letting pyrtlsdrlib always shadow system libs."""
+    try:
+        import pyrtlsdrlib as _pyrtlsdrlib
+    except ImportError:
+        _pyrtlsdrlib = None
+    dll, lib_path = _select_librtlsdr(
+        _discover_librtlsdr_candidates(_pyrtlsdrlib),
+        env_override=os.environ.get("FALCONSDR_LIBRTLSDR", "").strip(),
+    )
+    if dll is None:
+        from rtlsdr import RtlSdr as _RtlSdr
+        return _RtlSdr, ""
+    wrapped = _CompatRtlSdrDll(dll)
+    if _pyrtlsdrlib is not None:
+        orig_loader = _pyrtlsdrlib.load_librtlsdr
+        _pyrtlsdrlib.load_librtlsdr = lambda: wrapped
+        try:
+            from rtlsdr import RtlSdr as _RtlSdr
+            return _RtlSdr, lib_path
+        finally:
+            _pyrtlsdrlib.load_librtlsdr = orig_loader
+    shim = types.ModuleType("pyrtlsdrlib")
+    shim.load_librtlsdr = lambda: wrapped
+    sys.modules["pyrtlsdrlib"] = shim
+    try:
+        from rtlsdr import RtlSdr as _RtlSdr
+        return _RtlSdr, lib_path
+    finally:
+        if sys.modules.get("pyrtlsdrlib") is shim:
+            del sys.modules["pyrtlsdrlib"]
+
+
+# Native librtlsdr via pyrtlsdr (+ ranked system/bundled/pyrtlsdrlib loader - gotcha 16, issue #20).
 # Broad except: a missing shared library raises OSError, not ImportError.
+RTLSDR_LIB_PATH = ""
 try:
-    from rtlsdr import RtlSdr
+    RtlSdr, RTLSDR_LIB_PATH = _import_rtlsdr()
     HAVE_RTLSDR_NATIVE = True
 except Exception:  # noqa: BLE001
     HAVE_RTLSDR_NATIVE = False
