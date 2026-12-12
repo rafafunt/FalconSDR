@@ -105,8 +105,8 @@ def fetch(out: Path) -> None:
     (out / "rtlsdr.dll").write_bytes(rtlsdr_bytes)
     licences.append(
         "librtlsdr / rtl-sdr-blog V1.4.1  (rtlsdr.dll)\n"
-        "Licence: GPL-2.0-or-later\n"
-        "Source: https://github.com/rtlsdrblog/rtl-sdr-blog\n"
+        "Licence: GPL-2.0-or-later (compatible with GPL-3.0-or-later; full GPL text in LICENSE.txt)\n"
+        "Corresponding source: https://github.com/rtlsdrblog/rtl-sdr-blog/releases/tag/V1.4.1\n"
         "Binary: rtl-sdr-blog V1.4.1 Release.zip (x64/rtlsdr.dll)\n\n"
         + "-" * 78 + "\n\n"
     )

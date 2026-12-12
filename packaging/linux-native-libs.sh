@@ -44,7 +44,7 @@ append_native_licenses() {
     cat "$here/licenses/libhackrf-BSD-3-Clause.txt"
     printf '\n%s\nlibairspy (bundled shared library)\n%s\n\n' "==============================================================================" "=============================================================================="
     cat "$here/licenses/libairspy-BSD-3-Clause.txt"; } >> "$out"
-  for pkg in libhackrf0 libairspy0 libusb-1.0-0 hackrf airspyone_host libusb1; do
+  for pkg in libhackrf0 libairspy0 librtlsdr2 librtlsdr0 libusb-1.0-0 hackrf airspyone_host rtl-sdr libusb1; do
     for f in "/usr/share/doc/$pkg/copyright" /usr/share/licenses/"$pkg"/*; do
       [ -f "$f" ] || continue
       { printf '\n%s\n%s (bundled shared library - its distribution'"'"'s licence file %s)\n%s\n\n' \
