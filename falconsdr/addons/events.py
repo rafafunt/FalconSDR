@@ -4,12 +4,13 @@ from __future__ import annotations
 import json
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from datetime import date, timedelta
 from pathlib import Path
 
 
 _SENSOR_HISTORY = 20        # per-sensor readings kept even when a chatty neighbour floods the ring / 500-event window
+_MAX_TRACKED_SENSORS = 500  # LRU cap so passing TPMS / noise IDs cannot grow RAM or since(0) unbounded on 24/7 servers
 
 
 def _sensor_key(event: dict) -> tuple | None:
@@ -36,10 +37,21 @@ class EventHub:
         self._io_lock = threading.Lock()
         self._ring: deque[dict] = deque(maxlen=ring)
         self._link_ring: deque[dict] = deque(maxlen=600)    # link-layer frames flood the ring: they get a small one of their own
-        self._sensor_history: dict[tuple, deque[dict]] = {} # last readings per sensor so a chatty neighbour never hides a rare meter
+        self._sensor_history: OrderedDict[tuple, deque[dict]] = OrderedDict()  # LRU per-sensor history (capped at _MAX_TRACKED_SENSORS)
         self._next_id = int(time.time() * 1000)      # a page open across a restart must not wait for the new numbers to pass its old ones
         self._pruned_on: date | None = None
         self._load_recent()
+
+    def _remember_sensor(self, key: tuple, event: dict) -> None:
+        hist = self._sensor_history.get(key)
+        if hist is None:
+            hist = deque(maxlen=_SENSOR_HISTORY)
+            self._sensor_history[key] = hist
+        else:
+            self._sensor_history.move_to_end(key)
+        hist.append(event)
+        while len(self._sensor_history) > _MAX_TRACKED_SENSORS:
+            self._sensor_history.popitem(last=False)
 
     def _load_recent(self) -> None:
         """The last keep_days of messages go back into the ring: after a restart (or a quiet day) the page still shows its history."""
@@ -92,14 +104,14 @@ class EventHub:
             self._next_id += 1
             key = _sensor_key(event)
             if key is not None:
-                self._sensor_history.setdefault(key, deque(maxlen=_SENSOR_HISTORY)).append(event)
+                self._remember_sensor(key, event)
         for event in ring_events:
             event["id"] = self._next_id
             self._next_id += 1
             self._ring.append(event)
             key = _sensor_key(event)
             if key is not None:
-                self._sensor_history.setdefault(key, deque(maxlen=_SENSOR_HISTORY)).append(event)
+                self._remember_sensor(key, event)
 
     def publish(self, addon: str, event: dict, summary: str) -> dict:
         event = {**event, "addon": addon, "ts": round(time.time(), 3), "summary": summary}
@@ -115,7 +127,7 @@ class EventHub:
             if persist:
                 key = _sensor_key(event)
                 if key is not None:
-                    self._sensor_history.setdefault(key, deque(maxlen=_SENSOR_HISTORY)).append(event)
+                    self._remember_sensor(key, event)
         if persist:
             self._append(event)
             if self.on_event is not None:
@@ -135,6 +147,9 @@ class EventHub:
             seen = {e["id"] for e in tail}
             extra = [e for e in history if e["id"] not in seen and (not addon or e["addon"] == addon)]
             if extra:
+                cap = max(limit * 4, 2000)
+                if len(extra) > cap:
+                    extra = sorted(extra, key=lambda e: e["id"])[-cap:]
                 tail = sorted(extra + tail, key=lambda e: e["id"])
         return tail
 
@@ -157,6 +172,11 @@ class EventHub:
             return
         self._pruned_on = today
         oldest = today - timedelta(days=self._keep_days)
+        cutoff_ts = time.time() - (self._keep_days + 1) * 86400
+        with self._lock:
+            stale = [k for k, h in self._sensor_history.items() if not h or float(h[-1].get("ts") or 0.0) < cutoff_ts]
+            for k in stale:
+                self._sensor_history.pop(k, None)
         for path in self._dir.glob("events-*.jsonl"):
             try:
                 if date.fromisoformat(path.stem[7:]) < oldest:

@@ -29,6 +29,30 @@ def format_freq_tag(freq_hz: int | float) -> str:
     return f"{hz / 1000:.3f}".rstrip("0").rstrip(".")
 
 
+def format_freq_label(freq_hz: int) -> str:
+    """Human-readable MHz label preserving 12.5/6.25 kHz precision (or Manual recording for 0)."""
+    from falconsdr.i18n import tr
+    if freq_hz == 0:
+        return tr("Manual recording")
+    mhz = freq_hz / 1_000_000.0
+    if freq_hz % 100:
+        return f"{mhz:.5f} MHz"
+    if freq_hz % 1000:
+        return f"{mhz:.4f} MHz"
+    return f"{mhz:.3f} MHz"
+
+
+def lookup_freq_name(names: dict[int, str], freq_hz: int) -> str:
+    """Look up a Memory List name by exact Hz first, falling back to rounded kHz for legacy whole-kHz files."""
+    if not names or not freq_hz:
+        return ""
+    if freq_hz in names:
+        return names[freq_hz]
+    if freq_hz % 1000 == 0:
+        return names.get(freq_hz // 1000, "")
+    return ""
+
+
 @dataclass
 class ParsedName:
     dt_local: datetime

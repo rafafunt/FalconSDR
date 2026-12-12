@@ -3370,21 +3370,29 @@ class AuditRegressionsTest(unittest.TestCase):
         self.assertIsNotNone(renamed)
         self.assertTrue(renamed.name.endswith("_140237.5.wav"))
 
-        # Library keeps 140.2375 MHz and 140.2380 MHz separate in facets, query, and stats.
-        lib = Library(cfg, lambda: set(), lambda: {})
+        # Library keeps 140.2375 MHz and 140.2380 MHz separate in facets, query, stats, and channel names.
+        from falconsdr.playback.organizer import lookup_freq_name
+        names = {140_237_500: "Fire", 140_238_000: "EMS", 140238: "Fire", 130875: "Tower"}
+        self.assertEqual(lookup_freq_name(names, 140_237_500), "Fire")
+        self.assertEqual(lookup_freq_name(names, 140_238_000), "EMS")
+        self.assertEqual(lookup_freq_name(names, 130_875_000), "Tower")
+        lib = Library(cfg, lambda: set(), lambda: names)
         try:
             lib.rescan()
             facets = lib.facets()["frequencies"]
             by_hz = {f["freq_hz"]: f for f in facets}
             self.assertEqual(set(by_hz), {140_237_500, 140_238_000, 446_006_250})
             self.assertEqual(by_hz[140_237_500]["key"], "freq:140237.5")
+            self.assertEqual(by_hz[140_237_500]["name"], "Fire")
+            self.assertEqual(by_hz[140_238_000]["name"], "EMS")
             self.assertEqual(by_hz[140_237_500]["count"], 2)
             self.assertEqual(by_hz[140_238_000]["count"], 1)
             q = lib.query(sel=("freq:140237.5",))
             self.assertEqual(q["total"], 2)
-            self.assertTrue(all(it["freq_hz"] == 140_237_500 for it in q["items"]))
-            st = lib.stats()["frequencies"]
-            self.assertEqual({f["freq_hz"] for f in st}, {140_237_500, 140_238_000, 446_006_250})
+            self.assertTrue(all(it["freq_hz"] == 140_237_500 and it["name"] == "Fire" for it in q["items"]))
+            st = lib.stats()
+            self.assertEqual(st["summary"]["busiest_hz"], 140_237_500)
+            self.assertEqual({f["freq_hz"] for f in st["frequencies"]}, {140_237_500, 140_238_000, 446_006_250})
         finally:
             lib.stop()
 
@@ -3413,9 +3421,25 @@ class AuditRegressionsTest(unittest.TestCase):
         dll, picked = _select_librtlsdr([(2, pyrtl_v4), (0, local_v4l)], loader=lambda p: ("DLL", p))
         self.assertEqual(picked, str(local_v4l))
 
-        # Explicit FALCONSDR_LIBRTLSDR override always wins.
+        # Explicit FALCONSDR_LIBRTLSDR override always wins and never silently falls back on error.
         dll, picked = _select_librtlsdr([(0, local_v4l), (2, pyrtl_v4)], env_override=str(old_sys), loader=lambda p: ("DLL", p))
         self.assertEqual(picked, str(old_sys))
+        def _fail_bad(p):
+            raise OSError(f"cannot load {p}")
+        with self.assertRaises(OSError):
+            _select_librtlsdr([(0, local_v4l)], env_override="/nonexistent/librtlsdr.so.2", loader=_fail_bad)
+
+        # Discovery includes osmocom 2.0.x SONAME (librtlsdr.so.2) on Linux.
+        import sys
+        if sys.platform.startswith("linux"):
+            from unittest import mock
+            from falconsdr.sdr_backend import _discover_librtlsdr_candidates, _rtlsdr_lib_names
+            self.assertIn("librtlsdr.so.2", _rtlsdr_lib_names())
+            so2 = tmp / "librtlsdr.so.2"
+            so2.write_bytes(b"\x7fELF Blog V4L")
+            with mock.patch.dict(os.environ, {"LD_LIBRARY_PATH": str(tmp)}):
+                found_paths = {os.path.realpath(str(p)) for _prio, p in _discover_librtlsdr_candidates(None)}
+            self.assertIn(os.path.realpath(str(so2)), found_paths)
 
         # Same tier (both V4): system/local wins over pyrtlsdrlib.
         sys_v4 = tmp / "sys_2_0_1.so"
@@ -3423,13 +3447,16 @@ class AuditRegressionsTest(unittest.TestCase):
         dll, picked = _select_librtlsdr([(2, pyrtl_v4), (1, sys_v4)], loader=lambda p: ("DLL", p))
         self.assertEqual(picked, str(sys_v4))
 
-        # _CompatRtlSdrDll provides safe no-op stubs for optional fork-only symbols (e.g. osmocom 2.0.3 + pyrtlsdr 0.3).
+        # _CompatRtlSdrDll stubs optional dithering/gpio symbols, but does NOT fake bandwidth symbols
+        # (so pyrtlsdr falls back cleanly to real rtlsdr_set_tuner_bandwidth on osmocom 2.0.x).
         from falconsdr.sdr_backend import _CompatRtlSdrDll
         class _MinimalDll:
             rtlsdr_open = staticmethod(lambda: 42)
         compat = _CompatRtlSdrDll(_MinimalDll())
         self.assertEqual(compat.rtlsdr_open(), 42)
         self.assertEqual(compat.rtlsdr_set_dithering(None, 1), 0)
+        with self.assertRaises(AttributeError):
+            _ = compat.rtlsdr_set_and_get_tuner_bandwidth
         with self.assertRaises(AttributeError):
             _ = compat.nonexistent_symbol
 

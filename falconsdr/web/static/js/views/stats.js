@@ -147,7 +147,7 @@ export function statsView(root, hash = '') {
         h('div.kpi', h('span', t('Total time')), h('b', fmtDuration(sum.duration))),
         h('div.kpi', h('span', t('Frequencies')), h('b', sum.frequencies.toLocaleString())),
         h('div.kpi', h('span', t('Average quality')), h('b', Math.round(sum.quality))),
-        h('div.kpi', h('span', t('Busiest')), h('b', sum.busiest ? fmtChannel(sum.busiest * 1000) : '–'), h('small', 'MHz')),
+        h('div.kpi', h('span', t('Busiest')), h('b', (sum.busiest_hz || sum.busiest) ? fmtChannel(sum.busiest_hz ?? sum.busiest * 1000) : '–'), h('small', 'MHz')),
         h('div.kpi', h('span', t('Date range')), h('b', { style: { fontSize: '14px' } }, `${fmtDate(sum.from)} – ${fmtDate(sum.to)}`))),
       h('div.grid.two',
         bars(s.per_hour.map(([, c]) => c), s.per_hour.map(([hr]) => String(hr)), t('By hour of day')),

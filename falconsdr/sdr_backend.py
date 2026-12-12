@@ -45,20 +45,24 @@ def _librtlsdr_tier(path: Path) -> int:
     return 0
 
 
+_LINUX_LOCAL_LIB_DIRS = ("/usr/local/lib", "/usr/local/lib64", "/usr/local/lib/x86_64-linux-gnu", "/usr/local/lib/aarch64-linux-gnu")
+_LINUX_SYS_LIB_DIRS = ("/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib64", "/usr/lib")
+
+
 def _rtlsdr_lib_names() -> tuple[str, ...]:
     if sys.platform == "win32":
         return ("rtlsdr.dll", "librtlsdr.dll")
     if sys.platform == "darwin":
         return ("librtlsdr.dylib",)
-    return ("librtlsdr.so.0", "librtlsdr.so")
+    # Upstream osmocom/rtl-sdr 2.0.x (incl. 2.0.3 with V4L) bumped SONAME from .so.0 to .so.2.
+    return ("librtlsdr.so.2", "librtlsdr.so.0", "librtlsdr.so")
 
 
 def _resolve_linux_soname(name: str) -> Path | None:
     p = Path(name)
     if p.is_file():
         return p
-    for d in ("/usr/local/lib", "/usr/local/lib64", "/usr/local/lib/x86_64-linux-gnu", "/usr/local/lib/aarch64-linux-gnu",
-              "/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib64", "/usr/lib"):
+    for d in (*_LINUX_LOCAL_LIB_DIRS, *_LINUX_SYS_LIB_DIRS):
         cand = Path(d) / name
         if cand.is_file():
             return cand
@@ -96,8 +100,7 @@ def _discover_librtlsdr_candidates(pyrtlsdrlib_mod=None) -> list[tuple[int, Path
 
     if sys.platform != "win32":
         local_dirs = [Path(d) for d in os.environ.get("LD_LIBRARY_PATH", "").split(":") if d.strip()]
-        local_dirs += [Path("/usr/local/lib"), Path("/usr/local/lib64"),
-                       Path("/usr/local/lib/x86_64-linux-gnu"), Path("/usr/local/lib/aarch64-linux-gnu")]
+        local_dirs += [Path(d) for d in _LINUX_LOCAL_LIB_DIRS]
         for folder in local_dirs:
             for n in names:
                 p = folder / n
@@ -109,7 +112,7 @@ def _discover_librtlsdr_candidates(pyrtlsdrlib_mod=None) -> list[tuple[int, Path
                 if p.is_file():
                     raw.append((1, p))
         else:
-            for d in ("/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib64", "/usr/lib"):
+            for d in _LINUX_SYS_LIB_DIRS:
                 for n in names:
                     p = Path(d) / n
                     if p.is_file():
@@ -150,10 +153,8 @@ def _select_librtlsdr(candidates: list[tuple[int, Path]], *, env_override: str =
     package win over pyrtlsdrlib's March-2024 build.
     """
     if env_override:
-        try:
-            return loader(env_override), env_override
-        except OSError:
-            pass
+        # Explicit user override: never silently fall back to another library on error (gotcha 8/16).
+        return loader(env_override), env_override
     ranked = sorted(candidates, key=lambda item: (-_librtlsdr_tier(item[1]), item[0]))
     for _prio, path in ranked:
         try:
@@ -163,13 +164,14 @@ def _select_librtlsdr(candidates: list[tuple[int, Path]], *, env_override: str =
     return None, ""
 
 
-# Fork-only librtlsdr symbols that older pyrtlsdr (<0.5) binds unconditionally and even calls in RtlSdr.open(),
+# Fork-only librtlsdr symbols that pyrtlsdr 0.4.x binds unconditionally and calls in RtlSdr.open(),
 # but that upstream osmocom/rtl-sdr (including 2.0.1 and 2.0.3 with V4L support) does not export.
+# Bandwidth symbols are intentionally omitted: every pyrtlsdr version catches AttributeError there so
+# set_bandwidth() can fall back to the real rtlsdr_set_tuner_bandwidth.
 _OPTIONAL_RTLSDR_SYMS = frozenset({
     "rtlsdr_set_dithering", "rtlsdr_set_gpio_output", "rtlsdr_set_gpio_input",
     "rtlsdr_set_gpio_bit", "rtlsdr_get_gpio_bit", "rtlsdr_set_gpio_byte",
-    "rtlsdr_get_gpio_byte", "rtlsdr_set_gpio_status", "rtlsdr_set_and_get_tuner_bandwidth",
-    "rtlsdr_set_tuner_bandwidth",
+    "rtlsdr_get_gpio_byte", "rtlsdr_set_gpio_status",
 })
 
 

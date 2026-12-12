@@ -32,7 +32,7 @@ from falconsdr.playback.audio_analysis import ANALYSIS_VERSION, analyze_wav, cle
 from falconsdr.playback.config import APP_DATA_DIR, UTC_TZ
 from falconsdr.playback.favorites_store import FavoritesStore
 from falconsdr.playback.models import MANUAL_FREQ_KHZ, QualityMetrics, Recording, TranscriptionResult
-from falconsdr.playback.organizer import format_freq_tag, organize, parse_filename
+from falconsdr.playback.organizer import format_freq_tag, lookup_freq_name, organize, parse_filename
 from falconsdr.playback.quality_cache import QualityCache
 from falconsdr.playback.transcription_cache import TranscriptionCache
 
@@ -404,7 +404,7 @@ class Library:
         if blob is None:
             blob = " ".join((
                 f"{rec.freq_hz / 1_000_000:.5f}" if rec.freq_hz % 100 else f"{rec.freq_hz / 1_000_000:.4f}",
-                f"{rec.freq_khz / 1000:.3f}", airband_channel(rec.freq_hz, ch833=True), names.get(rec.freq_khz, ""),
+                f"{rec.freq_khz / 1000:.3f}", airband_channel(rec.freq_hz, ch833=True), lookup_freq_name(names, rec.freq_hz),
                 rec.dt_local.strftime("%Y-%m-%d %H:%M:%S"), rec.dt_utc.strftime("%Y-%m-%d %H:%M"),
                 rec.path.name, rec.transcript_text,
             )).lower()
@@ -452,7 +452,7 @@ class Library:
             "id": rel,
             "freq_khz": rec.freq_khz,
             "freq_hz": rec.freq_hz,
-            "name": names.get(rec.freq_khz, ""),
+            "name": lookup_freq_name(names, rec.freq_hz),
             "manual": rec.freq_hz == 0,
             "time": rec.dt_utc.isoformat(),
             "size": rec.size,
@@ -527,7 +527,7 @@ class Library:
             "total": len(recs),
             "favorites": sum(1 for r in recs if r.is_favorite),
             "frequencies": [{"key": f"freq:{'0' if f == 0 else format_freq_tag(f)}", "freq_khz": round(f / 1000),
-                             "freq_hz": f, "name": names.get(round(f / 1000), ""), **agg(g)}
+                             "freq_hz": f, "name": lookup_freq_name(names, f), **agg(g)}
                             for f, g in by_freq.items()],
             "bands": bands,
             "languages": [{"key": f"lang:{lang}", "language": lang, **agg(g)} for lang, g in by_lang.items()],
@@ -559,10 +559,11 @@ class Library:
                 "quality": round(summary.avg_quality, 1),
                 "frequencies": summary.unique_frequencies,
                 "busiest": summary.busiest_freq.freq_khz if summary.busiest_freq else None,
+                "busiest_hz": summary.busiest_freq.freq_hz if summary.busiest_freq else None,
             },
             "frequencies": [
                 {"key": f"freq:{'0' if s.freq_hz == 0 else format_freq_tag(s.freq_hz)}", "freq_khz": s.freq_khz,
-                 "freq_hz": s.freq_hz, "name": names.get(s.freq_khz, ""), "count": s.count,
+                 "freq_hz": s.freq_hz, "name": lookup_freq_name(names, s.freq_hz), "count": s.count,
                  "quality": round(s.avg_quality, 1), "duration": s.total_duration_sec,
                  "last": s.last_heard.isoformat()}
                 for s in freq_st
