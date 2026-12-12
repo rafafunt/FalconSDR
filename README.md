@@ -31,7 +31,7 @@ headless receiver you listen to from any phone or PC on your network.
   revisits a frequency right after it was active, to catch the reply.
 - Per-band overrides: trigger level, gain, hold time, squelch, noise reduction.
 - Blacklist for carriers and interference, one click from the live view.
-- AM, NFM, WFM and SSB; software or hardware gain control.
+- AM, FM (wide), NFM, WFM and SSB; software or hardware gain control.
 - Several receivers at once (experimental): the scan plan is split between
   them in proportion to their capture widths, and an optional **antenna range**
   keeps a dongle on a 2 m antenna to 144-146 MHz.
@@ -41,10 +41,11 @@ headless receiver you listen to from any phone or PC on your network.
 
 **Add-ons** (all optional)
 - Decoders for what the scanner already receives: **ACARS**, **APRS** and
-  **TETRA** (clear-mode, experimental) built in, plus **VDL2** (dumpvdl2) and
+  **TETRA** (clear-mode, experimental) built in, plus **VDL2** (dumpvdl2),
   **rtl_433** sensors (weather stations, thermometers, tyre pressure, meters,
-  door and alarm sensors…) as separate programs. Everything decoded lands on
-  the **Messages** page with search, filters, a map link and statistics.
+  door and alarm sensors…) and **wM-Bus meters** (water, heat, gas, electricity)
+  as separate programs — all working on every supported SDR. Everything decoded
+  lands on the **Messages** page with search, filters, a map link and statistics.
 - **Notifications** with rules ("speech on 121.5", "a word in a transcript", "a sensor
   below 0 °C", "a receiver lost") to ntfy, Telegram, Discord, Slack, Microsoft Teams,
   PagerDuty, any webhook with your own JSON template (Gotify, Pushover, Signal...) or MQTT -
@@ -89,11 +90,12 @@ headless receiver you listen to from any phone or PC on your network.
 
 | Receiver | How |
 |---|---|
-| RTL-SDR (incl. RTL-SDR Blog V3/V4) | built in, every system |
-| An RTL-SDR on another computer | over the network through `rtl_tcp` ([below](#network-receiver-rtl_tcp)) |
+| RTL-SDR (incl. RTL-SDR Blog V3/V4/V4 Lite) | built in, every system |
+| Network receivers (`rtl_tcp`, experimental `SpyServer`) | built in, zero drivers ([below](#network-receivers-rtl_tcp-spyserver)) |
 | HackRF, Airspy | built in (experimental; HackRF One confirmed, Airspy untested) |
 | SDRplay RSP1/1A/1B/2/duo/dx/dx-R2 | through the free [SDRplay API](https://www.sdrplay.com/api/) (experimental, untested on a real RSP) |
-| LimeSDR, USRP, … | through SoapySDR, Linux source install (untested) |
+| Airspy HF+, HydraSDR RFOne, bladeRF, PlutoSDR | experimental native when their library is installed (untested) |
+| LimeSDR, USRP, MSI.SDR, … | through SoapySDR, Linux source install (untested) |
 
 - **RTL-SDR** is opened through librtlsdr; from source on Linux also through
   SoapySDR (*SDR device → Access method*).
@@ -266,12 +268,14 @@ python3-soapysdr soapysdr-module-<receiver>` and `sudo systemctl restart
 falconsdr-receiver`. Helper computers for transcription and other details:
 [packaging/remote-server/README.md](packaging/remote-server/README.md).
 
-### Network receiver (rtl_tcp)
+### Network receivers (rtl_tcp, SpyServer)
 
 An RTL-SDR plugged into another computer (a Raspberry Pi at the antenna, a
 phone running an `rtl_tcp` app) can feed the scanner: run `rtl_tcp -a 0.0.0.0`
 there, then choose *SDR device → Network receiver (rtl_tcp)* on the Listen page
-and type its address (`192.168.1.20` or `192.168.1.20:1234`).
+and type its address (`192.168.1.20` or `192.168.1.20:1234`). Remote Airspy,
+Airspy HF+ and RTL-SDR servers also work through *Network receiver (SpyServer,
+experimental)* (`host:5555`, zero local drivers).
 
 - `rtl_tcp` serves **one program at a time** and is **not encrypted** - use
   it on a trusted network.
@@ -385,7 +389,7 @@ transcription (faster-whisper, CTranslate2 and the default model
 `jacktol/whisper-medium.en-fine-tuned-for-ATC-faster-whisper`), the digital
 voice decoder ([dsd-fme](https://github.com/lwvmobile/dsd-fme) and
 [mbelib](https://github.com/lwvmobile/mbelib)), the add-on programs
-(rtl_433, GPL-2.0; dumpvdl2, GPL-3.0, with libacars, MIT) and ETSI's TETRA
+(rtl_433, GPL-2.0; wmbusmeters, GPL-3.0-or-later; dumpvdl2, GPL-3.0, with libacars, MIT) and ETSI's TETRA
 speech codec (downloaded from etsi.org and built on the user's computer; its
 licence covers the code, not patents). The SDRplay API is installed by the
 user from sdrplay.com and only loaded by FalconSDR. FalconSDR's own TETRA
