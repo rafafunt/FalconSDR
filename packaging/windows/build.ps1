@@ -108,9 +108,9 @@ Check (Test-Path "$Dist\falconsdr.exe") "falconsdr.exe was not produced"
 # transcription) fail to load without it ("DLL load failed while importing _core").
 $BasePython = & $VPy -c "import sys; print(sys.base_prefix)"
 Copy-Item "$BasePython\python3.dll" "$Dist\_internal\"
-# libhackrf + libairspy (+ libusb, libwinpthread): HackRF/Airspy without SoapySDR (sdr_native.py, AGENTS.md gotcha 55).
-# Pinned downloads, checked by SHA-256 - see fetch_native_libs.py for why conda-forge and how to update.
-Step "2b: native receiver libraries (libhackrf, libairspy)"
+# libhackrf + libairspy (+ libusb, libwinpthread) + rtl-sdr-blog V1.4.1 rtlsdr.dll (Blog V4L support):
+# pinned downloads, checked by SHA-256 - see fetch_native_libs.py for licences and sources.
+Step "2b: native receiver libraries (libhackrf, libairspy, librtlsdr)"
 & $VPy -m pip install --quiet --disable-pip-version-check zstandard
 Check ($LASTEXITCODE -eq 0) "pip install zstandard failed"
 $Native = "$Build\native"

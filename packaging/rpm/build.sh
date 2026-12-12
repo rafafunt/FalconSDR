@@ -130,10 +130,13 @@ Recommends:     ffmpeg
 
 %description
 Scans a radio band and records audio only for transmissions the scanner
-actually stops on: RTL-SDR (also over rtl_tcp), HackRF/Airspy (bundled
-libraries) and SDRplay (SDRplay API from sdrplay.com) - the last three
-experimental. Self-contained bundle in /opt/$PKG; SoapySDR-only hardware
-(LimeSDR, USRP) needs a source install.
+actually stops on: RTL-SDR (also over rtl_tcp and experimental SpyServer),
+HackRF/Airspy (bundled libraries), SDRplay (SDRplay API from sdrplay.com),
+and experimental Airspy HF+ / HydraSDR / bladeRF / PlutoSDR when their
+system library is installed. Decoders for ACARS, APRS, VDL2, rtl_433
+sensors and wM-Bus meters work on every supported receiver. Self-contained
+bundle in /opt/$PKG; SoapySDR-only hardware (LimeSDR, USRP) needs a source
+install.
 
 %files
 /opt/$PKG/

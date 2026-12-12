@@ -30,10 +30,10 @@ Requires(post): /usr/bin/udevadm
 %description
 Scans a radio band (default: airband 118-136 MHz) and records audio only
 for transmissions the scanner actually stops on. Recordings are searchable,
-scored for speech and can be transcribed; decoders for ACARS, APRS, VDL2
-and rtl_433 sensors, notifications with the recording attached (ntfy,
-Telegram, Discord, Slack, Teams, PagerDuty, webhooks, MQTT), a schedule
-and several receivers at once are built in.
+scored for speech and can be transcribed; decoders for ACARS, APRS, VDL2,
+rtl_433 sensors and wM-Bus meters, notifications with the recording attached
+(ntfy, Telegram, Discord, Slack, Teams, PagerDuty, webhooks, MQTT), a
+schedule and several receivers at once are built in.
 
 The interface runs in the web browser (http://127.0.0.1:8765), which the
 app opens on start; other devices on the network can use it too when run
@@ -42,10 +42,12 @@ with --server. It can check GitHub for new versions if you allow it.
 This is a self-contained ("fat") build: its own Python runtime and all
 pip-installable dependencies are bundled in /opt/%{name} - nothing from the
 system Python is required. RTL-SDR works out of the box, also over the
-network (rtl_tcp); HackRF and Airspy through the bundled libhackrf and
-libairspy, SDRplay RSPs through the SDRplay API installed from sdrplay.com
-(all three experimental). MP3 output uses a bundled ffmpeg (a system ffmpeg
-is used when present); speech-to-text can be installed from the app.
+network (rtl_tcp and experimental SpyServer); HackRF and Airspy through
+the bundled libhackrf and libairspy; SDRplay RSPs through the SDRplay API
+installed from sdrplay.com; and Airspy HF+ / HydraSDR / bladeRF / PlutoSDR
+when their system library is installed (all experimental). External add-ons
+work on every supported receiver. MP3 output uses a bundled ffmpeg (a system
+ffmpeg is used when present); speech-to-text can be installed from the app.
 
 Not included: SoapySDR-only hardware (LimeSDR, USRP - needs a source
 install). See /usr/share/doc/%{name}/packaging-README.md.

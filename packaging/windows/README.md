@@ -93,11 +93,15 @@ can't open the dongle) on a normal Windows install.
   bundled Python version (`cp312`); a build on another Python version starts
   a new one. GPU (CUDA) libraries install the same way but are untested here.
 
-## Not included
+## Included & optional receivers
 
-SoapySDR (so LimeSDR, USRP…). SDRplay RSPs work through the SDRplay API, which the user installs from sdrplay.com
-(it brings the driver - no Zadig for an RSP; experimental). HackRF and Airspy are included natively and experimental: `libhackrf` and
-`libairspy` (with `libusb`, `libwinpthread`) are fetched at build time by `fetch_native_libs.py` - pinned conda-forge
-binaries, checked by SHA-256 - and loaded by `--self-test`. The exe is not code-signed, so
-SmartScreen shows "Windows protected your PC" on first run → **More info →
-Run anyway**.
+- **Bundled out of the box:** RTL-SDR (`rtlsdr.dll` from rtl-sdr-blog V1.4.1 — supports Blog V3, V4 and V4 Lite),
+  network receivers (`rtl_tcp` and experimental `SpyServer`, zero drivers), plus experimental native HackRF (`hackrf-0.dll`)
+  and Airspy R2/Mini (`airspy.dll`), fetched with SHA-256 verification by `fetch_native_libs.py` (with full licence texts
+  in `THIRD-PARTY-LICENSES.txt`). External add-ons (`rtl_433`) also work on every supported receiver.
+- **Supported with vendor library/API (experimental):** SDRplay RSPs (install the free SDRplay API from sdrplay.com —
+  brings its own driver, no Zadig), bladeRF (`bladeRF.dll`), PlutoSDR (`libiio.dll`), Airspy HF+ (`airspyhf.dll`) and
+  HydraSDR RFOne (`hydrasdr.dll`).
+- **Not included:** SoapySDR-only hardware (LimeSDR, USRP, MSI.SDR).
+
+The exe is not code-signed, so SmartScreen shows "Windows protected your PC" on first run → **More info → Run anyway**.

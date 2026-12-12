@@ -29,10 +29,12 @@ matching neither a hardware problem nor a debug-mode one.
 
 ## Known limitations of this build (by design, not bugs)
 
-- **RTL-SDR, plus HackRF, Airspy and SDRplay natively (experimental).** `libhackrf` and
-  `libairspy` are bundled; SDRplay RSPs use the SDRplay API installed from sdrplay.com (never bundled:
-  its library must match its service). SoapySDR-only hardware (LimeSDR,
-  USRP/UHD) isn't available — SoapySDR is a system C library with
+- **RTL-SDR (incl. Blog V4/V4L) + network (`rtl_tcp`, experimental `SpyServer`), plus experimental native SDRs.**
+  `libhackrf` and `libairspy` are bundled; SDRplay RSPs use the SDRplay API installed from sdrplay.com (never bundled:
+  its library must match its service); Airspy HF+ (`libairspyhf`), HydraSDR RFOne (`libhydrasdr`), bladeRF (`libbladeRF`)
+  and PlutoSDR (`libiio` 0.x) work natively when their library is installed on the system (all experimental, untested on
+  physical hardware). External add-ons (`rtl_433`, `wM-Bus meters`, `VDL2`) work on every supported receiver.
+  SoapySDR-only hardware (LimeSDR, USRP/UHD, MSI.SDR) isn't available — SoapySDR is a system C library with
   its own plugin/driver-module architecture that doesn't freeze into a
   single bundle the way a normal pip package does. Someone with that
   hardware needs the regular `pip install -r requirements.txt` + system

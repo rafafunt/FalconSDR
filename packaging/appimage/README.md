@@ -30,9 +30,10 @@ UI in the browser (http://127.0.0.1:8765) like every other build.
   as a plain user fails and the app's "auto" driver mode quietly falls back
   to Simulation (AGENTS.md gotcha 8) - indistinguishable from missing
   hardware.
-- **RTL-SDR, plus HackRF, Airspy and SDRplay natively (experimental)** (`libhackrf`/`libairspy` are bundled, SDRplay
-  uses the SDRplay API installed from sdrplay.com), MP3 via the bundled `imageio-ffmpeg` binary or a system
-  `ffmpeg` on PATH, transcription via the bundled pip (`falconsdr --pip`) -
+- **RTL-SDR + network (`rtl_tcp`, experimental `SpyServer`), plus experimental native SDRs** (`libhackrf`/`libairspy`
+  are bundled, SDRplay uses the SDRplay API from sdrplay.com, and Airspy HF+ / HydraSDR / bladeRF / PlutoSDR work when
+  their system library is installed), external add-ons on every supported receiver, MP3 via the bundled `imageio-ffmpeg`
+  binary or a system `ffmpeg` on PATH, transcription via the bundled pip (`falconsdr --pip`) -
   the same tradeoff as the .deb/.rpm (see their READMEs).
 
 ## Building it
