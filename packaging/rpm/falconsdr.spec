@@ -1,5 +1,5 @@
 Name:           falconsdr
-Version:        1.10.0
+Version:        1.10.1
 Release:        1%{?dist}
 Summary:        Wideband SDR ATC/radio scanner (self-contained build)
 License:        GPL-3.0-or-later
@@ -130,6 +130,9 @@ fi
 %{_modprobedir}/blacklist-rtl-dvb.conf
 
 %changelog
+* Sun Dec 20 2026 rafafunt - 1.10.1-1
+- 1.10.1: fix RTL-SDR segmentation fault on USB disconnect / error by skipping set_bias_tee(False) when pyrtlsdr already closed the device, and give each RtlSdrBackend its own num_bytes_read counter so two dongles reading concurrently no longer trigger false short reads (#22).
+
 * Sun Dec 20 2026 rafafunt - 1.10.0-1
 - 1.10.0: recordings radio log with last 30 min / last hour / custom from-to time range, persistent searchable notes and UTF-8 CSV export with transcripts (#24); interactive waterfall showing frequency and channel name under the mouse pointer, multi-receiver waterfall selector, and per-listener click-to-listen (audible below trigger level) while scanning and recording continue, with Hold status showing paused bands/windows (#23).
 
