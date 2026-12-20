@@ -668,6 +668,9 @@ class RtlSdrBackend(SdrBackend):
             self.device = RtlSdr(serial_number=args["serial"])
         else:
             self.device = RtlSdr()
+        # pyrtlsdr <= 0.5.2 defines num_bytes_read as a class attribute; with two
+        # dongles reading concurrently they overwrite each other's count (issue #22).
+        self.device.num_bytes_read = ctypes.c_int32(0)
         self.bias_tee = False  # on only once the device is fully set up (below)
         try:
             self.device.set_bias_tee(False)
@@ -889,10 +892,11 @@ class RtlSdrBackend(SdrBackend):
             stream_stuck = False
         except Exception:
             stream_stuck = True
-        try:
-            self.device.set_bias_tee(False)  # never leave the antenna powered once FalconSDR lets go
-        except Exception:
-            pass
+        if not stream_stuck and not self._faulted and getattr(self.device, "device_opened", True):
+            try:
+                self.device.set_bias_tee(False)  # never leave the antenna powered once FalconSDR lets go
+            except Exception:
+                pass
         if not stream_stuck:  # freeing the device under a running rtlsdr_read_async could crash the process
             try:
                 self.device.close()

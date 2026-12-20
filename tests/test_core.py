@@ -1766,6 +1766,53 @@ class BiasTeeTest(unittest.TestCase):
                 sdr_backend.RtlSdrBackend("", 2_400_000, "manual", 30.0, bias_tee=True)
             self.assertNotIn(True, calls)
 
+    def test_close_skips_bias_tee_when_already_closed_and_each_device_owns_counter(self) -> None:
+        import ctypes
+        from unittest import mock
+        from falconsdr import sdr_backend
+        calls = []
+
+        class FakeRtl:
+            num_bytes_read = ctypes.c_int32(0)  # mimics pyrtlsdr <= 0.5.2 class attribute
+
+            def __init__(self, **_k):
+                self.device_opened = True
+
+            def set_bias_tee(self, on):
+                calls.append(on)
+
+            def get_gains(self):
+                return [0, 496]
+
+            def set_gain(self, _g):
+                pass
+
+            def close(self):
+                self.device_opened = False
+                calls.append("close")
+
+        with mock.patch.object(sdr_backend, "HAVE_RTLSDR_NATIVE", True), \
+                mock.patch.object(sdr_backend, "RtlSdr", FakeRtl, create=True), \
+                mock.patch.object(sdr_backend.SoapyBackend, "_wait_for_reopen_cooldown", staticmethod(lambda: None)), \
+                mock.patch.object(sdr_backend.SoapyBackend, "_record_close_time", staticmethod(lambda: None)):
+            b1 = sdr_backend.RtlSdrBackend("index=0", 2_400_000, "manual", 30.0)
+            b2 = sdr_backend.RtlSdrBackend("index=1", 2_400_000, "manual", 30.0)
+            # Each backend must own its own c_int32 counter, never sharing FakeRtl.num_bytes_read.
+            self.assertIsNot(b1.device.num_bytes_read, FakeRtl.num_bytes_read)
+            self.assertIsNot(b1.device.num_bytes_read, b2.device.num_bytes_read)
+
+            # Simulate pyrtlsdr closing the device on USB disconnect before RtlSdrBackend.close() runs.
+            calls.clear()
+            b1.device.device_opened = False
+            b1.close()
+            self.assertEqual(calls, ["close"])
+
+            # Faulted backend must also skip set_bias_tee(False).
+            calls.clear()
+            b2._faulted = True
+            b2.close()
+            self.assertEqual(calls, ["close"])
+
     def test_soapy(self) -> None:
         from types import SimpleNamespace
         from unittest import mock
