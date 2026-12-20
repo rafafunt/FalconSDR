@@ -40,6 +40,7 @@ export const liveAudio = {
   ctrl: null,
   playing: false,
   volume: parseFloat(localStorage.getItem('volume') ?? '0.9'),
+  tap: null,   // null = scanner audio, else { receiver, freq, mod }
   onchange: () => {},
   t: 0,
 
@@ -92,13 +93,29 @@ export const liveAudio = {
     if (this.chain) this.chain.boost.gain.value = 10 ** (db / 20);
   },
 
+  setTap(tap) {
+    this.tap = tap ? { receiver: tap.receiver ?? 0, freq: Math.round(tap.freq), mod: tap.mod || 'AM' } : null;
+    if (this.playing) {
+      if (this.ctrl) { this.ctrl.abort(); this.ctrl = null; }
+      this._stream();
+    }
+    this.onchange();
+  },
+
   async _stream() {
     const ctrl = new AbortController();
     this.ctrl = ctrl;
     this.t = 0;
     let rest = null;
     try {
-      const r = await fetch('/api/audio', { signal: ctrl.signal, cache: 'no-store' });
+      const url = this.tap
+        ? '/api/audio?' + new URLSearchParams({
+          receiver: String(this.tap.receiver),
+          freq: String(this.tap.freq),
+          mod: this.tap.mod,
+        })
+        : '/api/audio';
+      const r = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
       if (!r.ok) throw new Error(String(r.status));
       const rate = +(r.headers.get('X-Sample-Rate') || 12500);
       const reader = r.body.getReader();

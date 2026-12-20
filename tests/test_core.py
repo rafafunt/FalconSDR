@@ -2207,6 +2207,7 @@ class CacheSavingTest(unittest.TestCase):
         lib._mirrored = set()
         lib.quality, lib.transcripts = quality, transcripts
         lib.favorites = mock.Mock()
+        lib.notes = mock.Mock()
         lib._quality_saved_at = time.monotonic()                                  # saved a moment ago
         writes.clear()
         with mock.patch.object(index, "atomic_write_text", lambda *a, **k: None):
@@ -4236,6 +4237,178 @@ class ExtendedNativeSdrTest(unittest.TestCase):
         self.assertEqual(usb_family("2cf0", "5246"), "bladerf")
         self.assertEqual(usb_family("0456", "b673"), "plutosdr")
         self.assertEqual(usb_family("03eb", "800c"), "airspyhf")
+
+
+class RadioLogAndWaterfallTest(_LibCase):
+    """Issue #24 (radio log: notes, from-to, CSV export) and Issue #23 (multi-receiver waterfall, tap, hold status)."""
+
+    def test_notes_persist_are_searchable_and_survive_mtime_shift(self) -> None:
+        from unittest import mock
+        rel = "2026-12-19/2026-12-19_14-15-00_121500.wav"
+        p = _wav(self.root, rel)
+        self.lib.rescan()
+
+        self.assertEqual(self.lib.set_note(rel, "  Emergency drill  "), "Emergency drill")
+        res = self.lib.query(q="drill")
+        self.assertEqual(res["total"], 1)
+        self.assertEqual(res["items"][0]["note"], "Emergency drill")
+
+        # Shift mtime and reload a fresh Library -> note must survive via relative-path fallback.
+        st = p.stat()
+        os.utime(p, (st.st_atime, st.st_mtime + 10))
+        lib2 = Library(self.cfg, lambda: set(), lambda: {})
+        lib2.rescan()
+        self.assertEqual(lib2.query(q="drill")["items"][0]["note"], "Emergency drill")
+
+        # Clearing a note removes it from search.
+        self.assertEqual(lib2.set_note(rel, "   "), "")
+        self.assertEqual(lib2.query(q="drill")["total"], 0)
+
+        # NotesStore.prune removes deleted files while keeping mtime-shifted files; save() retries after OSError.
+        self.lib.set_note(rel, "Keep me")
+        self.assertEqual(self.lib.notes.prune({f"{rel}|999|99999999"}), 0)
+        self.assertEqual(self.lib.notes.prune(set()), 1)
+        self.lib.notes.set(f"{rel}|100|100", "Retry me")
+        with mock.patch("falconsdr.playback.notes_store.atomic_write_text", side_effect=OSError("disk full")):
+            self.lib.notes.save()
+        self.assertTrue(self.lib.notes.changed)
+
+    def test_csv_export_columns_filters_and_http_endpoint(self) -> None:
+        import csv
+        import io
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        from falconsdr.web.server import App, make_handler
+
+        _wav(self.root, "2026-12-19/2026-12-19_14-15-00_121500.wav")
+        _wav(self.root, "2026-12-19/2026-12-19_14-50-00_session.wav")
+        self.lib = Library(self.cfg, lambda: set(), lambda: {121_500_000: "Guard"})
+        self.lib.rescan()
+        rel1 = "2026-12-19/2026-12-19_14-15-00_121500.wav"
+        self.lib.set_transcript_text(rel1, "Cleared to land")
+        self.lib.set_note(rel1, "=SUM(A1)")
+
+        t1 = self.lib.get(rel1).dt_utc.timestamp()
+        raw = self.lib.export_csv(since=t1 - 60, until=t1 + 60, sort="old", utc=True)
+        rows = list(csv.reader(io.StringIO(raw)))
+        self.assertEqual(rows[0], ["time", "frequency", "channel_name", "duration", "transcript", "note", "file_name"])
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[1][1], "121.5000")
+        self.assertEqual(rows[1][2], "Guard")
+        self.assertEqual(rows[1][4], "Cleared to land")
+        self.assertEqual(rows[1][5], "'=SUM(A1)")
+        self.assertEqual(rows[1][6], "2026-12-19_14-15-00_121500.wav")
+
+        # HTTP GET /api/library/csv and POST /api/library/note
+        class _StubCtl:
+            library = self.lib
+            def live(self, since_log=0, receiver=None):
+                return {"audio_rate": 12500}
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(self.cfg, _StubCtl(), "", "local")))
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/library/note",
+                data=json.dumps({"id": rel1, "note": "Updated remark"}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "X-FalconSDR": "1"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req) as resp:
+                self.assertEqual(json.loads(resp.read())["note"], "Updated remark")
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/library/csv?utc=1&sort=old") as resp:
+                body = resp.read().decode("utf-8-sig")
+                parsed = list(csv.reader(io.StringIO(body)))
+                self.assertEqual(len(parsed), 3)
+                self.assertEqual(parsed[1][5], "Updated remark")
+                self.assertEqual(parsed[2][1], "manual")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_multi_receiver_spectrum_selection_and_hold_status(self) -> None:
+        import numpy as np
+        from falconsdr.channelizer import ScanWindow
+        from falconsdr.config import VfoRangeConfig
+        from falconsdr.controller import Controller
+        from falconsdr.scanner_engine import ScannerEngine
+
+        cfg = AppConfig()
+        ctl = Controller(cfg)
+        e0 = ScannerEngine(cfg, [], [])
+        e1 = ScannerEngine(cfg, [], [])
+        b1 = VfoRangeConfig(start_hz=118_000_000, stop_hz=120_000_000, step_hz=25_000, label="Airband Low")
+        b2 = VfoRangeConfig(start_hz=144_000_000, stop_hz=146_000_000, step_hz=25_000, label="2m Amateur")
+        w1 = ScanWindow(center_hz=119_000_000, freqs=[119_000_000], band=b1)
+        w2 = ScanWindow(center_hz=145_000_000, freqs=[145_000_000], band=b2)
+        e0._default_lane.windows = [w1, w2]
+        e0._cur_window = w1
+        e0.set_hold(True)
+        hs = e0.hold_status()
+        self.assertEqual(hs["window_count"], 2)
+        self.assertEqual(hs["paused_windows"], 1)
+        self.assertEqual(hs["paused_labels"], ["2m Amateur"])
+
+        ctl._engines = [e0, e1]
+        ctl._lives = [{**ctl._idle_live(), "hold": True}, {**ctl._idle_live(), "hold": False}]
+        ctl._spectra = [None, None]
+        ctl._audible = 0
+        ctl._on_spectrum(0, np.array([118e6, 120e6]), np.array([-80.0, -75.0]), -50.0, False)
+        ctl._on_spectrum(1, np.array([144e6, 146e6]), np.array([-70.0, -65.0]), -50.0, False)
+
+        snap0 = ctl.live(receiver=0)
+        snap1 = ctl.live(receiver=1)
+        self.assertEqual(snap0["spectrum_receiver"], 0)
+        self.assertEqual(snap0["spectrum"]["f0"], 118e6)
+        self.assertEqual(snap0["paused_labels"], ["2m Amateur"])
+        self.assertEqual(snap1["spectrum_receiver"], 1)
+        self.assertEqual(snap1["spectrum"]["f0"], 144e6)
+        self.assertEqual(snap1["paused_windows"], 0)
+
+    def test_waterfall_tap_produces_audio_below_trigger_without_recording(self) -> None:
+        import numpy as np
+        from falconsdr.channelizer import ScanWindow
+        from falconsdr.models import Modulation
+        from falconsdr.scanner_engine import ScannerEngine, _MAX_MONITOR_TAPS
+
+        cfg = AppConfig()
+        cfg.trigger_level_dbfs = -10.0  # very high trigger
+        cfg.noise_reduction.enabled = False
+        eng = ScannerEngine(cfg, [], [])
+        with self.assertRaises(ValueError):
+            eng.subscribe_tap(0, Modulation.AM)
+        q = eng.subscribe_tap(121_500_000, Modulation.AM)
+        fs = 240_000.0
+        n = int(fs * 0.03)
+        t = np.arange(n, dtype=np.float32) / fs
+        # Weak AM carrier + 1 kHz tone (~-46 dBFS, well below trigger -10 dBFS) at +20 kHz offset.
+        iq = (0.005 * (1.0 + 0.5 * np.sin(2 * np.pi * 1000 * t)) * np.exp(1j * 2 * np.pi * 20_000 * t)).astype(np.complex64)
+        win = ScanWindow(center_hz=121_480_000, freqs=[121_500_000], band=None)
+
+        # With noise_reduction.enabled=False, even the very first block yields audio (no NR hop delay).
+        eng._service_taps(iq, fs, win)
+        self.assertEqual(len(eng._slots), 0)  # no normal slot opened, no recording
+        pcm = q.get_nowait()
+        self.assertGreater(len(pcm), 0)
+        samples = np.frombuffer(pcm, dtype="<i2")
+        self.assertGreater(int(np.max(np.abs(samples))), 100)  # clearly audible
+
+        # Out-of-window tap produces no audio.
+        far_win = ScanWindow(center_hz=145_000_000, freqs=[145_000_000], band=None)
+        eng._service_taps(iq, fs, far_win)
+        self.assertTrue(q.empty())
+
+        # Cap at _MAX_MONITOR_TAPS distinct frequencies.
+        extra_qs = [eng.subscribe_tap(121_500_000 + (i + 1) * 25_000, Modulation.AM) for i in range(_MAX_MONITOR_TAPS - 1)]
+        with self.assertRaises(ValueError):
+            eng.subscribe_tap(122_000_000, Modulation.AM)
+
+        # _close_all_taps pushes None sentinel and clears all taps.
+        eng._close_all_taps()
+        self.assertIsNone(q.get_nowait())
+        self.assertIsNone(extra_qs[0].get_nowait())
+        self.assertEqual(len(eng._taps), 0)
 
 
 if __name__ == "__main__":

@@ -78,7 +78,11 @@ export function listenView(root) {
     { style: { width: 'auto' }, title: t('Louder quiet voices on a phone or a weak speaker - loud peaks are still held back') });
   const skipBtn = h('button', { onclick: () => command('skip'), title: t('Leave this frequency for now') }, icon('skip'), t('Skip'));
   const blBtn = h('button', { onclick: () => command('blacklist'), title: t('Leave it and never stop on it again (adds it to the blacklist)') }, icon('ban'), t('Skip + blacklist'));
-  const holdBtn = h('button', { onclick: () => command('hold', { enabled: !(S.live && S.live.hold) }), title: t('Stay on this frequency - the scanner stops moving on') }, icon('pause'), t('Hold'));
+  const holdBtn = h('button', { onclick: () => {
+    const next = !(S.live && S.live.hold);
+    if (!next && S.tapHeldReceiver !== null) S.tapHeldReceiver = null;
+    command('hold', { enabled: next });
+  }, title: t('Stay on this frequency - the scanner stops moving on') }, icon('pause'), t('Hold'));
   const recBtn = h('button.recbtn', { onclick: () => toggleManualRecord(), title: t('Continuous recording of what you hear, including silence') }, icon('record'), t('Record'));
   const iqBtn = h('button.ghost.small', { onclick: () => toggleRawIq(), title: t('Raw wideband IQ (SigMF) - about 19 MB per second') }, t('Raw IQ'));
   const autoRec = toggle(t('Auto-record transmissions'), cfg().recording.enabled, async (v, e) => {
@@ -211,12 +215,113 @@ export function listenView(root) {
   }
 
   // ---------------------------------------------------------- spectrum
-  const canvas = h('canvas', { height: 260, role: 'img', 'aria-label': t('Live spectrum and waterfall of the scanned band. The frequency and state are shown in text above.') });
+  const ANALOG_MODS = ['AM', 'NFM', 'WFM', 'USB', 'LSB'];
+  function lookupFreqInfo(hz) {
+    let best = null, bestDiff = 6250;
+    for (const ch of (S.settings?.channels || [])) {
+      const diff = Math.abs(ch.freq_hz - hz);
+      if (diff <= bestDiff) { best = ch; bestDiff = diff; }
+    }
+    if (best) return { name: best.name || '', mod: ANALOG_MODS.includes(best.modulation) ? best.modulation : 'AM', snapHz: bestDiff <= 4000 ? best.freq_hz : hz };
+    const bands = cfg().bands || [];
+    const band = bands.find((b) => b.enabled && hz >= b.start_hz && hz <= b.stop_hz) || bands.find((b) => hz >= b.start_hz && hz <= b.stop_hz);
+    if (band) return { name: '', mod: ANALOG_MODS.includes(band.modulation) ? band.modulation : 'AM', snapHz: hz };
+    return { name: '', mod: 'AM', snapHz: hz };
+  }
+
+  function releaseTap(releaseHold = true) {
+    liveAudio.setTap(null);
+    if (releaseHold && S.tapHeldReceiver !== null) {
+      const r = S.tapHeldReceiver;
+      S.tapHeldReceiver = null;
+      command('hold', { enabled: false, receiver: r });
+    } else {
+      S.tapHeldReceiver = null;
+    }
+    renderSpectrumBar();
+    spectrum.redraw();
+  }
+
+  function clickWaterfall(hz) {
+    const live = S.live;
+    if (!live || !live.running) return;
+    const recv = S.spectrumReceiver !== null ? S.spectrumReceiver : (live.spectrum_receiver ?? 0);
+    const info = lookupFreqInfo(hz);
+    const targetHz = Math.round(info.snapHz);
+    if (S.tapHeldReceiver !== null && S.tapHeldReceiver !== recv) {
+      const prev = S.tapHeldReceiver;
+      S.tapHeldReceiver = null;
+      command('hold', { enabled: false, receiver: prev });
+    }
+    liveAudio.setTap({ receiver: recv, freq: targetHz, mod: info.mod });
+    if (!liveAudio.playing) liveAudio.start().catch(errorToast);
+    const d = live.dongles && live.dongles[recv];
+    const winCount = d ? d.window_count : (live.window_count || 0);
+    const alreadyHeld = d ? d.hold : !!live.hold;
+    if (winCount > 1 && !alreadyHeld) {
+      S.tapHeldReceiver = recv;
+      command('hold', { enabled: true, receiver: recv });
+    }
+    renderSpectrumBar();
+    spectrum.redraw();
+  }
+
+  const canvas = h('canvas', { height: 260, role: 'img', 'aria-label': t('Live spectrum and waterfall of the scanned band. Click to listen to a frequency.') });
+  const tip = h('div.spectrum-tip.hidden');
   const axis = h('div.spectrum-axis');
+  const specRecvBox = h('div.row.small');
+  const spectrumBar = h('div.notice.spectrum-bar.hidden', { role: 'status' });
   const spectrumCard = h('section.card.spectrum-card',
-    h('div.card-head', h('h2', t('Spectrum')), h('span.faint.small', t('Yellow line: trigger level'))),
-    h('div.spectrum-wrap', canvas), axis);
-  const spectrum = spectrumPainter(canvas, axis);
+    h('div.card-head', h('h2', t('Spectrum')), specRecvBox, h('span.faint.small', t('Click to listen · Yellow line: trigger level'))),
+    h('div.spectrum-wrap', canvas, tip), axis, spectrumBar);
+  const spectrum = spectrumPainter(canvas, axis, tip, {
+    lookup: lookupFreqInfo,
+    onClick: clickWaterfall,
+    getTapFreq: () => {
+      if (!liveAudio.tap || !S.live) return null;
+      const viewed = S.spectrumReceiver !== null ? S.spectrumReceiver : (S.live.spectrum_receiver ?? 0);
+      return liveAudio.tap.receiver === viewed ? liveAudio.tap.freq : null;
+    },
+  });
+
+  function renderSpectrumBar() {
+    const live = S.live;
+    const tap = liveAudio.tap;
+    const viewed = S.spectrumReceiver !== null ? S.spectrumReceiver : (live?.spectrum_receiver ?? 0);
+    const d = live?.dongles && live.dongles[viewed];
+    const isHeld = d ? !!d.hold : !!live?.hold;
+    const pausedWin = d ? (d.paused_windows || 0) : (live?.paused_windows || 0);
+    const pausedLabels = d ? (d.paused_labels || []) : (live?.paused_labels || []);
+    const multi = (live?.dongles?.length || 0) > 1;
+
+    if (!tap && !(isHeld && pausedWin > 0)) {
+      spectrumBar.classList.add('hidden');
+      return;
+    }
+    spectrumBar.classList.remove('hidden');
+    const parts = [];
+    if (tap) {
+      const info = lookupFreqInfo(tap.freq);
+      const who = `${fmtChannel(tap.freq, 4)} MHz${info.name ? ` · ${info.name}` : ''}${multi ? ` (SDR ${tap.receiver + 1})` : ''}`;
+      parts.push(h('div.row.wrap', { style: { width: '100%' } },
+        h('span.chip.accent', t('Listening')),
+        h('b.mono', who),
+        select(ANALOG_MODS.map((m) => [m, m]), tap.mod, (m) => { liveAudio.setTap({ ...tap, mod: m }); renderSpectrumBar(); }, { style: { width: 'auto' }, 'aria-label': t('Modulation') }),
+        h('span.spacer'),
+        h('button.ghost.small', { onclick: () => releaseTap(true) }, icon('x'), ' ', t('Release'))));
+    }
+    if (isHeld && pausedWin > 0) {
+      const what = pausedLabels.length ? pausedLabels.join(', ') : t('{n} other windows', { n: pausedWin });
+      const msg = pausedLabels.length
+        ? t('Holding this window — not scanning: {what} ({n} other windows)', { what, n: pausedWin })
+        : t('Holding this window — not scanning {n} other windows', { n: pausedWin });
+      parts.push(h('div.row.wrap.small', { style: { width: '100%' } },
+        h('span.muted', msg),
+        !tap ? h('span.spacer') : null,
+        !tap ? h('button.ghost.small', { onclick: () => command('hold', { enabled: false, receiver: viewed }) }, t('Resume scanning')) : null));
+    }
+    mount(spectrumBar, h('div.col', { style: { gap: '6px', width: '100%' } }, ...parts));
+  }
 
   // ---------------------------------------------------------- bands
   const bandsBody = h('div.col');
@@ -297,8 +402,30 @@ export function listenView(root) {
       mount(freqEl, '—');
       nameEl.textContent = live.running ? '' : t('Press Start to begin scanning');
     }
-    // Several dongles: each one's own state, so a stuck or idle one is visible.
-    mount(dongleRow, (live.dongles || []).map((d, i) => h('span.chip', { class: stateClass({ ...d, running: true }) }, `SDR ${i + 1}: ${stateLabel(d.state)}`)));
+    // Several dongles: each one's own state, so a stuck or idle one is visible; click to view its waterfall.
+    const dongles = live.dongles || [];
+    const viewed = S.spectrumReceiver !== null ? S.spectrumReceiver : (live.spectrum_receiver ?? 0);
+    mount(dongleRow, dongles.map((d, i) => h('button.chip', {
+      class: [stateClass({ ...d, running: true }), i === viewed ? 'viewed' : ''].filter(Boolean).join(' '),
+      title: t('Show waterfall for SDR {n}', { n: i + 1 }),
+      onclick: () => { S.spectrumReceiver = S.spectrumReceiver === i ? null : i; setFastPolling(true); renderLive(); },
+    }, `SDR ${i + 1}: ${stateLabel(d.state)}${d.hold ? ' · ' + t('Hold') : ''}`)));
+    if (dongles.length > 1) {
+      const opts = [['auto', t('Auto')], ...dongles.map((_, i) => [String(i), `SDR ${i + 1}`])];
+      const cur = S.spectrumReceiver === null ? 'auto' : String(S.spectrumReceiver);
+      if (specRecvBox.dataset.count !== String(dongles.length) || specRecvBox.dataset.val !== cur) {
+        specRecvBox.dataset.count = String(dongles.length);
+        specRecvBox.dataset.val = cur;
+        mount(specRecvBox, select(opts, cur, (v) => {
+          S.spectrumReceiver = v === 'auto' ? null : +v;
+          setFastPolling(true);
+        }, { style: { width: 'auto' }, 'aria-label': t('Waterfall receiver') }));
+      }
+    } else if (specRecvBox.childElementCount) {
+      specRecvBox.dataset.count = '1';
+      specRecvBox.replaceChildren();
+    }
+    if (!live.running && liveAudio.tap) releaseTap(false);
     mount(others, active ? rest.map(([f, n]) => h('span.chip', h('b.mono', fmtChannel(f)), n ? ` ${n}` : '')) : []);
     const pct = (v) => Math.max(0, Math.min(100, (v + 100)));
     meterFill.style.width = `${pct(live.level)}%`;
@@ -317,6 +444,7 @@ export function listenView(root) {
     iqBtn.textContent = live.raw_iq ? t('Stop raw IQ') : t('Raw IQ');
     iqBtn.classList.toggle('on', !!live.raw_iq);
     spectrum.draw(live.spectrum);
+    renderSpectrumBar();
     gainSlider && gainSlider.input && (gainSlider.input.min = live.gain_range[0], gainSlider.input.max = live.gain_range[1]);
     lockDevice(live.running);
     renderFeed();
@@ -728,13 +856,14 @@ export function listenView(root) {
 }
 
 // Spectrum line + scrolling waterfall of the current capture window.
-function spectrumPainter(canvas, axis) {
+function spectrumPainter(canvas, axis, tip, { lookup, onClick, getTapFreq }) {
   const SPEC_H = 140;
   const ctx = canvas.getContext('2d');
   const water = document.createElement('canvas');
   const wctx = water.getContext('2d');
   let lo = -100, hi = -20, window_ = '';
   let last = null;
+  let hoverFrac = null;
 
   function resize() {
     const dpr = window.devicePixelRatio || 1;
@@ -749,6 +878,46 @@ function spectrumPainter(canvas, axis) {
   }
   const ro = new ResizeObserver(() => { resize(); draw(last, true); });
   ro.observe(canvas);
+
+  function fracFromEvent(e) {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width) return null;
+    return Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  }
+
+  function updateTip(e, frac) {
+    if (!last || frac === null) { tip.classList.add('hidden'); return; }
+    const hz = last.f0 + frac * (last.f1 - last.f0);
+    const info = lookup ? lookup(hz) : { name: '' };
+    tip.textContent = info.name ? `${fmtChannel(hz, 4)} MHz · ${info.name}` : `${fmtChannel(hz, 4)} MHz`;
+    tip.classList.remove('hidden');
+    const rect = canvas.getBoundingClientRect();
+    const px = frac * rect.width;
+    const flip = px > rect.width * 0.65;
+    tip.style.left = flip ? 'auto' : `${Math.round(px + 10)}px`;
+    tip.style.right = flip ? `${Math.round(rect.width - px + 10)}px` : 'auto';
+    if (e) tip.style.top = `${Math.max(6, Math.min(rect.height - 28, Math.round(e.clientY - rect.top - 14)))}px`;
+  }
+
+  const onMove = (e) => {
+    hoverFrac = fracFromEvent(e);
+    updateTip(e, hoverFrac);
+    if (last) draw(last, true);
+  };
+  const onLeave = () => {
+    hoverFrac = null;
+    tip.classList.add('hidden');
+    if (last) draw(last, true);
+  };
+  const onCanvasClick = (e) => {
+    if (!last || !onClick) return;
+    const frac = fracFromEvent(e);
+    if (frac === null) return;
+    onClick(last.f0 + frac * (last.f1 - last.f0));
+  };
+  canvas.addEventListener('pointermove', onMove);
+  canvas.addEventListener('pointerleave', onLeave);
+  canvas.addEventListener('click', onCanvasClick);
 
   function color(v) {  // 0..1 -> dark blue .. cyan .. yellow .. red
     const stops = [[5, 9, 30], [20, 60, 140], [30, 170, 220], [250, 220, 70], [250, 70, 50]];
@@ -767,6 +936,7 @@ function spectrumPainter(canvas, axis) {
       ctx.font = `${12 * dpr}px system-ui`;
       ctx.fillText(t('No data - start the scanner'), 14 * dpr, 24 * dpr);
       axis.replaceChildren();
+      tip.classList.add('hidden');
       return;
     }
     last = sp;
@@ -815,9 +985,33 @@ function spectrumPainter(canvas, axis) {
       for (let k = 0; k < Math.max(1, Math.round(dpr)); k++) wctx.putImageData(row, 0, k);
     }
     ctx.drawImage(water, 0, SH);
+    // clicked/monitored frequency marker
+    const tapFreq = getTapFreq ? getTapFreq() : null;
+    if (tapFreq !== null && sp.f1 > sp.f0 && tapFreq >= sp.f0 && tapFreq <= sp.f1) {
+      const tx = ((tapFreq - sp.f0) / (sp.f1 - sp.f0)) * W;
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = 1.8 * dpr;
+      ctx.beginPath(); ctx.moveTo(tx, 0); ctx.lineTo(tx, canvas.height); ctx.stroke();
+    }
+    // hover crosshair
+    if (hoverFrac !== null) {
+      const hx = hoverFrac * W;
+      ctx.strokeStyle = 'rgba(255,255,255,.55)';
+      ctx.lineWidth = 1 * dpr;
+      ctx.beginPath(); ctx.moveTo(hx, 0); ctx.lineTo(hx, canvas.height); ctx.stroke();
+    }
     const mid = (sp.f0 + sp.f1) / 2;
     axis.replaceChildren(...[sp.f0, mid, sp.f1].map((f) => h('span', `${fmtMHz(f, 3)} MHz`)));
   }
 
-  return { draw: (sp) => draw(sp), destroy: () => ro.disconnect() };
+  return {
+    draw: (sp) => draw(sp),
+    redraw: () => last && draw(last, true),
+    destroy: () => {
+      ro.disconnect();
+      canvas.removeEventListener('pointermove', onMove);
+      canvas.removeEventListener('pointerleave', onLeave);
+      canvas.removeEventListener('click', onCanvasClick);
+    },
+  };
 }

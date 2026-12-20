@@ -158,7 +158,7 @@ class Controller:
         self._lives: list[dict[str, Any]] = []
         self._audible = 0
         self._solo_band: Optional[int] = None
-        self._spectrum: Optional[dict] = None
+        self._spectra: list[Optional[dict]] = []
         self._log: deque[dict] = deque(maxlen=_LOG_SIZE)
         self._log_id = 0
         self._audio_lock = threading.Lock()
@@ -289,6 +289,7 @@ class Controller:
             # A held receiver keeps an engine that is never started (so the lists stay aligned with the receivers).
             self._engines, self._finished, self._audible = engines, set(held), min(set(range(len(engines))) - held)
             self._lives = [{**self._idle_live(), "state": "CALCULATE_NEXT_FREQ"} for _ in engines]
+            self._spectra = [None] * len(engines)
         for k, engine in enumerate(engines):
             if k not in held:
                 engine.start()
@@ -495,7 +496,7 @@ class Controller:
             self._finished.add(k)
             if len(self._finished) == len(self._engines):
                 self._engines, self._lives = [], []
-                self._spectrum = None
+                self._spectra = []
 
     def _target(self) -> ScannerEngine:
         """The engine a listener's command means: the one being heard."""
@@ -521,7 +522,13 @@ class Controller:
         elif name == "blacklist":
             engine.request_skip_and_blacklist()
         elif name == "hold":
-            if enabled:
+            recv = payload.get("receiver")
+            if recv is not None:
+                idx = int(recv)
+                if not 0 <= idx < len(self._engines):
+                    raise ValueError("No such receiver")
+                self._engines[idx].set_hold(enabled)
+            elif enabled:
                 engine.set_hold(True)
             else:
                 for e in self._engines:  # "Resume" whichever is held
@@ -568,22 +575,23 @@ class Controller:
         self.notifier.on_recording(parsed.freq_hz, lookup_freq_name(names, parsed.freq_hz), str(path), rel)
 
     def _on_spectrum(self, k: int, freqs: Any, db: Any, trigger_dbfs: float, custom: bool) -> None:
-        if k != self._audible:
-            return  # the spectrum follows the dongle being heard
         freqs, db = np.asarray(freqs), np.asarray(db)
         if db.size > _SPECTRUM_POINTS:
             step = int(np.ceil(db.size / _SPECTRUM_POINTS))
             usable = db.size - db.size % step
             db = db[:usable].reshape(-1, step).max(axis=1)
             freqs = freqs[:usable].reshape(-1, step).mean(axis=1)
+        frame = {
+            "f0": float(freqs[0]) if freqs.size else 0.0,
+            "f1": float(freqs[-1]) if freqs.size else 0.0,
+            "db": np.round(db, 1).tolist(),
+            "trigger": round(float(trigger_dbfs), 1),
+            "custom": bool(custom),
+        }
         with self._lock:
-            self._spectrum = {
-                "f0": float(freqs[0]) if freqs.size else 0.0,
-                "f1": float(freqs[-1]) if freqs.size else 0.0,
-                "db": np.round(db, 1).tolist(),
-                "trigger": round(float(trigger_dbfs), 1),
-                "custom": bool(custom),
-            }
+            while len(self._spectra) <= k:
+                self._spectra.append(None)
+            self._spectra[k] = frame
 
     def _on_antennas(self, k: int, ants: tuple[str, ...]) -> None:
         items = [str(a) for a in ants if a]
@@ -649,13 +657,33 @@ class Controller:
             if q in self._audio_subscribers:
                 self._audio_subscribers.remove(q)
 
+    def subscribe_tap(self, receiver: Optional[int], freq_hz: int, mod_str: str = "AM") -> tuple[queue.Queue, Optional[ScannerEngine]]:
+        """Subscribes one browser to a per-listener waterfall audio tap on a receiver."""
+        try:
+            mod = Modulation(str(mod_str).upper())
+        except ValueError:
+            mod = Modulation.AM
+        if mod not in (Modulation.AM, Modulation.NFM, Modulation.WFM, Modulation.SSB, Modulation.USB, Modulation.LSB):
+            mod = Modulation.AM
+        with self._lock:
+            engines = list(self._engines)
+            idx = receiver if (receiver is not None and 0 <= receiver < len(engines)) else self._audible
+            engine = engines[idx] if 0 <= idx < len(engines) else (engines[0] if engines else None)
+        if engine is None:
+            return queue.Queue(maxsize=_AUDIO_QUEUE_SIZE), None
+        return engine.subscribe_tap(freq_hz, mod), engine
+
+    def unsubscribe_tap(self, q: queue.Queue, engine: Optional[ScannerEngine]) -> None:
+        if engine is not None:
+            engine.unsubscribe_tap(q)
+
     @property
     def listeners(self) -> int:
         with self._audio_lock:
             return len(self._audio_subscribers)
 
     # -- snapshots --------------------------------------------------------------
-    def _merged_live_locked(self) -> dict[str, Any]:
+    def _merged_live_locked(self, hold_infos: Optional[list[dict]] = None) -> dict[str, Any]:
         """One status for the UI out of every dongle's: the heard one's
         frequencies, level and gain first, then whatever the others have on air."""
         lives = self._lives
@@ -665,25 +693,47 @@ class Controller:
         if len(lives) == 1:
             return dict(heard)
         others = [f for live in lives if live is not heard and live["state"] in _ACTIVE for f in live["frequencies"]]
+        dongles = []
+        for i, live in enumerate(lives):
+            hi = hold_infos[i] if hold_infos and i < len(hold_infos) else {}
+            dongles.append({
+                "state": live["state"],
+                "frequencies": live["frequencies"],
+                "hold": bool(live.get("hold")),
+                "window_count": hi.get("window_count", 0),
+                "paused_windows": hi.get("paused_windows", 0),
+                "paused_labels": hi.get("paused_labels", []),
+            })
         return {
             **heard,
             "state": min((live["state"] for live in lives), key=lambda s: _STATE_RANK.index(s) if s in _STATE_RANK else 99),
             "frequencies": heard["frequencies"] + others,
             **{key: any(live[key] for live in lives) for key in ("recording", "manual_recording", "raw_iq", "hold")},
-            "dongles": [{"state": live["state"], "frequencies": live["frequencies"]} for live in lives],
+            "dongles": dongles,
         }
 
-    def live(self, since_log: int = 0) -> dict:
+    def live(self, since_log: int = 0, receiver: Optional[int] = None) -> dict:
         with self._lock:
+            engines = list(self._engines)
+        hold_infos = [e.hold_status() for e in engines]
+        with self._lock:
+            n_eng = len(self._engines)
+            spec_k = receiver if (receiver is not None and 0 <= receiver < n_eng) else self._audible
+            spectrum = self._spectra[spec_k] if 0 <= spec_k < len(self._spectra) else None
+            hi = hold_infos[spec_k] if 0 <= spec_k < len(hold_infos) else {"window_count": 0, "paused_windows": 0, "paused_labels": []}
             return {
-                **self._merged_live_locked(),
+                **self._merged_live_locked(hold_infos),
                 "running": bool(self._engines),
                 "stopping": any(e._stop_evt.is_set() for e in self._engines),
                 "solo_band": self._solo_band,
                 "uncovered": self._uncovered(),
                 "schedule_active": schedule.active_indices(self.config),
                 "clock": time.strftime("%H:%M"),
-                "spectrum": self._spectrum,
+                "spectrum": spectrum,
+                "spectrum_receiver": spec_k,
+                "window_count": hi["window_count"],
+                "paused_windows": hi["paused_windows"],
+                "paused_labels": hi["paused_labels"],
                 "log": [e for e in self._log if e["id"] > since_log],
                 "audio_rate": AUDIO_RATE,
                 "addon": self.addons.running_external,

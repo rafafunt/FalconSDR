@@ -13,6 +13,7 @@ import datetime as dt
 import gc
 import math
 import os
+import queue
 import shutil
 import sys
 import threading
@@ -328,6 +329,24 @@ class _SpectrumWorker:
                 pass
 
 
+_MAX_MONITOR_TAPS = 8
+_TAP_QUEUE_SIZE = 50
+
+
+class _MonitorTap:
+    """One per-listener waterfall audio tap: demodulates a chosen frequency
+    directly from the window IQ without triggering, squelching, or recording."""
+
+    def __init__(self, freq_hz: int, modulation: Modulation, sample_rate: float) -> None:
+        self.freq_hz = freq_hz
+        self.modulation = modulation
+        self.sample_rate = float(sample_rate)
+        self.demod = Demodulator(self.sample_rate, AUDIO_RATE)
+        # carrier_floor stays 0.0 so weak signals below the trigger level remain audible.
+        self.nr = NoiseReducer(AUDIO_RATE)
+        self.queues: list[queue.Queue] = []
+
+
 class _Slot:
     """One transmission being demodulated/recorded. Each slot owns its own
     Demodulator/NoiseReducer/Recorder, so simultaneous channels never share
@@ -548,6 +567,9 @@ class ScannerEngine(threading.Thread):
         self._slots: dict[int, _Slot] = {}
         self._primary_freq: int | None = None  # which slot's audio is on the live speaker
         self._primary_weight = -1.0
+        # Per-listener waterfall audio taps (independent of _slots / Recorder / AcquisitionThread).
+        self._tap_lock = threading.Lock()
+        self._taps: dict[tuple[int, str], _MonitorTap] = {}
 
         self._applied_gain_mode = ""
         self._applied_gain_db = None
@@ -618,6 +640,119 @@ class ScannerEngine(threading.Thread):
         recording and closing as usual, the scanner just doesn't move on."""
         self._hold = bool(enabled)
         self.signals.hold_changed.emit(self._hold)
+
+    def hold_status(self) -> dict:
+        """Reports total windows on this engine and which bands/windows are
+        paused while Hold is active."""
+        with self._lock:
+            all_windows = list(self._default_lane.windows)
+            for lane in self._priority_lanes:
+                all_windows.extend(lane.windows)
+            cur = self._cur_window
+            held = self._hold
+        total = len(all_windows)
+        if not held or cur is None or total <= 1:
+            return {"window_count": total, "paused_windows": 0, "paused_labels": []}
+        skipped = [w for w in all_windows if w.center_hz != cur.center_hz]
+        labels: list[str] = []
+        seen: set[str] = set()
+        for w in skipped:
+            if w.band is not None:
+                lbl = w.band.label or f"{w.band.start_hz / 1e6:.3f}–{w.band.stop_hz / 1e6:.3f} MHz"
+            else:
+                lbl = tr("Memory List")
+            if lbl not in seen:
+                seen.add(lbl)
+                labels.append(lbl)
+        return {"window_count": total, "paused_windows": len(skipped), "paused_labels": labels}
+
+    def subscribe_tap(self, freq_hz: int, modulation: Modulation) -> queue.Queue:
+        """Adds a per-listener audio tap for a frequency in this engine's window."""
+        freq_hz = int(freq_hz)
+        if freq_hz <= 0:
+            raise ValueError("Invalid frequency")
+        eff_mod = resolve_ssb_sideband(modulation, freq_hz)
+        key = (freq_hz, eff_mod.value)
+        q: queue.Queue = queue.Queue(maxsize=_TAP_QUEUE_SIZE)
+        with self._tap_lock:
+            tap = self._taps.get(key)
+            if tap is None:
+                if len(self._taps) >= _MAX_MONITOR_TAPS:
+                    raise ValueError(tr("Too many active waterfall listeners"))
+                tap = _MonitorTap(freq_hz, eff_mod, self.sample_rate_hz)
+                self._taps[key] = tap
+            tap.queues.append(q)
+        return q
+
+    def unsubscribe_tap(self, q: queue.Queue) -> None:
+        with self._tap_lock:
+            for key, tap in list(self._taps.items()):
+                if q in tap.queues:
+                    tap.queues.remove(q)
+                    if not tap.queues:
+                        del self._taps[key]
+                    break
+
+    def _close_all_taps(self) -> None:
+        """Signals every active waterfall listener that this engine has stopped."""
+        with self._tap_lock:
+            taps = list(self._taps.values())
+            self._taps.clear()
+        for tap in taps:
+            for q in tap.queues:
+                try:
+                    q.put_nowait(None)
+                except queue.Full:
+                    try:
+                        q.get_nowait()
+                        q.put_nowait(None)
+                    except (queue.Empty, queue.Full):
+                        pass
+
+    @staticmethod
+    def _process_one_tap(tap: _MonitorTap, iq, offset_hz: float, sample_rate: float, nr_on: bool, nr_strength: float) -> bytes:
+        try:
+            if tap.sample_rate != sample_rate:
+                tap.sample_rate = float(sample_rate)
+                tap.demod = Demodulator(tap.sample_rate, AUDIO_RATE)
+            mono = tap.demod.demod(iq, tap.modulation, offset_hz)
+            if nr_on and mono.size:
+                mono = tap.nr.process(mono, strength=nr_strength)
+            if mono.size == 0:
+                return b""
+            return (np.clip(np.asarray(mono, dtype=np.float32), -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+        except Exception:  # noqa: BLE001 - a listener tap must never break scanning
+            return b""
+
+    def _service_taps(self, iq, sample_rate: float, window: ScanWindow) -> None:
+        if not self._taps:
+            return
+        with self._tap_lock:
+            taps = [(tap, list(tap.queues)) for tap in self._taps.values() if tap.queues]
+        if not taps:
+            return
+        half_bw = sample_rate / 2.0
+        tasks = []
+        for tap, queues in taps:
+            offset_hz = float(tap.freq_hz - window.center_hz)
+            if abs(offset_hz) > half_bw:
+                continue
+            nr_on, nr_strength = self._effective_noise_reduction(window, tap.freq_hz)
+            fut = self._slot_pool.submit(self._process_one_tap, tap, iq, offset_hz, sample_rate, nr_on, nr_strength)
+            tasks.append((queues, fut))
+        for queues, fut in tasks:
+            pcm16 = fut.result()
+            if not pcm16:
+                continue
+            for q in queues:
+                try:
+                    q.put_nowait(pcm16)
+                except queue.Full:
+                    try:
+                        q.get_nowait()
+                        q.put_nowait(pcm16)
+                    except (queue.Empty, queue.Full):
+                        pass
 
     # -- manual continuous recording (gotcha 13) -------------------------
     # Independent of auto-recording: one continuous file for as long as it's
@@ -1014,6 +1149,7 @@ class ScannerEngine(threading.Thread):
         self.stop_raw_iq_recording()
         for freq_hz in list(self._slots.keys()):
             self._close_slot(freq_hz, reason="stopped")
+        self._close_all_taps()
         if self._spectrum_worker is not None:
             self._spectrum_worker.stop()
         if self._backend is not None:
@@ -1369,6 +1505,11 @@ class ScannerEngine(threading.Thread):
                 # left in the history it reads as "correlated" to
                 # _detect_reflections() and got real signals discarded.
                 slot.level_history.clear()
+            if self._taps:
+                with self._tap_lock:
+                    tap_list = list(self._taps.values())
+                for tap in tap_list:
+                    tap.demod.notify_rf_gain_change(factor)
 
     def _schedule_plan(self) -> "schedule.Plan":
         """This receiver's plan now (schedule.assignments): what it scans, who it splits that with, or the add-on
@@ -1579,6 +1720,7 @@ class ScannerEngine(threading.Thread):
                 # 1. Advance whatever's already active (demod/play/record,
                 # decide continue/linger/close) - see _service_active_slots.
                 primary_level = self._service_active_slots(iq, spectrum, sample_rate, window)
+                self._service_taps(iq, sample_rate, window)
                 any_active = bool(self._slots)
                 if not any_active:
                     # Idle tick: keep a manual recording continuous with silence.
@@ -1688,6 +1830,7 @@ class ScannerEngine(threading.Thread):
         # Stop requested mid-transmission: make sure any open segment(s) are closed.
         for freq_hz in list(self._slots.keys()):
             self._close_slot(freq_hz, reason="stopped")
+        self._close_all_taps()
         self._emit_state(ScannerState.IDLE)
 
     def _record_read_timing(self, elapsed: float) -> None:

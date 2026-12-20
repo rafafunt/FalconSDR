@@ -554,6 +554,24 @@ button.band-pick.on span { opacity: .88; }
 .addon-tuner .addon-freqs .sep { color: #5a5a60; font: 600 22px/1 var(--mono); }
 .switch.small { font-size: 13px; }
 .msg-detail { margin: 8px 0 0; padding: 8px 10px; background: var(--fill); border-radius: var(--radius-s); font: 12px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
+.spectrum-wrap canvas { cursor: crosshair; }
+.spectrum-tip {
+  position: absolute; pointer-events: none; z-index: 2; padding: 3px 8px; border-radius: 6px;
+  background: rgba(10, 14, 24, .88); color: #f1f5f9; border: 1px solid rgba(148, 163, 184, .3);
+  font: 600 12px var(--mono); white-space: nowrap; max-width: 70%; overflow: hidden; text-overflow: ellipsis;
+}
+.spectrum-bar { margin-top: 8px; }
+button.chip { cursor: pointer; font: inherit; }
+button.chip.viewed { box-shadow: 0 0 0 2px var(--accent); }
+.range-custom { padding: 4px 0; gap: 10px; }
+.range-custom input[type="datetime-local"] { width: auto; }
+.rec .what .note-tag {
+  display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 4px;
+  background: var(--accent-tint); color: var(--accent); font-size: 12px; font-weight: 500;
+  max-width: 240px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; white-space: nowrap;
+}
+.note-row { align-items: center; gap: 8px; }
+.note-row input { width: 100%; }
 @media (pointer: coarse) {
   button, .btn, input, select { min-height: 44px; }
   button.icon { min-width: 44px; }

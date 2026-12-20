@@ -5189,3 +5189,57 @@ msgstr "{addr} nie jest serwerem SpyServer (nieoczekiwany rozmiar pakietu)."
 
 msgid "SpyServer at {addr} did not send device info."
 msgstr "SpyServer pod {addr} nie przesłał informacji o urządzeniu."
+
+msgid "Search frequency, name, date, transcript or note…"
+msgstr "Szukaj częstotliwości, nazwy, daty, transkrypcji lub notatki…"
+
+msgid "Last 30 minutes"
+msgstr "Ostatnie 30 minut"
+
+msgid "From – to…"
+msgstr "Od – do…"
+
+msgid "Export CSV"
+msgstr "Eksportuj CSV"
+
+msgid "Export the current list as CSV"
+msgstr "Eksportuj bieżącą listę jako CSV"
+
+msgid "Note"
+msgstr "Notatka"
+
+msgid "Add a note…"
+msgstr "Dodaj notatkę…"
+
+msgid "Note saved"
+msgstr "Zapisano notatkę"
+
+msgid "Note cleared"
+msgstr "Usunięto notatkę"
+
+msgid "Live spectrum and waterfall of the scanned band. Click to listen to a frequency."
+msgstr "Widmo i wodospad skanowanego pasma na żywo. Kliknij, aby posłuchać częstotliwości."
+
+msgid "Click to listen · Yellow line: trigger level"
+msgstr "Kliknij, aby posłuchać · Żółta linia: próg wyzwalania"
+
+msgid "Release"
+msgstr "Zwolnij"
+
+msgid "{n} other windows"
+msgstr "{n} innych okien"
+
+msgid "Holding this window — not scanning: {what} ({n} other windows)"
+msgstr "Zatrzymano na tym oknie — nieskanowane: {what} ({n} innych okien)"
+
+msgid "Holding this window — not scanning {n} other windows"
+msgstr "Zatrzymano na tym oknie — nieskanowane {n} innych okien"
+
+msgid "Show waterfall for SDR {n}"
+msgstr "Pokaż wodospad dla SDR {n}"
+
+msgid "Waterfall receiver"
+msgstr "Odbiornik wodospadu"
+
+msgid "Too many active waterfall listeners"
+msgstr "Zbyt wielu aktywnych słuchaczy wodospadu"

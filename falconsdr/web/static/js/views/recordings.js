@@ -10,12 +10,35 @@ import { S, cfg, on, patchConfig, saveChannels } from '../state.js';
 
 const PAGE = 120;
 // Kept across visits to the tab.
-const F = { mode: 'frequencies', sel: [], q: '', range: 'all', minq: 0, sort: 'new', facetSort: 'count', facetQ: '', autoNext: localStorage.getItem('autonext') !== '0' };
+const F = { mode: 'frequencies', sel: [], q: '', range: 'all', from: '', to: '', minq: 0, sort: 'new', facetSort: 'count', facetQ: '', autoNext: localStorage.getItem('autonext') !== '0' };
+
+function fmtLocalInput(d, utc) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const y = utc ? d.getUTCFullYear() : d.getFullYear();
+  const m = (utc ? d.getUTCMonth() : d.getMonth()) + 1;
+  const day = utc ? d.getUTCDate() : d.getDate();
+  const hh = utc ? d.getUTCHours() : d.getHours();
+  const mm = utc ? d.getUTCMinutes() : d.getMinutes();
+  return `${y}-${pad(m)}-${pad(day)}T${pad(hh)}:${pad(mm)}`;
+}
+
+function parseInputTs(val, utc, endOfMinute = false) {
+  if (!val) return undefined;
+  const d = new Date(utc ? `${val}Z` : val);
+  if (Number.isNaN(d.getTime())) return undefined;
+  const base = d.getTime() / 1000;
+  return endOfMinute && val.length === 16 ? base + 59.999 : base;
+}
 
 function rangeSince(range) {
   const now = Date.now() / 1000;
+  if (range === 'custom') return parseInputTs(F.from, prefs.utc, false);
   if (range === 'today') { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime() / 1000; }
-  return { '24h': now - 86400, '7d': now - 7 * 86400, '30d': now - 30 * 86400 }[range];
+  return { '30m': now - 1800, '1h': now - 3600, '24h': now - 86400, '7d': now - 7 * 86400, '30d': now - 30 * 86400 }[range];
+}
+
+function rangeUntil(range) {
+  return range === 'custom' ? parseInputTs(F.to, prefs.utc, true) : undefined;
 }
 
 // Flight replays only make sense for aircraft voice: civil airband and NATO military UHF.
@@ -61,10 +84,35 @@ export function recordingsView(root) {
     h('div.row', h('div.grow', facetSearch), select([['count', t('Most')], ['recent', t('Latest')], ['freq', t('A–Z')], ['quality', t('Best')]], F.facetSort, (v) => { F.facetSort = v; renderFacets(); }, { style: { width: 'auto' } })),
     facetList);
 
-  const search = h('input', { type: 'search', placeholder: t('Search frequency, name, date or transcript…'), value: F.q, oninput: debounce((e) => { F.q = e.target.value; reload(); }, 300) });
+  const search = h('input', { type: 'search', placeholder: t('Search frequency, name, date, transcript or note…'), value: F.q, oninput: debounce((e) => { F.q = e.target.value; reload(); }, 300) });
+  const fromIn = h('input', { type: 'datetime-local', value: F.from, 'aria-label': t('From'), onchange: (e) => { F.from = e.target.value; reload(); } });
+  const toIn = h('input', { type: 'datetime-local', value: F.to, 'aria-label': t('To'), onchange: (e) => { F.to = e.target.value; reload(); } });
+  const customRange = h('div.row.wrap.small.range-custom', { class: F.range === 'custom' ? '' : 'hidden' },
+    h('label.row', h('span.muted', t('From')), fromIn),
+    h('label.row', h('span.muted', t('To')), toIn));
   const toolbar = h('div.toolbar',
     h('div.search', icon('search'), search),
-    select([['all', t('Any time')], ['today', t('Today')], ['24h', t('Last 24 h')], ['7d', t('Last 7 days')], ['30d', t('Last 30 days')]], F.range, (v) => { F.range = v; reload(); }),
+    select([
+      ['all', t('Any time')],
+      ['30m', t('Last 30 minutes')],
+      ['1h', t('Last hour')],
+      ['today', t('Today')],
+      ['24h', t('Last 24 h')],
+      ['7d', t('Last 7 days')],
+      ['30d', t('Last 30 days')],
+      ['custom', t('From – to…')],
+    ], F.range, (v) => {
+      F.range = v;
+      if (v === 'custom' && !F.from && !F.to) {
+        const now = new Date();
+        F.from = fmtLocalInput(new Date(now.getTime() - 3600_000), prefs.utc);
+        F.to = fmtLocalInput(now, prefs.utc);
+        fromIn.value = F.from;
+        toIn.value = F.to;
+      }
+      customRange.classList.toggle('hidden', v !== 'custom');
+      reload();
+    }),
     h('div.minq', slider({ name: t('Quality'), min: 0, max: 100, step: 5, value: F.minq, format: (v) => (+v ? `${v}+` : t('Any quality')), oninput: debounce((v) => { F.minq = v; reload(); }, 300) })),
     select([['new', t('Newest first')], ['old', t('Oldest first')], ['quality', t('Best quality')], ['long', t('Longest')]], F.sort, (v) => { F.sort = v; reload(); }));
   const statusLine = h('div.row.wrap.small.muted');
@@ -73,7 +121,7 @@ export function recordingsView(root) {
   const list = h('div.rec-list');
   const more = h('div.empty.hidden', h('button', { onclick: () => load() }, t('Load more')));
   const player = h('div.player.hidden');
-  const main = h('section.card', toolbar, statusLine, recordingNow, bulk, list, more, player);
+  const main = h('section.card', toolbar, customRange, statusLine, recordingNow, bulk, list, more, player);
 
   mount(root, h('div.page', h('div.page-head', h('h1', t('Recordings'))), h('div.library', aside, main)));
 
@@ -88,7 +136,7 @@ export function recordingsView(root) {
 
   // ---------------------------------------------------------- data
   function params(extra = {}) {
-    return { sel: F.sel, q: F.q, since: rangeSince(F.range), minq: F.minq || '', ...extra };
+    return { sel: F.sel, q: F.q, since: rangeSince(F.range), until: rangeUntil(F.range), minq: F.minq || '', ...extra };
   }
 
   async function reload() {
@@ -120,9 +168,11 @@ export function recordingsView(root) {
 
   function renderStatus() {
     const res = lastRes;
+    const csvHref = '/api/library/csv' + qs(params({ sort: F.sort, utc: prefs.utc ? '1' : '0' }));
     mount(statusLine,
         h('span', t('{n} recordings', { n: total.toLocaleString() })), '·', h('span', fmtBytes(res.total_bytes)),
         res.pending ? h('span.chip.accent', t('{n} waiting for transcription', { n: res.pending.toLocaleString() })) : null,
+        total ? h('a.btn.ghost', { href: csvHref, title: t('Export the current list as CSV') }, icon('download'), ' ', t('Export CSV')) : null,
         h('span.spacer'),
         toggle(t('Auto-transcribe'), cfg().transcription.enabled, (v) => patchConfig({ transcription: { enabled: v } })),
         toggle(t('UTC'), prefs.utc, (v) => { prefs.utc = v; reload(); }),
@@ -194,7 +244,11 @@ export function recordingsView(root) {
     },
       h('input.chk', { type: 'checkbox', checked: selected.has(it.id), 'aria-label': t('Select'), onclick: (e) => { e.stopPropagation(); pick(it, e, true); } }),
       h('div.when', h('b', fmtTime(it.time)), fmtDateShort(it.time)),
-      h('div.what', h('b', freqLabel(it)), it.name ? h('span.name', it.name) : null, h('p', { class: tr && tr.text ? '' : 'none' }, text)),
+      h('div.what',
+        h('b', freqLabel(it)),
+        it.name ? h('span.name', it.name) : null,
+        it.note ? h('span.note-tag', it.note) : null,
+        h('p', { class: tr && tr.text ? '' : 'none' }, text)),
       h('span.dur', fmtDuration(it.duration)),
       h('span.qcell', qualityBadge(it.quality, it.speech)),
       h('button.star', { class: it.favorite ? 'on' : '', title: t('Favorite'), onclick: (e) => { e.stopPropagation(); setFavorite([it.id], !it.favorite); } }, icon('star')));
@@ -419,6 +473,14 @@ export function recordingsView(root) {
     const hm = `${pad(when.getUTCHours())}:${pad(when.getUTCMinutes())}`;
     const langSel = select([['', t('Detect language')], ['pl', 'Polski'], ['en', 'English']], '', () => {});
     const textBox = h('div.transcript', { class: tr && tr.text ? '' : 'none' }, tr && tr.text ? tr.text : transcriptStatus(tr, it.queued));
+    const noteInput = h('input', {
+      type: 'text',
+      value: it.note || '',
+      placeholder: t('Add a note…'),
+      'aria-label': t('Note'),
+      onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); saveNote(it, noteInput.value); } },
+      onblur: () => { if (noteInput.value.trim() !== (it.note || '')) saveNote(it, noteInput.value); },
+    });
     mount(player,
       h('div.row.wrap',
         h('div.grow',
@@ -445,6 +507,10 @@ export function recordingsView(root) {
           site('ADS-B Exchange', `https://globe.adsbexchange.com/?replay=${ymd}-${hm}&lat=${loc.home_lat}&lon=${loc.home_lon}&zoom=8.8`)] : []),
         h('a.btn.ghost', { href: `/api/recording?id=${encodeURIComponent(it.id)}&download=1`, title: t('Download'), 'aria-label': t('Download') }, icon('download')),
         h('button.icon.ghost.danger', { title: t('Delete'), 'aria-label': t('Delete'), onclick: () => remove([it.id]) }, icon('trash'))),
+      h('div.row.note-row',
+        h('span.small.muted', t('Note')),
+        h('div.grow', noteInput),
+        h('button.ghost', { onclick: () => saveNote(it, noteInput.value) }, t('Save'))),
       h('div.col', { style: { gap: '8px' } },
         h('div.row.wrap', h('h3', t('Transcript')),
           tr && tr.language && ['ok', 'low_confidence'].includes(tr.status) ? h('span.chip', LANGUAGE_NAMES[tr.language] || tr.language) : null,
@@ -480,6 +546,17 @@ export function recordingsView(root) {
   }
 
   function updatePlayButton() { mount(playBtn, icon(audio.paused ? 'play' : 'pause')); }
+
+  async function saveNote(it, value) {
+    const clean = value.trim();
+    if (clean === (it.note || '')) return;
+    try {
+      const r = await api.post('/api/library/note', { id: it.id, note: clean });
+      it.note = r.note || '';
+      refreshRow(it);
+      toast(it.note ? t('Note saved') : t('Note cleared'), 'good');
+    } catch (e) { errorToast(e); }
+  }
 
   async function editTranscript(it) {
     const area = h('textarea', { value: it.transcript ? it.transcript.text : '', rows: 6, style: { width: '100%' } });
@@ -553,10 +630,11 @@ export function recordingsView(root) {
       // Quality (seconds after closing) and transcripts (later) land on rows already shown.
       res.items.forEach((x) => {
         const it = known.get(x.id);
-        if (it && (it.quality !== x.quality || JSON.stringify(it.transcript) !== JSON.stringify(x.transcript))) {
-          Object.assign(it, { quality: x.quality, snr: x.snr, duration: x.duration, transcript: x.transcript, queued: x.queued });
+        if (it && (it.quality !== x.quality || it.note !== x.note || JSON.stringify(it.transcript) !== JSON.stringify(x.transcript))) {
+          Object.assign(it, { quality: x.quality, snr: x.snr, duration: x.duration, transcript: x.transcript, queued: x.queued, note: x.note });
           refreshRow(it);
-          if (current === it) renderPlayer();
+          const editingNote = player.contains(document.activeElement) && document.activeElement.tagName === 'INPUT';
+          if (current === it && !editingNote) renderPlayer();
         }
       });
       const fresh = res.items.filter((x) => !known.has(x.id) && (!items.length || x.time > items[0].time));

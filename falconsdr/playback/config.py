@@ -22,6 +22,7 @@ if not APP_DATA_DIR.exists() and _OLD_APP_DATA_DIR.is_dir():
 QUALITY_CACHE_FILE = APP_DATA_DIR / "quality_cache.json"
 TRANSCRIPTION_CACHE_FILE = APP_DATA_DIR / "transcription_cache.json"
 FAVORITES_FILE = APP_DATA_DIR / "favorites.json"
+NOTES_FILE = APP_DATA_DIR / "notes.json"
 
 # Date subfolder name format: YYYY-MM-DD
 DATE_DIR_FORMAT = "%Y-%m-%d"

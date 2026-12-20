@@ -264,9 +264,25 @@ def make_handler(app: App):
 
         # -- live -----------------------------------------------------------
         def live(self, query: dict) -> None:
-            self._json(ctl.live(int(_qs(query, "since_log", 0) or 0)))
+            since_log = int(_qs(query, "since_log", 0) or 0)
+            recv_s = _qs(query, "receiver")
+            if recv_s not in (None, ""):
+                self._json(ctl.live(since_log, receiver=int(recv_s)))
+            else:
+                self._json(ctl.live(since_log))
 
-        def audio(self, _query: dict) -> None:
+        def audio(self, query: dict) -> None:
+            freq_s = _qs(query, "freq")
+            recv_s = _qs(query, "receiver")
+            recv = int(recv_s) if recv_s not in (None, "") else None
+            mod = str(_qs(query, "mod", "AM") or "AM")
+            tap_engine = None
+            q = None
+            if self.command != "HEAD":
+                if freq_s not in (None, ""):
+                    q, tap_engine = ctl.subscribe_tap(recv, int(round(float(freq_s))), mod)
+                else:
+                    q = ctl.subscribe_audio()
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Cache-Control", "no-store")
@@ -274,26 +290,38 @@ def make_handler(app: App):
             self.send_header("Connection", "close")
             self.end_headers()
             self.close_connection = True
-            if self.command == "HEAD":
+            if self.command == "HEAD" or q is None or (freq_s not in (None, "") and tap_engine is None):
                 return
-            q = ctl.subscribe_audio()
             try:
                 while True:
                     try:
-                        chunks = [q.get(timeout=_KEEPALIVE_S)]
+                        first = q.get(timeout=_KEEPALIVE_S)
                     except queue.Empty:
-                        chunks = [_KEEPALIVE]
+                        first = _KEEPALIVE
+                    if first is None:
+                        break
+                    chunks = [first]
+                    eof = False
                     while True:
                         try:
-                            chunks.append(q.get_nowait())
+                            nxt = q.get_nowait()
                         except queue.Empty:
                             break
+                        if nxt is None:
+                            eof = True
+                            break
+                        chunks.append(nxt)
                     self.wfile.write(b"".join(chunks))
                     self.wfile.flush()
+                    if eof:
+                        break
             except OSError:
                 pass
             finally:
-                ctl.unsubscribe_audio(q)
+                if freq_s not in (None, ""):
+                    ctl.unsubscribe_tap(q, tap_engine)
+                else:
+                    ctl.unsubscribe_audio(q)
 
         def scanner(self, query: dict) -> None:
             action = self.path.split("?")[0].rsplit("/", 1)[-1]
@@ -631,6 +659,27 @@ def make_handler(app: App):
             lib.set_transcript_text(str(body["id"]), str(body.get("text", "")))
             self._json({"ok": True})
 
+        def lib_note(self, _query: dict) -> None:
+            body = self._body()
+            note = lib.set_note(str(body["id"]), str(body.get("note", "")))
+            self._json({"ok": True, "note": note})
+
+        def lib_csv(self, query: dict) -> None:
+            text = lib.export_csv(
+                **self._filters(query),
+                sort=_qs(query, "sort", "new") or "new",
+                utc=_qs(query, "utc") == "1",
+            )
+            data = ("\ufeff" + text).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="falconsdr-log-{time.strftime("%Y%m%d-%H%M%S")}.csv"')
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(data)
+
         def lib_transcribe(self, _query: dict) -> None:
             body = self._body()
             lib.request_transcription(body["ids"], body.get("language") or None)
@@ -825,6 +874,8 @@ def make_handler(app: App):
         ("POST", "/api/library/favorite_state"): Handler.lib_favorite_state,
         ("POST", "/api/library/zip"): Handler.lib_zip_prepare,
         ("GET", "/api/library/zip"): Handler.lib_zip,
+        ("GET", "/api/library/csv"): Handler.lib_csv,
+        ("POST", "/api/library/note"): Handler.lib_note,
         ("POST", "/api/library/transcript"): Handler.lib_transcript,
         ("POST", "/api/library/transcribe"): Handler.lib_transcribe,
         ("GET", "/api/recording"): Handler.recording,

@@ -48,6 +48,7 @@ class Recording:
     quality: Optional[QualityMetrics] = None
     transcript: Optional[TranscriptionResult] = None
     is_favorite: bool = False
+    note: str = ""
     # Filled in once by the library index (see index.py) so hot paths never
     # re-stat the file: cache_key() at scan time, and the size it saw.
     key: str = ""

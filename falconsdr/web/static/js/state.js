@@ -7,6 +7,8 @@ export const S = {
   live: null,       // GET /api/live
   log: [],
   logId: 0,
+  spectrumReceiver: null,  // null = follow active/audible receiver, else 0..N-1
+  tapHeldReceiver: null,   // receiver index auto-held by click-to-listen (survives tab switches)
 };
 
 const listeners = {};
@@ -84,7 +86,8 @@ export function setFastPolling(v) { fast = v; schedule(0); }
 
 async function poll() {
   try {
-    const live = await api.get('/api/live?since_log=' + S.logId);
+    const q = S.spectrumReceiver !== null ? `&receiver=${S.spectrumReceiver}` : '';
+    const live = await api.get('/api/live?since_log=' + S.logId + q);
     S.live = live;
     // Two polls can overlap (setFastPolling) - append each entry once.
     const fresh = live.log.filter((e) => e.id > S.logId);

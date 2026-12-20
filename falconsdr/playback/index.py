@@ -12,7 +12,9 @@ mid-recording.
 """
 from __future__ import annotations
 
+import csv
 import heapq
+import io
 import json
 import logging
 import math
@@ -32,6 +34,7 @@ from falconsdr.playback.audio_analysis import ANALYSIS_VERSION, analyze_wav, cle
 from falconsdr.playback.config import APP_DATA_DIR, UTC_TZ
 from falconsdr.playback.favorites_store import FavoritesStore
 from falconsdr.playback.models import MANUAL_FREQ_KHZ, QualityMetrics, Recording, TranscriptionResult
+from falconsdr.playback.notes_store import NotesStore
 from falconsdr.playback.organizer import format_freq_tag, lookup_freq_name, organize, parse_filename
 from falconsdr.playback.quality_cache import QualityCache
 from falconsdr.playback.transcription_cache import TranscriptionCache
@@ -76,6 +79,7 @@ class Library:
         self.quality = QualityCache()
         self.transcripts = TranscriptionCache()
         self.favorites = FavoritesStore()
+        self.notes = NotesStore()
         self._mirrored: set[str] = self._load_mirrored()
         self._migrate_keys()
         self._requests: dict[str, Optional[str]] = {}   # relpath -> forced language (None = auto)
@@ -131,6 +135,7 @@ class Library:
             self._quality_saved_at = time.monotonic()
             self.quality.save()
         self.favorites.save()
+        self.notes.save()
         try:
             atomic_write_text(MIRRORED_FILE, json.dumps(mirrored))
         except OSError as exc:  # like the two caches' own save(): a full disk must not stop the library
@@ -195,9 +200,17 @@ class Library:
             self.favorites._keys = {relative(k) if k in old_favorites else k for k in self.favorites._keys}
             self.favorites._rebuild_index()
             changed = True
+        old_notes = [k for k in self.notes._notes if k.startswith(prefixes)]
+        if old_notes:
+            for k in old_notes:
+                self.notes._notes[relative(k)] = self.notes._notes.pop(k)
+            self.notes._rebuild_index()
+            self.notes._changed = True
+            changed = True
         if changed:
             self._dirty = True
             self.favorites.save()
+            self.notes.save()
             self.quality.save()      # one-time, and __init__ resets _dirty below: write now, not at some later change
             self.transcripts.save()
 
@@ -222,6 +235,7 @@ class Library:
             # held back for the session that hit them (_failed) - retry after a restart.
             rec.transcript = None
         rec.is_favorite = self.favorites.is_favorite(rec.key)
+        rec.note = self.notes.get(rec.key)
         return rec
 
     def rescan(self) -> None:
@@ -292,8 +306,8 @@ class Library:
                 valid = {r.key for r in found.values()}
                 dropped = self.quality.prune(valid) + self.transcripts.prune(valid)
                 if known:
-                    dropped += self.favorites.prune(valid)
-                self._dirty = self._dirty or dropped > 0 or self.favorites.changed
+                    dropped += self.favorites.prune(valid) + self.notes.prune(valid)
+                self._dirty = self._dirty or dropped > 0 or self.favorites.changed or self.notes.changed
             if found.keys() != known.keys() or any(found[k] is not known.get(k) for k in found):
                 self._version += 1
                 self._stats_version += 1
@@ -406,7 +420,7 @@ class Library:
                 f"{rec.freq_hz / 1_000_000:.5f}" if rec.freq_hz % 100 else f"{rec.freq_hz / 1_000_000:.4f}",
                 f"{rec.freq_khz / 1000:.3f}", airband_channel(rec.freq_hz, ch833=True), lookup_freq_name(names, rec.freq_hz),
                 rec.dt_local.strftime("%Y-%m-%d %H:%M:%S"), rec.dt_utc.strftime("%Y-%m-%d %H:%M"),
-                rec.path.name, rec.transcript_text,
+                rec.path.name, rec.transcript_text, rec.note,
             )).lower()
             with self._lock:
                 self._blobs[rel] = blob
@@ -466,12 +480,12 @@ class Library:
             "transcript": transcript_dict(rec.transcript),
             "queued": leased,
             "favorite": rec.is_favorite,
+            "note": rec.note,
             "mirrored": rel in self._mirrored,
         }
 
-    def query(self, sel=(), q: str = "", since=None, until=None, min_quality: float = 0.0,
-              sort: str = "new", offset: int = 0, limit: int = 100) -> dict:
-        rows = self._select(sel, q, since, until, min_quality)
+    @staticmethod
+    def _sort_rows(rows: list[tuple[str, Recording]], sort: str) -> None:
         if sort == "quality":
             rows.sort(key=lambda r: (r[1].quality.quality_score if r[1].quality else -1), reverse=True)
         elif sort == "old":
@@ -480,6 +494,11 @@ class Library:
             rows.sort(key=lambda r: (r[1].quality.duration_sec if r[1].quality else 0), reverse=True)
         else:
             rows.sort(key=lambda r: r[1].dt_utc, reverse=True)
+
+    def query(self, sel=(), q: str = "", since=None, until=None, min_quality: float = 0.0,
+              sort: str = "new", offset: int = 0, limit: int = 100) -> dict:
+        rows = self._select(sel, q, since, until, min_quality)
+        self._sort_rows(rows, sort)
         names = self._freq_names()
         page = rows[offset:offset + limit]
         return {
@@ -487,6 +506,41 @@ class Library:
             "total_bytes": sum(r.size for _, r in rows),
             "items": [self.item(rel, rec, names) for rel, rec in page],
         }
+
+    @staticmethod
+    def _csv_safe(val: str) -> str:
+        """Guards text cells against spreadsheet formula execution when opened in Excel."""
+        if val and val[0] in ("=", "+", "-", "@", "\t", "\r"):
+            return "'" + val
+        return val
+
+    def export_csv(self, sel=(), q: str = "", since=None, until=None, min_quality: float = 0.0,
+                   sort: str = "new", utc: bool = False) -> str:
+        """Exports the filtered, sorted recording list as a UTF-8 CSV radio log."""
+        rows = self._select(sel, q, since, until, min_quality)
+        self._sort_rows(rows, sort)
+        names = self._freq_names()
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["time", "frequency", "channel_name", "duration", "transcript", "note", "file_name"])
+        for _rel, rec in rows:
+            dt_val = rec.dt_utc if utc else rec.dt_local
+            time_str = dt_val.strftime("%Y-%m-%d %H:%M:%S") + (" UTC" if utc else "")
+            freq_str = "manual" if rec.freq_hz == 0 else (
+                f"{rec.freq_hz / 1_000_000:.5f}" if rec.freq_hz % 100 else f"{rec.freq_hz / 1_000_000:.4f}"
+            )
+            dur_str = f"{rec.quality.duration_sec:.1f}" if rec.quality is not None else ""
+            tr_text = rec.transcript.text if rec.transcript and rec.transcript.text else ""
+            writer.writerow([
+                time_str,
+                freq_str,
+                self._csv_safe(lookup_freq_name(names, rec.freq_hz)),
+                dur_str,
+                self._csv_safe(tr_text),
+                self._csv_safe(rec.note),
+                rec.path.name,
+            ])
+        return buf.getvalue()
 
     def ids(self, sel=(), q: str = "", since=None, until=None, min_quality: float = 0.0) -> list[str]:
         return [rel for rel, _ in self._select(sel, q, since, until, min_quality)]
@@ -667,6 +721,7 @@ class Library:
                 self.quality.remove(rec.key)
                 self.transcripts.remove(rec.key)
                 self.favorites.remove(rec.key)
+                self.notes.remove(rec.key)
                 self._mirrored.discard(rel)
                 self._blobs.pop(rel, None)
                 self._peaks.pop(rel, None)
@@ -679,7 +734,20 @@ class Library:
                 self._stats_version += 1
         if deleted:
             self.favorites.save()
+            self.notes.save()
         return deleted
+
+    def set_note(self, rel: str, text: str) -> str:
+        with self._lock:
+            rec = self._recs.get(rel)
+            if rec is None:
+                raise FileNotFoundError(rel)
+            clean = self.notes.set(rec.key, text)
+            rec.note = clean
+            self._blobs.pop(rel, None)
+            self._dirty = True
+        self.notes.save()
+        return clean
 
     def set_transcript_text(self, rel: str, text: str) -> None:
         with self._lock:
