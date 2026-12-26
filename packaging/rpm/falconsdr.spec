@@ -1,5 +1,5 @@
 Name:           falconsdr
-Version:        1.11.1
+Version:        1.11.2
 Release:        1%{?dist}
 Summary:        Wideband SDR radio scanner (self-contained build)
 License:        GPL-3.0-or-later
@@ -130,6 +130,9 @@ fi
 %{_modprobedir}/blacklist-rtl-dvb.conf
 
 %changelog
+* Sat Dec 26 2026 rafafunt - 1.11.2-1
+- 1.11.2: restore missing ANALOG_MODS list in the click-to-listen spectrum bar (fixes empty bar and ReferenceError when changing modulation).
+
 * Sat Dec 26 2026 rafafunt - 1.11.1-1
 - 1.11.1: major update - experimental amateur-radio decoders (SSTV with gallery & live preview, CW, RTTY, PSK31/63 via built-in Rust ham-rs); redesigned Statistics with selectable periods, custom date range, per-frequency pages, CSV export and non-blocking computation; Schedule support for built-in decoders; smoother voice audio (squelch holds 0.3 s, smarter software AGC, clickless live RTL-SDR gain changes); full settings backup & restore with config.last-good.json fallback; exact frequencies & 12/24 h clock; 4 GB recording rollover; add-on USB reconnect; click-to-listen fixes (#25, #27) and unobstructed spectrum marker; universal scanner defaults; metadata protection & security hardening.
 
