@@ -28,18 +28,28 @@ def _ts(naive: datetime, utc: bool) -> float:
     return (naive.replace(tzinfo=timezone.utc) if utc else naive).timestamp()
 
 
-def overview(recordings: list[Recording], *, days: int = 0, day: str = "", utc: bool = False, library_since: float | None = None,
-             now: float | None = None) -> dict:
+def overview(recordings: list[Recording], *, days: int = 0, day: str = "", since_day: str = "", until_day: str = "",
+             utc: bool = False, library_since: float | None = None, now: float | None = None) -> dict:
     """``recordings``: everything in the chosen scope, of any time - the period before and "heard for the first time" need it.
-    ``days``: 1 = the last 24 hours, n = today and the n-1 days before, 0 = everything; ``day`` ("2026-12-26") wins over it.
-    ``library_since``: the oldest recording of all, so "new" and the comparison appear only when there was a time before."""
+    ``days``: 1 = the last 24 hours, n = today and the n-1 days before, 0 = everything; ``day`` ("2026-12-26") wins over it,
+    and ``since_day``/``until_day`` (inclusive YYYY-MM-DD bounds) give a custom range."""
     now = time.time() if now is None else now
     now_dt = datetime.fromtimestamp(now, timezone.utc).replace(tzinfo=None) if utc else datetime.fromtimestamp(now)
     until = now + 1
+    start_d: date | None = None
+    end_d: date | None = None
     if day:
         start = datetime.combine(date.fromisoformat(day), datetime.min.time())
         since, until = _ts(start, utc), min(until, _ts(start + timedelta(days=1), utc))
         length = 86400.0
+    elif since_day or until_day:
+        start_d = date.fromisoformat(since_day) if since_day else None
+        end_d = date.fromisoformat(until_day) if until_day else now_dt.date()
+        if start_d is not None and start_d > end_d:
+            start_d, end_d = end_d, start_d
+        since = _ts(datetime.combine(start_d, datetime.min.time()), utc) if start_d is not None else None
+        until = min(until, _ts(datetime.combine(end_d + timedelta(days=1), datetime.min.time()), utc))
+        length = max(0.0, until - since) if since is not None else None
     elif days == 1:
         since = _ts(now_dt.replace(minute=0, second=0, microsecond=0), utc) - 23 * 3600
         length = 86400.0
@@ -49,9 +59,9 @@ def overview(recordings: list[Recording], *, days: int = 0, day: str = "", utc: 
     else:
         since = length = None
     # The same stretch of time before: a day that has only begun is compared with the same part of the earlier one.
-    before = (since - length, until - length) if since is not None and library_since is not None and library_since <= since - length else None
+    before = (since - length, until - length) if since is not None and length and library_since is not None and library_since <= since - length else None
 
-    hourly = bool(day) or days == 1
+    hourly = bool(day) or days == 1 or (start_d is not None and end_d is not None and start_d == end_d)
     slots: dict[object, list[float]] = {}
     heat = [[0] * 24 for _ in range(7)]
     freqs: dict[int, dict] = {}
@@ -98,13 +108,22 @@ def overview(recordings: list[Recording], *, days: int = 0, day: str = "", utc: 
     from_day = to_day = None
     if hourly:
         t = since
-        while t < (since + 86400 if day else until):
+        end_h = (since + 86400) if (day or (start_d is not None and end_d is not None and start_d == end_d)) else until
+        while t < end_h:
             d = datetime.fromtimestamp(t, timezone.utc) if utc else datetime.fromtimestamp(t)
             timeline.append([f"{d:%Y-%m-%dT%H}", *slots.get((d.toordinal(), d.hour), (0, 0.0))])
             t += 3600
     elif first_dt is not None:
-        from_day = first_dt.toordinal() if since is None else (now_dt.date() - timedelta(days=days - 1)).toordinal()
-        to_day = max(now_dt.toordinal(), last_dt.toordinal())
+        if start_d is not None:
+            from_day = start_d.toordinal()
+        elif since is None:
+            from_day = first_dt.toordinal()
+        else:
+            from_day = (now_dt.date() - timedelta(days=days - 1)).toordinal()
+        if end_d is not None:
+            to_day = max(from_day, min(now_dt.toordinal(), end_d.toordinal()))
+        else:
+            to_day = max(now_dt.toordinal(), last_dt.toordinal())
         unit = "day" if to_day - from_day < _MAX_DAY_BARS else "week"
         step = 1 if unit == "day" else 7
         for o in range(from_day if step == 1 else from_day - date.fromordinal(from_day).weekday(), to_day + 1, step):

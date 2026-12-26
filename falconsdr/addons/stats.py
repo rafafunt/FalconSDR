@@ -205,11 +205,12 @@ class StatsStore:
                 s["batt"] = 1 if batt else 0
 
     # -- reading --------------------------------------------------------------------------------------------
-    def snapshot(self, days: int, now: float | None = None) -> dict:
+    def snapshot(self, days: int, now: float | None = None, since: float | None = None, until: float | None = None) -> dict:
         now = now or time.time()
-        since = now - days * 86400 if days else 0
+        lo = since if since is not None else (now - days * 86400 if days else 0)
+        hi = until if until is not None else float("inf")
         with self._lock:
-            hours = copy.deepcopy({h: b for h, b in self._hours.items() if h + 3600 > since})
+            hours = copy.deepcopy({h: b for h, b in self._hours.items() if h + 3600 > lo and h < hi})
             available = len({self._day(h) for h in self._hours})
         out: dict[str, dict] = {}
         for hour in sorted(hours):

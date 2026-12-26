@@ -17,12 +17,15 @@ let sort = { key: 'count', dir: -1 };
 let measure = 'count';
 const scrolls = new Map();     // hash -> where that page was left
 
-const hashOf = ({ sel, day }) => { const q = qs({ sel, day }); return `#/stats${q}`; };
+const hashOf = ({ sel, day, from, to }) => { const q = qs({ sel, day, from, to }); return `#/stats${q}`; };
 
-function openRecordings(sel, from = '', day = '') {
-  sessionStorage.setItem('openRecordings', JSON.stringify({ sel, from, day }));
+function openRecordings(sel, from = '', day = '', to = '') {
+  sessionStorage.setItem('openRecordings', JSON.stringify({ sel, from, day, to }));
   location.hash = '#/recordings';
 }
+
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const isIsoDay = (s) => /^\d{4}-\d\d-\d\d$/.test(s || '');
 
 // Two scopes: what was heard on the air (recordings) and what the add-ons decoded. #/stats is the first,
 // #/stats/addons[/<id>] the second - offered only when add-ons are in use.
@@ -31,8 +34,22 @@ export function statsView(root, hash = '') {
   const hasAddons = addonsInUse();
   const scope = m && hasAddons ? 'addons' : 'voice';
   const query = new URLSearchParams(hash.split('?')[1] || '');
-  const at = { sel: query.get('sel') || '', day: /^\d{4}-\d\d-\d\d$/.test(query.get('day') || '') ? query.get('day') : '' };
+  const at = {
+    sel: query.get('sel') || '',
+    day: isIsoDay(query.get('day')) ? query.get('day') : '',
+    from: isIsoDay(query.get('from')) ? query.get('from') : '',
+    to: isIsoDay(query.get('to')) ? query.get('to') : '',
+  };
   let days = +(localStorage.getItem('statsDays') ?? 30);
+  let custom = !!(at.from || at.to) || localStorage.getItem('statsCustom') === '1';
+  if (custom && !at.from && !at.to) {
+    const savedFrom = localStorage.getItem('statsFrom') || '';
+    const savedTo = localStorage.getItem('statsTo') || '';
+    if (isIsoDay(savedFrom)) at.from = savedFrom;
+    if (isIsoDay(savedTo)) at.to = savedTo;
+  }
+  const defaultFrom = () => { const d = new Date(); d.setDate(d.getDate() - 6); return isoDay(d); };
+  const defaultTo = () => isoDay(new Date());
   const filterBar = h('div.stats-filters');
   const body = h('div.col.stats-body', h('div.empty', t('Loading…')));
   let utc = prefs.utc;
@@ -64,7 +81,12 @@ export function statsView(root, hash = '') {
   }
   const link = (patch, attrs, ...kids) => h('a', { ...attrs, href: hashOf({ ...at, ...patch }),
     onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); e.stopPropagation(); go(patch); } }, ...kids);
-  const toRecordings = (sel) => { leave(); openRecordings(sel, days && last && !at.day ? last.timeline[0][0] : '', at.day); };
+  const toRecordings = (sel) => {
+    leave();
+    if (at.day) return openRecordings(sel, '', at.day, '');
+    if (custom && (at.from || at.to)) return openRecordings(sel, at.from ? `${at.from}T00:00` : '', '', at.to ? `${at.to}T23:59` : '');
+    openRecordings(sel, days && last ? last.timeline[0][0] : '', '', '');
+  };
 
   function scopeName(key) {
     const hz = hzOf(key);
@@ -82,7 +104,30 @@ export function statsView(root, hash = '') {
         h('b', fmtDay(at.day, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })),
         h('button.icon.ghost', { title: t('Next day'), onclick: () => moveDay(1) }, icon('chevron', 'right')),
         h('button.ghost', { onclick: () => go({ day: '' }) }, icon('x'), t('All days')))
-      : seg(RANGES(), String(days), (v) => { days = +v; localStorage.setItem('statsDays', v); load(); });
+      : seg(RANGES(), custom ? 'custom' : String(days), (v) => {
+        if (v === 'custom') {
+          custom = true;
+          localStorage.setItem('statsCustom', '1');
+          const f = at.from || localStorage.getItem('statsFrom') || defaultFrom();
+          const to = at.to || localStorage.getItem('statsTo') || defaultTo();
+          localStorage.setItem('statsFrom', f);
+          localStorage.setItem('statsTo', to);
+          go({ from: f, to });
+        } else {
+          custom = false;
+          localStorage.setItem('statsCustom', '0');
+          days = +v;
+          localStorage.setItem('statsDays', v);
+          go({ from: '', to: '' });
+        }
+      });
+    const customBox = !at.day && custom ? h('div.row.wrap.small.range-custom',
+      h('label.row', h('span.muted', t('From')), h('input', { type: 'date', value: at.from, 'aria-label': t('From'), onchange: (e) => {
+        const v = e.target.value; localStorage.setItem('statsFrom', v); go({ from: v });
+      } })),
+      h('label.row', h('span.muted', t('To')), h('input', { type: 'date', value: at.to, 'aria-label': t('To'), onchange: (e) => {
+        const v = e.target.value; localStorage.setItem('statsTo', v); go({ to: v });
+      } }))) : null;
     let pick = null;
     if (facets && facets.total) {
       const opt = (key, label) => h('option', { value: key, selected: at.sel === key }, label);
@@ -94,7 +139,7 @@ export function statsView(root, hash = '') {
         facets.bands.length ? h('optgroup', { label: t('Bands') }, most(facets.bands).map((b) => opt(b.key, t(b.label)))) : null,
         facets.languages.length > 1 ? h('optgroup', { label: t('Languages') }, most(facets.languages).map((l) => opt(l.key, scopeName(l.key)))) : null);
     }
-    mount(filterBar, range, pick);
+    mount(filterBar, range, customBox, pick);
   }
 
   const change = (now, before) => (before ? Math.round((now / before - 1) * 100) : null);
@@ -117,7 +162,7 @@ export function statsView(root, hash = '') {
       const any = facets ? facets.total : 0;
       mount(body, head, h('div.card', h('div.empty', !any && !at.sel && !at.day
         ? t('No recordings yet - statistics appear once something has been recorded.') : t('Nothing was recorded in this period.'), ' ',
-      any && !at.day && days ? h('button.ghost', { onclick: () => { days = 0; localStorage.setItem('statsDays', '0'); renderFilter(); load(); } }, t('Show everything')) : null)));
+      any && !at.day && (days || custom) ? h('button.ghost', { onclick: () => { custom = false; localStorage.setItem('statsCustom', '0'); days = 0; localStorage.setItem('statsDays', '0'); go({ from: '', to: '' }); } }, t('Show everything')) : null)));
       return;
     }
     const prev = sum.prev;
@@ -212,7 +257,14 @@ export function statsView(root, hash = '') {
     const mine = ++asked;
     body.classList.add('stale');        // the previous figures stay, dimmed, until the new ones are here
     let s;
-    try { s = await api.get('/api/library/stats' + qs({ utc: utc ? 1 : '', sel: at.sel ? [at.sel] : [], days: at.day ? '' : days || '', day: at.day })); }
+    try {
+      const params = at.day
+        ? { utc: utc ? 1 : '', sel: at.sel ? [at.sel] : [], day: at.day }
+        : custom && (at.from || at.to)
+          ? { utc: utc ? 1 : '', sel: at.sel ? [at.sel] : [], since: at.from, until: at.to }
+          : { utc: utc ? 1 : '', sel: at.sel ? [at.sel] : [], days: days || '' };
+      s = await api.get('/api/library/stats' + qs(params));
+    }
     catch (e) { if (mine === asked) { body.classList.remove('stale'); errorToast(e); } return; }
     if (mine !== asked) return;
     const firstTime = !last;

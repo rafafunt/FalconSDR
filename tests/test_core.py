@@ -3129,8 +3129,19 @@ class StatisticsTest(unittest.TestCase):
         s = self._overview(self._recs(("2026-07-23T10:00", 1_000_000, 1), ("2026-12-26T10:00", 1_000_000, 1)))
         self.assertEqual((s["unit"], s["timeline"][0][:2], s["timeline"][-1][:2], len(s["timeline"])), ("week", ["2026-07-20", 1], ["2026-12-21", 1], 23))
         self.assertFalse(s["frequencies"][0]["new"])     # there was no time before
-        for kw in ({}, {"days": 1}, {"days": 7}, {"day": "2026-12-26"}):
+        for kw in ({}, {"days": 1}, {"days": 7}, {"day": "2026-12-26"}, {"since_day": "2026-12-20", "until_day": "2026-12-22"}):
             self.assertEqual(self._overview([], **kw)["summary"]["count"], 0)
+
+    def test_custom_day_range_swaps_bounds_and_handles_single_day(self) -> None:
+        recs = self._recs(("2026-12-18T10:00", 1_000_000, 3), ("2026-12-20T10:00", 1_000_000, 5),
+                          ("2026-12-22T15:00", 1_000_000, 7), ("2026-12-24T10:00", 1_000_000, 9))
+        s = self._overview(recs, since_day="2026-12-22", until_day="2026-12-20")   # reversed bounds swapped
+        self.assertEqual((s["summary"]["count"], s["summary"]["duration"], s["unit"]), (2, 12, "day"))
+        self.assertEqual([t[0] for t in s["timeline"]], ["2026-12-20", "2026-12-21", "2026-12-22"])
+        single = self._overview(recs, since_day="2026-12-22", until_day="2026-12-22")
+        self.assertEqual((single["unit"], len(single["timeline"]), single["summary"]["count"], single["timeline"][15]),
+                         ("hour", 24, 1, ["2026-12-22T15", 1, 7]))
+        self.assertIsNone(single["heat"])
 
 
 class LongAutomaticRecordingTest(unittest.TestCase):

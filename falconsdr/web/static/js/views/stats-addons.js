@@ -1,6 +1,6 @@
 // Statistics of the add-ons: an overview that compares how busy each one was (the only comparison that means
 // something - an aircraft and a thermometer are not alike), and one page per add-on with figures that fit its data.
-import { api, errorToast, fmtAgo, fmtChannel, fmtHour, h, mount, seg, select, t } from '../core.js';
+import { api, errorToast, fmtAgo, fmtChannel, fmtHour, h, mount, qs, seg, select, t } from '../core.js';
 import { RANGES, columns } from '../charts.js';
 import { cfg } from '../state.js';
 import { HAM } from './ham.js';
@@ -13,8 +13,28 @@ const iso = (ts) => new Date(ts * 1000).toISOString();
 const num = (n) => Number(n).toLocaleString();
 const pad = (n) => String(n).padStart(2, '0');
 
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const dayEpoch = (s, end = false, utc = false) => {
+  if (!s) return null;
+  const d = new Date(utc ? `${s}T00:00:00Z` : `${s}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.getTime() / 1000 + (end ? 86400 : 0);
+};
+
 export function addonStats({ body, sub, utc }) {
   let days = +(localStorage.getItem('statsDays') ?? 30);
+  let custom = localStorage.getItem('statsCustom') === '1';
+  let from = localStorage.getItem('statsFrom') || '';
+  let to = localStorage.getItem('statsTo') || '';
+  const defaultFrom = () => { const d = new Date(); d.setDate(d.getDate() - 6); return isoDay(d); };
+  const defaultTo = () => isoDay(new Date());
+  const isHourly = () => {
+    if (custom && from && to) {
+      const a = dayEpoch(from, false, utc), b = dayEpoch(to, true, utc);
+      return a !== null && b !== null && Math.abs(b - a) <= 2 * 86400;
+    }
+    return !custom && days && days <= 2;
+  };
   let snap = null;
   let selectedMeter = '';
   let reloadTimer = null;
@@ -50,7 +70,7 @@ export function addonStats({ body, sub, utc }) {
 
   function computeMeterUsage(meter) {
     if (!Array.isArray(meter.series) || !meter.series.length) return { pts: [], total: 0 };
-    const hourly = days && days <= 2;
+    const hourly = isHourly();
     const map = new Map();
     let prev = null;
     for (const [hour, vf, vl] of meter.series) {
@@ -73,7 +93,7 @@ export function addonStats({ body, sub, utc }) {
     const entry = active.find((x) => x.meter.device === selectedMeter) || active[0];
     const current = entry.meter;
     selectedMeter = current.device;
-    const hourly = days && days <= 2;
+    const hourly = isHourly();
     const useLitres = current.unit === 'm³' && Math.max(...entry.pts.map((p) => p.val)) < 1;
     const scale = useLitres ? 1000 : 1;
     const unit = useLitres ? 'L' : (current.unit || '');
@@ -101,7 +121,7 @@ export function addonStats({ body, sub, utc }) {
 
   // -- slots of the timeline: hours for a day or two, days beyond ------------------------------------------
   function slotsFor(addons) {
-    const hourly = days && days <= 2;
+    const hourly = isHourly();
     const map = new Map();
     for (const [id, a] of Object.entries(addons)) {
       for (const [hour, n] of a.timeline) {
@@ -133,7 +153,7 @@ export function addonStats({ body, sub, utc }) {
     });
     const slots = slotsFor(Object.fromEntries(shown.map((id) => [id, snap.addons[id]]).filter(([, a]) => a)));
     return [h('div.kpis', ...tiles),
-      slots.length ? stacked(slots, shown.filter((id) => snap.addons[id]), days && days <= 2 ? t('Messages per hour') : t('Messages per day')) : null];
+      slots.length ? stacked(slots, shown.filter((id) => snap.addons[id]), isHourly() ? t('Messages per hour') : t('Messages per day')) : null];
   }
 
   // -- one add-on ----------------------------------------------------------------------------------------------
@@ -261,7 +281,23 @@ export function addonStats({ body, sub, utc }) {
       ...ids.map((id) => h('button', { class: id === current ? 'primary' : 'ghost', onclick: () => { location.hash = `#/stats/addons/${id}`; } },
         h('span.swatch', { style: { background: COLORS[id] } }), NAMES()[id])),
       );
-    const range = h('div.stats-filters', seg(RANGES(), String(days), (v) => { days = +v; localStorage.setItem('statsDays', v); load(); }));
+    const customBox = custom ? h('div.row.wrap.small.range-custom',
+      h('label.row', h('span.muted', t('From')), h('input', { type: 'date', value: from, 'aria-label': t('From'), onchange: (e) => { from = e.target.value; localStorage.setItem('statsFrom', from); load(); } })),
+      h('label.row', h('span.muted', t('To')), h('input', { type: 'date', value: to, 'aria-label': t('To'), onchange: (e) => { to = e.target.value; localStorage.setItem('statsTo', to); load(); } }))) : null;
+    const range = h('div.stats-filters', seg(RANGES(), custom ? 'custom' : String(days), (v) => {
+      if (v === 'custom') {
+        custom = true;
+        localStorage.setItem('statsCustom', '1');
+        if (!from) { from = defaultFrom(); localStorage.setItem('statsFrom', from); }
+        if (!to) { to = defaultTo(); localStorage.setItem('statsTo', to); }
+      } else {
+        custom = false;
+        localStorage.setItem('statsCustom', '0');
+        days = +v;
+        localStorage.setItem('statsDays', v);
+      }
+      load();
+    }), customBox);
     const any = Object.values(snap.addons).some((a) => a.n || a.link);
     mount(body, range, chips,
       ...(!any && !current ? [h('div.card', h('div.empty', t('Nothing decoded in this period.'), ' ', h('a', { href: '#/addons' }, t('Add-ons'))))]
@@ -271,7 +307,17 @@ export function addonStats({ body, sub, utc }) {
   }
 
   async function load() {
-    try { snap = await api.get(`/api/addons/stats?days=${days}`); } catch (e) { errorToast(e); return; }
+    let params = { days };
+    if (custom && (from || to)) {
+      let a = dayEpoch(from, false, utc);
+      let b = dayEpoch(to, true, utc);
+      if (a !== null && b !== null && a >= b) {
+        a = dayEpoch(to, false, utc);
+        b = dayEpoch(from, true, utc);
+      }
+      params = { days: 0, since: a, until: b };
+    }
+    try { snap = await api.get('/api/addons/stats' + qs(params)); } catch (e) { errorToast(e); return; }
     draw();
   }
 

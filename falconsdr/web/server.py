@@ -497,7 +497,13 @@ def make_handler(app: App):
                 self._json({"metrics": sensor_metrics()})
                 return
             if action == "stats":
-                self._json(ctl.addons.stats.snapshot(int((query.get("days") or ["7"])[0])))
+                since_s = _qs(query, "since")
+                until_s = _qs(query, "until")
+                self._json(ctl.addons.stats.snapshot(
+                    int((query.get("days") or ["7"])[0]),
+                    since=float(since_s) if since_s not in (None, "") else None,
+                    until=float(until_s) if until_s not in (None, "") else None,
+                ))
                 return
             if action == "events":
                 rows = ctl.addons.hub.since(int((query.get("since") or ["0"])[0]), (query.get("addon") or [""])[0])
@@ -671,8 +677,11 @@ def make_handler(app: App):
             self._json(lib.facets())
 
         def stats(self, query: dict) -> None:
-            self._json(lib.stats(sel=query.get("sel", []), utc=_qs(query, "utc") == "1", days=max(0, min(int(_qs(query, "days", 0) or 0), 3660)),
-                                 day=str(_qs(query, "day", "") or "")))
+            self._json(lib.stats(sel=query.get("sel", []), utc=_qs(query, "utc") == "1",
+                                 days=max(0, min(int(_qs(query, "days", 0) or 0), 3660)),
+                                 day=str(_qs(query, "day", "") or ""),
+                                 since=str(_qs(query, "since", "") or ""),
+                                 until=str(_qs(query, "until", "") or "")))
 
         def dirs(self, query: dict) -> None:
             self._json(list_dirs(str(_qs(query, "path", ""))))

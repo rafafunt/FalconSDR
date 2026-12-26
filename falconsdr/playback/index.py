@@ -619,20 +619,21 @@ class Library:
                 self._facets_cache = (ver, preset_sig, out)
         return out
 
-    def stats(self, sel=(), utc: bool = False, days: int = 0, day: str = "") -> dict:
+    def stats(self, sel=(), utc: bool = False, days: int = 0, day: str = "", since: str = "", until: str = "") -> dict:
         sel_key = tuple(sel)
         needs_lang = any(s.startswith("lang:") for s in sel_key)
         with self._lock:
             ver = self._version if needs_lang else self._stats_version
             # The hour: "the last 7 days" move on also when nothing is recorded.
-            cache_key = (needs_lang, ver, sel_key, bool(utc), days, day, int(time.time() // 3600))
+            cache_key = (needs_lang, ver, sel_key, bool(utc), days, day, since, until, int(time.time() // 3600))
             cached = self._stats_cache.get(cache_key)
             if cached is not None:
                 return cached
             everything = list(self._recs.values())
         recs = [rec for _, rec in self._select(sel_key, "", None, None, 0.0)] if sel_key else everything
         oldest = min((r.dt_utc for r in everything), default=None)
-        out = stats.overview(recs, days=days, day=day, utc=utc, library_since=oldest.timestamp() if oldest else None)
+        out = stats.overview(recs, days=days, day=day, since_day=since, until_day=until, utc=utc,
+                             library_since=oldest.timestamp() if oldest else None)
         names = self._freq_names()
         by_freq = {f["freq_hz"]: f for f in out["frequencies"]}
         for hz, f in by_freq.items():

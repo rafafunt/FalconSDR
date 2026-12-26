@@ -2,8 +2,8 @@
 // touch and with the arrow keys (one tab stop per chart, not one per column).
 import { fmtHour, h, mount, t } from './core.js';
 
-// The periods both statistics pages offer, in days (0 = everything).
-export const RANGES = () => [['1', t('24 h')], ['7', t('7 days')], ['30', t('30 days')], ['90', t('90 days')], ['0', t('Everything')]];
+// The periods both statistics pages offer, in days (0 = everything, custom = date range).
+export const RANGES = () => [['1', t('24 h')], ['7', t('7 days')], ['30', t('30 days')], ['90', t('90 days')], ['0', t('Everything')], ['custom', t('Custom…')]];
 
 const num = (n) => Number(n).toLocaleString();
 

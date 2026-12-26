@@ -882,6 +882,8 @@ class StatsTest(unittest.TestCase):
         st.record({"addon": "aprs", "kind": "aprs", "source": "OLD", "type": "message", "ts": now - 40 * 86400})
         a = st.snapshot(1, now=now)["addons"]["aprs"]
         self.assertEqual((a["n"], a["pos"]), (2, 2))                       # the 40-day-old packet is outside 1 day
+        bounded = st.snapshot(0, now=now, since=now - 41 * 86400, until=now - 39 * 86400)["addons"]["aprs"]
+        self.assertEqual((bounded["n"], bounded["pos"]), (1, 0))            # custom bounds include only the old packet
         self.assertEqual(a["farthest"]["who"], "SP9FAR")
         self.assertAlmostEqual(a["farthest"]["km"], 111.2, delta=0.5)
         from falconsdr.addons.external import parse_rtl_433

@@ -71,9 +71,10 @@ export function recordingsView(root) {
   }
   const preset = JSON.parse(sessionStorage.getItem('openRecordings') || 'null');  // from Statistics: the same scope and time, no older filters
   if (preset) {
-    const { sel, from, day } = preset;
-    Object.assign(F, { sel: sel ? [sel] : [], q: '', minq: 0, range: day ? 'day' : from ? 'custom' : 'all', day,
-      from: from ? `${from.slice(0, 10)}T${from.slice(11) || '00'}:00` : '', to: '' });
+    const { sel, from, day, to } = preset;
+    Object.assign(F, { sel: sel ? [sel] : [], q: '', minq: 0, range: day ? 'day' : (from || to) ? 'custom' : 'all', day,
+      from: from ? `${from.slice(0, 10)}T${from.slice(11) || '00:00'}`.slice(0, 16) : '',
+      to: to ? `${to.slice(0, 10)}T${to.slice(11) || '23:59'}`.slice(0, 16) : '' });
     F.mode = sel.startsWith('band:') ? 'bands' : sel.startsWith('lang:') ? 'languages' : 'frequencies';
     sessionStorage.removeItem('openRecordings');
   }
