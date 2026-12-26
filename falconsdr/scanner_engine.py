@@ -383,6 +383,7 @@ class _Slot:
         # WAV metadata (wav_metadata.py): filled in _open_slot(), completed in _close_slot().
         self.meta: dict = {}
         self.opened_at = time.monotonic()
+        self.file_opened_at = self.opened_at     # later than opened_at once a full file was followed by another
         # Window it was opened from - selects the band's own overrides, if any.
         self.window: ScanWindow | None = None
         # Per-tick levels for _detect_reflections(); every slot appends in the
@@ -2438,15 +2439,7 @@ class ScannerEngine(threading.Thread):
                     pass
                 finished_path = None
             elif finished_path is not None:
-                # Metadata is optional - never let it fail the recording.
-                # Must precede the mp3 transcode (gotcha 14).
-                try:
-                    slot.meta["close_reason"] = reason
-                    slot.meta["closed_at_utc"] = dt.datetime.now(dt.timezone.utc).isoformat()
-                    slot.meta["duration_sec"] = round(time.monotonic() - slot.opened_at, 3)
-                    append_metadata_chunk(Path(finished_path), slot.meta)
-                except Exception:
-                    pass
+                self._write_metadata(slot, finished_path, reason)
         if finished_path is not None:
             self._finish_recording(Path(finished_path))
         if reason == "linger":
@@ -2456,6 +2449,40 @@ class ScannerEngine(threading.Thread):
             self._reassign_primary()
         self._emit_recording_changed()
         self._emit_freqs()
+
+    @staticmethod
+    def _write_metadata(slot: _Slot, path: Path, reason: str) -> None:
+        """Optional - never lets it fail the recording. Must precede the mp3 transcode (gotcha 14)."""
+        try:
+            slot.meta["close_reason"] = reason
+            slot.meta["closed_at_utc"] = dt.datetime.now(dt.timezone.utc).isoformat()
+            slot.meta["duration_sec"] = round(time.monotonic() - slot.file_opened_at, 3)
+            append_metadata_chunk(Path(path), slot.meta)
+        except Exception:
+            pass
+
+    def _record(self, slot: _Slot, audio: np.ndarray, real: bool) -> None:
+        """Automatic recording of one block; a full file (4 GB) is kept and the transmission goes on in a new one."""
+        try:
+            try:
+                slot.recorder.write_audio(audio, real=real)
+            except FileFull:
+                self._continue_recording(slot)
+                slot.recorder.write_audio(audio, real=real)
+        except OSError as exc:
+            self._recording_failed(slot, exc)
+
+    def _continue_recording(self, slot: _Slot) -> None:
+        full = slot.recorder.end_transmission()
+        if full is not None:
+            self._write_metadata(slot, full, "file_full")
+            self._finish_recording(Path(full))
+        if self._disk_low():
+            raise OSError(tr("less than 1 GB free"))
+        slot.recorder.begin_transmission(slot.freq_hz)
+        slot.file_opened_at = time.monotonic()
+        slot.meta["opened_at_utc"] = dt.datetime.now(dt.timezone.utc).isoformat()
+        self.signals.log.emit(tr("{freq} MHz: the recording reached 4 GB - continuing in a new file.").format(freq=fmt_channel(slot.freq_hz)))
 
     def _finish_recording(self, path: Path) -> None:
         """Emits recording_finished for a closed file - after the mp3
@@ -2533,11 +2560,7 @@ class ScannerEngine(threading.Thread):
                 self._feed_manual_recording(np.zeros(audio.shape[0], dtype=np.float32))
             if self.config.recording.enabled and not slot.recording_failed:
                 # real=False: silence alone doesn't make a recording worth keeping.
-                silence = np.zeros(audio.shape[0], dtype=np.float32)
-                try:
-                    slot.recorder.write_audio(silence, real=False)
-                except OSError as exc:
-                    self._recording_failed(slot, exc)
+                self._record(slot, np.zeros(audio.shape[0], dtype=np.float32), real=False)
             return
         if slot.was_squelched:
             # The noise reducer is stateful and was skipped during the gap -
@@ -2555,10 +2578,7 @@ class ScannerEngine(threading.Thread):
             self._feed_manual_recording(mono, freq_hz=slot.freq_hz)
         if self.config.recording.enabled and not slot.recording_failed and slot.recorder.is_writing:
             # Digital: only decoded voice makes a recording worth keeping (not an encrypted call's silence).
-            try:
-                slot.recorder.write_audio(mono, real=not is_digital or bool(mono.any()))
-            except OSError as exc:
-                self._recording_failed(slot, exc)
+            self._record(slot, mono, real=not is_digital or bool(mono.any()))
 
     def _apply_noise_reduction(self, slot: _Slot, audio):
         enabled, strength = self._effective_noise_reduction(slot.window, slot.freq_hz)

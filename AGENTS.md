@@ -193,7 +193,8 @@ Gotchas 1, 2 and 26 are retired (Qt UI, PortAudio playback) and their numbers ar
     A recording that captures a real frequency gets renamed from
     `..._session` to a frequency-tagged name
     (`Recorder.rename_session_file_with_frequency()`, first-wins latch in
-    `_manual_recording_first_freq`). A full file (4 GB, `FileFull`) is finished and the recording goes on in a new one.
+    `_manual_recording_first_freq`). A full file (4 GB, `FileFull`) is finished and the recording goes on in a new one
+    (automatic ones too: `_continue_recording`).
 14. **MP3 (`RecordingConfig.output_format == "mp3"`) is a transcode run
     strictly after a WAV is closed AND its metadata chunk written**
     (`append_metadata_chunk()` first, transcode second — an mp3 container

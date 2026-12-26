@@ -3083,6 +3083,52 @@ class LongManualRecordingTest(unittest.TestCase):
         self.assertTrue(Path(finished[0]).exists())
 
 
+class LongAutomaticRecordingTest(unittest.TestCase):
+    def _run(self, blocks, *, low_from=None):
+        import wave
+        from types import SimpleNamespace
+        import numpy as np
+        from falconsdr import recorder
+        from falconsdr.scanner_engine import ScannerEngine
+        cfg = AppConfig()
+        cfg.recording.output_dir = tempfile.mkdtemp(dir=_HOME)
+        cfg.recording.output_format = "wav"
+        engine = ScannerEngine(cfg, [], [])
+        finished = []
+        engine.signals.recording_finished.connect(finished.append)
+        rec = recorder.Recorder(cfg.recording, 48_000)
+        rec.start_session()
+        rec.begin_transmission(131_425_000)
+        slot = SimpleNamespace(recorder=rec, freq_hz=131_425_000, meta={}, opened_at=0.0, file_opened_at=0.0, recording_failed=False)
+        with mock.patch.object(recorder, "_MAX_WAV_BYTES", 6000), mock.patch.object(engine, "_disk_low", return_value=bool(low_from)):
+            for audio, real in blocks:
+                if not slot.recording_failed:
+                    engine._record(slot, audio, real)
+        last = rec.end_transmission()
+        got = []
+        for path in [*finished, *([str(last)] if last else [])]:
+            with wave.open(path) as w:
+                got.append(np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16))
+        return slot, finished, got
+
+    def test_a_full_file_is_kept_and_the_transmission_goes_on_in_a_new_one(self) -> None:
+        import numpy as np
+        audio = np.concatenate([np.full(1000, i / 10, dtype=np.float32) for i in range(1, 8)])
+        slot, finished, got = self._run([(part, True) for part in np.split(audio, 7)])
+        self.assertEqual([len(g) for g in got], [3000, 3000, 1000])
+        np.testing.assert_array_equal(np.concatenate(got), (audio * 32767.0).astype(np.int16))
+        self.assertEqual(len(finished), 2)
+        self.assertEqual(slot.meta["close_reason"], "file_full")
+        self.assertFalse(slot.recording_failed)
+
+    def test_a_full_disk_then_keeps_what_was_recorded(self) -> None:
+        import numpy as np
+        slot, finished, got = self._run([(np.full(1000, 0.5, dtype=np.float32), True)] * 5, low_from=1)
+        self.assertEqual([len(g) for g in got], [3000])
+        self.assertTrue(Path(finished[0]).exists())
+        self.assertTrue(slot.recording_failed)
+
+
 class ControllerStartTest(unittest.TestCase):
     def test_two_simultaneous_starts_start_one_set_of_engines(self) -> None:
         from unittest import mock

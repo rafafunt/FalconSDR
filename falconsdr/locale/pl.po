@@ -5690,3 +5690,9 @@ msgstr "Alfabet Morse’a (CW)"
 
 msgid "TETRA (clear-mode)"
 msgstr "TETRA (tylko jawna)"
+
+msgid "{freq} MHz: the recording reached 4 GB - continuing in a new file."
+msgstr "{freq} MHz: nagranie osiągnęło 4 GB - dalej nagrywam do nowego pliku."
+
+msgid "less than 1 GB free"
+msgstr "wolne mniej niż 1 GB"
