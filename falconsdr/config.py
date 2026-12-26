@@ -507,7 +507,7 @@ class AppConfig:
             debug_mode=raw.get("debug_mode", False),
             airband_names="833" if raw.get("airband_names") == "833" else "entered",
             access_token=raw.get("access_token", ""),
-            local_only=bool(raw.get("local_only", False)),
+            local_only=bool(raw.get("local_only", False)) and not raw.get("access_token"),    # a password typed into the file decides it too
             workers=dict(raw.get("workers", {})),
         )
         cfg.recording.output_dir = cfg.recording.output_dir.strip() or DEFAULT_RECORDINGS_DIR

@@ -72,6 +72,7 @@ class ConfigTest(unittest.TestCase):
         cfg = AppConfig.load()
         self.assertEqual((cfg.access_token, cfg.local_only), ("", True))  # defaults for now, for this computer only ...
         self.assertTrue(AppConfig.load().local_only)                      # also after another restart
+        self.assertFalse(AppConfig.from_raw({"local_only": True, "access_token": "typed by hand"}).local_only)
         bad = config_mod.CONFIG_PATH.with_name("config.json.bad")
         self.assertIn("secret", bad.read_text())  # ... but the original is still there
         bad.unlink()

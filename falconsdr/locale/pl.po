@@ -5520,8 +5520,8 @@ msgstr "Plik ustawień był uszkodzony (zachowany jako config.json.bad) - dział
 msgid "The settings file was damaged (kept as config.json.bad) and there is no copy: these are the default settings. Other devices get in again once you have set the access password in Settings → Access."
 msgstr "Plik ustawień był uszkodzony (zachowany jako config.json.bad) i nie ma jego kopii: to ustawienia domyślne. Inne urządzenia wejdą znowu, gdy ustawisz hasło dostępu w Ustawienia → Dostęp."
 
-msgid "The settings of this receiver were lost, and its password with them. Open this page on the receiver itself (http://127.0.0.1:{port}) and set the password again in Settings → Access."
-msgstr "Ustawienia tego odbiornika przepadły, a z nimi hasło. Otwórz tę stronę na samym odbiorniku (http://127.0.0.1:{port}) i ustaw hasło ponownie w Ustawienia → Dostęp."
+msgid "The settings of this receiver were lost, and its password with them. Open this page on the receiver itself (http://127.0.0.1:{port}) and set the password again in Settings → Access - or type it as \"access_token\" into config.json there and restart FalconSDR."
+msgstr "Ustawienia tego odbiornika przepadły, a z nimi hasło. Otwórz tę stronę na samym odbiorniku (http://127.0.0.1:{port}) i ustaw hasło ponownie w Ustawienia → Dostęp - albo wpisz je tam jako „access_token” w config.json i uruchom FalconSDR ponownie."
 
 msgid "The step must be greater than 0."
 msgstr "Krok musi być większy od 0."

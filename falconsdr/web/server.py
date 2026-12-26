@@ -238,7 +238,8 @@ def make_handler(app: App):
                 if cfg.local_only and (self.client_address[0] not in _LOOPBACK_IPS or "X-Forwarded-For" in self.headers):
                     # The settings file was lost, and the password with it: nobody else in the network gets in unasked.
                     return self._send(403, i18n.tr("The settings of this receiver were lost, and its password with them. Open this page on the "
-                                                   "receiver itself (http://127.0.0.1:{port}) and set the password again in Settings → Access.")
+                                                   "receiver itself (http://127.0.0.1:{port}) and set the password again in Settings → Access - or type it as "
+                                                   "\"access_token\" into config.json there and restart FalconSDR.")
                                       .format(port=self.server.server_address[1]).encode("utf-8"), "text/plain; charset=utf-8")
                 if method in ("POST", "PUT") and self.headers.get("X-FalconSDR") != "1":
                     # A custom header forces a CORS preflight this server never
