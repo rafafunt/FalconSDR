@@ -2942,6 +2942,53 @@ class BlacklistWhileScanningTest(unittest.TestCase):
             thread.join()
 
 
+class LongManualRecordingTest(unittest.TestCase):
+    def _engine(self):
+        from falconsdr.scanner_engine import ScannerEngine
+        cfg = AppConfig()
+        cfg.recording.output_dir = tempfile.mkdtemp(dir=_HOME)
+        engine = ScannerEngine(cfg, [], [])
+        finished, states = [], []
+        engine.signals.recording_finished.connect(finished.append)
+        engine.signals.manual_recording_changed.connect(lambda active, _path: states.append(active))
+        return engine, finished, states
+
+    def test_a_full_file_is_finished_and_the_recording_goes_on(self) -> None:
+        import wave
+        import numpy as np
+        from falconsdr import recorder
+        engine, finished, states = self._engine()
+        audio = np.concatenate([np.full(1000, i / 10, dtype=np.float32) for i in range(1, 8)])
+        with mock.patch.object(recorder, "_MAX_WAV_BYTES", 6000):         # three pieces of 1000 samples in each file
+            engine.start_manual_recording()
+            for i, part in enumerate(np.split(audio, 7)):
+                engine._feed_manual_recording(part, freq_hz=131_425_000 if i < 3 else 118_100_000 if i == 5 else None)
+            self.assertTrue(engine.is_manual_recording())
+            engine.stop_manual_recording()
+        self.assertEqual(len(finished), 3)
+        got = []
+        for path in finished:
+            with wave.open(path) as w:
+                got.append(np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16))
+        self.assertEqual([len(g) for g in got], [3000, 3000, 1000])
+        np.testing.assert_array_equal(np.concatenate(got), (audio * 32767.0).astype(np.int16))     # nothing lost in between
+        self.assertEqual([Path(p).stem.split("_", 2)[2] for p in finished], ["131425", "118100", "session"])
+        self.assertEqual(states, [True, True, True, False])
+
+    def test_no_room_for_the_next_file_stops_the_recording_and_keeps_the_full_one(self) -> None:
+        import numpy as np
+        from falconsdr import recorder
+        engine, finished, states = self._engine()
+        with mock.patch.object(recorder, "_MAX_WAV_BYTES", 2000):
+            engine.start_manual_recording()
+            engine._feed_manual_recording(np.zeros(1000, dtype=np.float32))
+            with mock.patch.object(engine, "_open_manual_recorder", side_effect=OSError(28, "No space left on device")):
+                engine._feed_manual_recording(np.zeros(1000, dtype=np.float32))
+        self.assertFalse(engine.is_manual_recording())
+        self.assertEqual((len(finished), states), (1, [True, False]))
+        self.assertTrue(Path(finished[0]).exists())
+
+
 class ControllerStartTest(unittest.TestCase):
     def test_two_simultaneous_starts_start_one_set_of_engines(self) -> None:
         from unittest import mock

@@ -5531,3 +5531,6 @@ msgstr "Za dużo błędnych haseł naraz - odczekaj chwilę."
 
 msgid "failed, will try again"
 msgstr "nie wysłano, będzie ponowiona"
+
+msgid "Manual recording: the file reached 4 GB - continuing in a new one."
+msgstr "Nagrywanie ręczne: plik osiągnął 4 GB - dalej nagrywam do nowego."

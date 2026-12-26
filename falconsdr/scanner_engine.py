@@ -42,7 +42,7 @@ from .i18n import tr
 from . import schedule
 from .iq_recorder import IQRecorder
 from .models import BlacklistEntry, Channel, Modulation, ScannerState, fmt_channel, resolve_ssb_sideband
-from .recorder import Recorder
+from .recorder import FileFull, Recorder
 from .sdr_backend import AcquisitionThread, StreamFault, create_backend, open_real_backend
 from .wav_metadata import append_metadata_chunk
 
@@ -816,15 +816,31 @@ class ScannerEngine(threading.Thread):
         with self._manual_recorder_lock:
             if self._manual_recorder is not None:
                 return
-            manual_config = RecordingConfig(enabled=True, output_dir=self.config.recording.output_dir)
-            recorder = Recorder(manual_config, AUDIO_RATE, single_file=True)
             try:
-                recorder.start_session()
+                recorder = self._open_manual_recorder()
             except OSError as exc:
                 raise RuntimeError(tr("Can't start recording: {error}").format(error=exc)) from exc
             self._manual_recorder = recorder
             self._manual_recording_first_freq = None
         self.signals.manual_recording_changed.emit(True, recorder.current_path)
+
+    def _open_manual_recorder(self) -> Recorder:
+        recorder = Recorder(RecordingConfig(enabled=True, output_dir=self.config.recording.output_dir), AUDIO_RATE, single_file=True)
+        recorder.start_session()
+        return recorder
+
+    def _continue_manual_recording(self, full: Recorder) -> Recorder | None:
+        """The file is full (4 GB, about two days): goes on in a new one. Returns its recorder, None if stopped meanwhile."""
+        with self._manual_recorder_lock:
+            if self._manual_recorder is not full:
+                return None
+            recorder = self._open_manual_recorder()
+            self._manual_recorder = recorder
+            first_freq, self._manual_recording_first_freq = self._manual_recording_first_freq, None
+        self.signals.manual_recording_changed.emit(True, recorder.current_path)
+        self._finish_manual_file(full, first_freq)
+        self.signals.log.emit(tr("Manual recording: the file reached 4 GB - continuing in a new one."))
+        return recorder
 
     def stop_manual_recording(self) -> None:
         with self._manual_recorder_lock:
@@ -834,13 +850,16 @@ class ScannerEngine(threading.Thread):
             self._manual_recorder = None
             first_freq = self._manual_recording_first_freq
             self._manual_recording_first_freq = None
+        self.signals.manual_recording_changed.emit(False, "")
+        self._finish_manual_file(recorder, first_freq)
+
+    def _finish_manual_file(self, recorder: Recorder, first_freq: int | None) -> None:
         path = recorder.current_path
         recorder.stop_session()
         if path and first_freq is not None:
             renamed = Recorder.rename_session_file_with_frequency(Path(path), first_freq)
             if renamed is not None:
                 path = str(renamed)
-        self.signals.manual_recording_changed.emit(False, "")
         if path:
             self._finish_recording(Path(path))
 
@@ -862,11 +881,17 @@ class ScannerEngine(threading.Thread):
         ``freq_hz`` (real audio only) names the file on stop."""
         with self._manual_recorder_lock:
             recorder = self._manual_recorder
-            if recorder is not None and freq_hz is not None and self._manual_recording_first_freq is None:
-                self._manual_recording_first_freq = freq_hz
         if recorder is not None:
             try:
-                recorder.write_audio(audio, real=True)
+                try:
+                    recorder.write_audio(audio, real=True)
+                except FileFull:
+                    recorder = self._continue_manual_recording(recorder)
+                    if recorder is not None:
+                        recorder.write_audio(audio, real=True)
+                with self._manual_recorder_lock:         # after the write: it names the file the audio went to
+                    if freq_hz is not None and self._manual_recorder is recorder and self._manual_recording_first_freq is None:
+                        self._manual_recording_first_freq = freq_hz
             except OSError as exc:
                 self._log_disk_trouble(tr("Manual recording stopped: {error}").format(error=exc))
                 self.stop_manual_recording()

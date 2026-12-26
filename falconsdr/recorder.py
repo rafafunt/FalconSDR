@@ -20,6 +20,10 @@ _MAX_PENDING_SILENCE_S = 60.0
 _MAX_WAV_BYTES = (1 << 32) - (1 << 20)
 
 
+class FileFull(OSError):
+    """The WAV is as long as its header can say."""
+
+
 class Recorder:
     def __init__(self, config: RecordingConfig, audio_rate: int, single_file: bool = False):
         """``single_file`` is True only for the manual recording (gotcha 13);
@@ -180,7 +184,7 @@ class Recorder:
         pcm = np.clip(audio, -1.0, 1.0)
         raw = (pcm * 32767.0).astype(np.int16).tobytes()
         if self._bytes_written + len(raw) > _MAX_WAV_BYTES:
-            raise OSError("WAV file reached 4 GB size limit")
+            raise FileFull("WAV file reached 4 GB size limit")
         try:
             self._wav.writeframes(raw)
         except struct.error as exc:
