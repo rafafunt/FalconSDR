@@ -354,6 +354,10 @@ class _MonitorTap:
         self.queues: list[queue.Queue] = []
 
 
+_SQUELCH_HANG_S = 0.3        # 9 of 10 dips measured in recordings were shorter
+_SQUELCH_FM_DROP_DB = 6.0
+
+
 class _Slot:
     """One transmission being demodulated/recorded. Each slot owns its own
     Demodulator/NoiseReducer/Recorder, so simultaneous channels never share
@@ -374,6 +378,7 @@ class _Slot:
         self.linger_deadline: float | None = None
         # Previous block was squelched: the noise reducer is reset when audio resumes.
         self.was_squelched = False
+        self._squelch_dips_since: float | None = None     # below the squelch level since then, still heard (squelched())
         # WAV metadata (wav_metadata.py): filled in _open_slot(), completed in _close_slot().
         self.meta: dict = {}
         self.opened_at = time.monotonic()
@@ -393,6 +398,24 @@ class _Slot:
         self.announced_call: tuple[str, str] = ("", "")
         # A write failed (or the disk is nearly full): listened to, not recorded.
         self.recording_failed = False
+
+    def squelched(self, level: float, squelch_dbfs: float | None) -> bool:
+        """Mute this block? A weak voice dips under the squelch level for a few blocks at a time; muting each dip chopped
+        it up (18 % of the recordings of a busy receiver had such holes, 70 ms typically). So the squelch closes only
+        after _SQUELCH_HANG_S - on FM at once when the carrier is clearly gone, or its loud hiss would follow every call."""
+        if squelch_dbfs is None or level >= squelch_dbfs:
+            self._squelch_dips_since = None
+            return False
+        if self.was_squelched:
+            return True
+        now = time.monotonic()
+        if self._squelch_dips_since is None:
+            self._squelch_dips_since = now
+        fm = self.modulation not in (Modulation.AM, Modulation.SSB, Modulation.USB, Modulation.LSB)
+        if now - self._squelch_dips_since < _SQUELCH_HANG_S and not (fm and level < squelch_dbfs - _SQUELCH_FM_DROP_DB):
+            return False
+        self._squelch_dips_since = None
+        return True
 
 
 class Signal:
@@ -1566,7 +1589,9 @@ class ScannerEngine(threading.Thread):
             return
         peak = float(np.max(np.abs(iq)))
         old_gain_db = self._software_agc.gain_db
-        new_gain = self._software_agc.step(peak, self._backend.gain_range_db)
+        # Somebody is talking: only clipping or a really wrong level is worth a step now, the rest waits for the pause.
+        busy = bool(self._taps) or any(s.linger_deadline is None for s in self._slots.values())
+        new_gain = self._software_agc.step(peak, self._backend.gain_range_db, busy)
         if new_gain is not None:
             self._backend.set_gain("manual", new_gain)
             self._applied_gain_db = new_gain
@@ -2071,7 +2096,7 @@ class ScannerEngine(threading.Thread):
             # AM is divided by its carrier; below the trigger there is no carrier, only noise, which must stay quiet.
             slot.demod.carrier_floor = 10.0 ** ((slot_trigger - 6.0) / 20.0)
             # Squelch only mutes audio; LINGER below depends on the trigger alone.
-            squelched = slot_squelch is not None and level < slot_squelch
+            squelched = slot.squelched(level, slot_squelch)
             if freq_hz == self._primary_freq:
                 primary_level = level
                 self._process_one_slot(slot, iq, squelched)

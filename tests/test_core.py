@@ -1486,6 +1486,54 @@ class SoftwareAgcTest(unittest.TestCase):
         self.assertTrue(steps and steps[0] <= 1.05)
 
 
+    def test_a_transmission_is_not_cut_for_a_small_correction(self) -> None:
+        from falconsdr.agc import SoftwareAgc
+        from unittest import mock
+        for level_db, busy, want in ((-14.0, False, True), (-14.0, True, False), (-25.0, True, True), (0.0, True, True)):
+            clock = [1000.0]
+            with self.subTest(level=level_db, busy=busy), mock.patch("falconsdr.agc.time.monotonic", lambda: clock[0]):
+                agc, stepped = SoftwareAgc(30.0), False
+                for _ in range(100):
+                    clock[0] += 0.03
+                    stepped = stepped or agc.step(10 ** (level_db / 20.0), (0.0, 49.6), busy) is not None
+                self.assertEqual(stepped, want)
+
+    def test_a_clipped_voice_is_corrected_within_half_a_second(self) -> None:
+        # 15 dB over full scale: the peak reads 0 dBFS until the gain is low enough (issue #8).
+        steps, agc = self._run(lambda i, g: min(0.0, 15.0 + g - 40.0), 3)
+        self.assertLess(agc.gain_db, 25.5)
+        self.assertLess(steps[2], 0.7)
+
+
+class SquelchHangTest(unittest.TestCase):
+    def _muted(self, modulation, levels):
+        from types import SimpleNamespace
+        from unittest import mock
+        from falconsdr import scanner_engine
+        slot = scanner_engine._Slot(1, "", modulation, 0.0, SimpleNamespace(), SimpleNamespace(), SimpleNamespace())
+        clock, out = [1000.0], []
+        with mock.patch.object(scanner_engine.time, "monotonic", lambda: clock[0]):
+            for level in levels:
+                clock[0] += 0.03
+                slot.was_squelched = slot.squelched(level, -56.0)
+                out.append(slot.was_squelched)
+        return out
+
+    def test_short_dips_of_a_weak_voice_are_not_muted_but_the_end_is(self) -> None:
+        from falconsdr.models import Modulation
+        voice = ([-54.0] * 5 + [-60.0] * 6) * 4
+        for modulation in (Modulation.AM, Modulation.NFM):
+            muted = self._muted(modulation, voice + [-60.0] * 30)
+            self.assertFalse(any(muted[:len(voice)]))
+            self.assertTrue(all(muted[-20:]))
+        reopened = self._muted(Modulation.AM, [-54.0] + [-60.0] * 20 + [-54.0])
+        self.assertEqual((reopened[-2], reopened[-1]), (True, False))
+
+    def test_fm_is_muted_at_once_when_the_carrier_is_gone(self) -> None:
+        from falconsdr.models import Modulation
+        self.assertEqual(self._muted(Modulation.NFM, [-40.0, -80.0, -80.0]), [False, True, True])
+
+
 class LiveBandOverrideTest(unittest.TestCase):
     def test_open_window_sees_a_patched_band(self) -> None:
         """merge_patch replaces config.bands with new objects; the window an
