@@ -75,7 +75,11 @@ def save_copy(data: dict) -> None:
     folder = CONFIG_DIR / "backups"
     folder.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S-%f")
-    atomic_write_text(folder / f"before-restore-{stamp}.json", json.dumps(data, indent=2, ensure_ascii=False), private=True)
+    # Suffix avoids overwriting on Windows, where datetime.now() can share the same 15 ms tick.
+    n = 0
+    while (path := folder / f"before-restore-{stamp}-{n:03d}.json").exists():
+        n += 1
+    atomic_write_text(path, json.dumps(data, indent=2, ensure_ascii=False), private=True)
     for old in sorted(folder.glob("before-restore-*.json"))[:-KEEP_COPIES]:
         old.unlink(missing_ok=True)
 
