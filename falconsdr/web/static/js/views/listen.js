@@ -228,6 +228,7 @@ export function listenView(root) {
   const fmtTuned = (hz) => (entered(hz) ? fmtChannel(hz) : airbandChannel(hz) || fmtMHz(hz, 3));
 
   // ---------------------------------------------------------- spectrum
+  const ANALOG_MODS = ['AM', 'NFM', 'FM', 'WFM', 'SSB', 'USB', 'LSB'];
   function lookupFreqInfo(hz) {
     let best = null, bestDiff = 6250;
     for (const ch of (S.settings?.channels || [])) {
