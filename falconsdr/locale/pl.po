@@ -5528,3 +5528,6 @@ msgstr "Krok musi być większy od 0."
 
 msgid "Too many wrong passwords at once - wait a moment."
 msgstr "Za dużo błędnych haseł naraz - odczekaj chwilę."
+
+msgid "failed, will try again"
+msgstr "nie wysłano, będzie ponowiona"

@@ -1054,6 +1054,55 @@ class NotifyTest(unittest.TestCase):
         self.assertEqual([m for _, _, m in sent][0], "Nexus-T #7: -3 °C")
         self.assertEqual(n.since(0)[0]["results"], {"hook": "ok"})
 
+    def _failing(self, *failures, after=0.05):
+        """A notifier whose first sends fail with `failures`, with one notification handed in."""
+        import time
+        from unittest import mock
+        from falconsdr import notifier
+        self.enterContext(mock.patch.object(notifier, "_RETRY_AFTER_S", (after,) * 3))
+        cfg, n, sent, _ = self._notifier()
+        tries, left = [], list(failures)
+        def sender(channel, title, message, payload, extras=None):
+            tries.append(dict(channel["settings"]))
+            if left:
+                raise left.pop(0)
+            return ""
+        n._send = sender
+        n.on_message({"addon": "rtl_433", "kind": "sensor", "model": "N", "device_id": 1, "fields": {"temperature_C": -3}, "summary": "cold"})
+        def result(want: str) -> str:
+            until = time.monotonic() + 5
+            while time.monotonic() < until and not n.since(0)[0]["results"].get("hook", "").startswith(want):
+                time.sleep(0.01)
+            return n.since(0)[0]["results"].get("hook", "")
+        return cfg, n, tries, result
+
+    def test_a_notification_is_tried_again_after_a_temporary_failure(self) -> None:
+        from falconsdr.notifier import SendError
+        _, n, tries, result = self._failing(SendError("timed out"), SendError("HTTP 503", 503))
+        self.assertEqual(result("ok"), "ok")
+        self.assertEqual((len(tries), n._retrying), (3, 0))
+
+    def test_retries_end_and_a_refusal_is_not_repeated(self) -> None:
+        import time
+        from falconsdr.notifier import SendError
+        _, n, tries, result = self._failing(*[SendError("timed out")] * 9)
+        self.assertEqual(result("error"), "error: timed out")
+        self.assertEqual((len(tries), n._retrying), (4, 0))
+        _, n, tries, result = self._failing(SendError("HTTP 401", 401))
+        self.assertEqual(result("error"), "error: HTTP 401")
+        time.sleep(0.2)
+        self.assertEqual(len(tries), 1)
+
+    def test_a_retry_uses_the_channel_as_it_is_by_then(self) -> None:
+        import time
+        from falconsdr.notifier import SendError
+        cfg, n, tries, result = self._failing(SendError("timed out"), after=0.6)
+        self.assertEqual(result("retry"), "retry: timed out")
+        cfg.notify.channels[0] = {**cfg.notify.channels[0], "enabled": False}
+        self.assertEqual(result("error"), "error: timed out")
+        time.sleep(0.2)
+        self.assertEqual((len(tries), n._retrying), (1, 0))
+
     def test_nothing_is_sent_when_off_or_when_nothing_matches(self) -> None:
         cfg, n, sent, done = self._notifier()
         ev = {"addon": "rtl_433", "kind": "sensor", "model": "N", "device_id": 1, "fields": {"temperature_C": 5}, "summary": "warm"}

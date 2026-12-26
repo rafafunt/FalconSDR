@@ -41,6 +41,8 @@ FREQ_TOLERANCE_HZ = 4200
 _RATE_PER_MINUTE = 6           # most notifications one rule may send in a minute, whatever its cooldown says
 MIN_COOLDOWN_S = 30            # a rule can never be 'no limit': a busy channel or sensor would send one message per reception
 _TIMEOUT_S = 10.0
+_RETRY_AFTER_S = (30, 120, 600)   # a notification that did not get through is tried again after these times
+_MAX_RETRYING = 50             # ...at most so many at once: a long outage must not end in a flood
 # What a webhook sends: "auto" = Discord/Slack recognised by the address, otherwise our own JSON.
 WEBHOOK_FORMATS = ("auto", "falconsdr", "slack", "discord", "teams", "pagerduty", "template")
 PAGERDUTY_URL = "https://events.pagerduty.com/v2/enqueue"
@@ -411,14 +413,14 @@ def mqtt_publish(host: str, port: int, tls: bool, username: str, password: str, 
         while len(ack) < 4:
             chunk = sock.recv(4 - len(ack))
             if not chunk:
-                raise RuntimeError("the broker closed the connection")
+                raise SendError("the broker closed the connection")
             ack += chunk
         if ack[0] != 0x20 or ack[3] != 0:
             raise RuntimeError(f"the broker refused the connection (code {ack[3] if len(ack) > 3 else '?'})")
         packet = _mqtt_string(topic) + payload
         sock.sendall(bytes([0x30]) + _varlen(len(packet)) + packet + bytes([0xE0, 0x00]))
     except OSError as exc:
-        raise RuntimeError(str(exc)) from exc
+        raise SendError(str(exc) or type(exc).__name__) from exc
     finally:
         sock.close()
 
@@ -611,6 +613,13 @@ def send(channel: dict, title: str, message: str, payload: dict, extras: dict | 
     return note
 
 
+def is_temporary(exc: Exception) -> bool:
+    """No answer, "too many requests" or trouble on the service's side - not a refusal, which would only be repeated."""
+    if isinstance(exc, SendError):
+        return exc.status in (0, 408, 429) or exc.status >= 500
+    return isinstance(exc, OSError)
+
+
 def in_quiet_hours(options: dict, now: datetime | None = None) -> bool:
     if not options.get("quiet"):
         return False
@@ -674,6 +683,7 @@ class Notifier:
         self._seq = int(time.time() * 1000)          # same reason as EventHub ids: one number line across restarts
         self._queue: queue.Queue = queue.Queue()
         self._jobs: queue.Queue = queue.Queue()
+        self._retrying = 0
         self._digest, self._last_hour, self._last_day = self._load_digest()
         self._digest_dirty = False
         threading.Thread(target=self._worker, daemon=True, name="notifier").start()
@@ -833,7 +843,7 @@ class Notifier:
         payload = {"rule": rule["name"], "source": source, "event": {k: v for k, v in event.items() if k not in ("path", "abs_path")}}
         for cid in rule["channels"]:
             if cid in channels:
-                self._queue.put((item, channels[cid], payload, extras))
+                self._queue.put((item, channels[cid], payload, extras, 0))
 
     # -- summaries ----------------------------------------------------------------------------------------------
     def _add_to_digest(self, rule: dict, source: str, event: dict) -> None:
@@ -888,7 +898,7 @@ class Notifier:
         channels = {c["id"]: c for c in self._config.notify.channels if c.get("enabled")}
         for cid, lines in by_channel.items():
             if cid in channels:
-                self._queue.put((item, channels[cid], {"rule": title, "source": "summary", "event": {}}, {**extras, "text": "\n".join(lines)}))
+                self._queue.put((item, channels[cid], {"rule": title, "source": "summary", "event": {}}, {**extras, "text": "\n".join(lines)}, 0))
         return True
 
     def _maybe_digest(self, now: datetime | None = None) -> None:
@@ -984,14 +994,34 @@ class Notifier:
     # -- sending ------------------------------------------------------------------------------------------------
     def _worker(self) -> None:
         while True:
-            item, channel, payload, extras = self._queue.get()
+            item, channel, payload, extras, tries = self._queue.get()
+            name = channel["name"]
+            if tries:
+                with self._lock:
+                    self._retrying -= 1
+                # The channel as it is now: corrected in the meantime, switched off or removed.
+                now = next((c for c in self._config.notify.channels if c.get("id") == channel.get("id")), None)
+                if now is None or not now.get("enabled") or not self._config.notify.enabled:
+                    with self._lock:
+                        item["results"][name] = item["results"].get(name, "").replace("retry: ", "error: ", 1)
+                    continue
+                channel = now
             try:
                 note = self._send(channel, item["title"], extras.get("text") or item["message"], payload, extras)
                 status = f"ok: {note}" if note else "ok"
             except Exception as exc:  # noqa: BLE001
                 status = f"error: {exc}"
+                if is_temporary(exc) and tries < len(_RETRY_AFTER_S):
+                    with self._lock:
+                        again = self._retrying < _MAX_RETRYING
+                        self._retrying += again
+                    if again:
+                        status = f"retry: {exc}"
+                        later = threading.Timer(_RETRY_AFTER_S[tries], self._queue.put, [(item, channel, payload, extras, tries + 1)])
+                        later.daemon = True
+                        later.start()
             with self._lock:
-                item["results"][channel["name"]] = status
+                item["results"][name] = status
 
     def test(self, channel: dict) -> str:
         """Sends a test message right now (with a short tone where the channel takes recordings, and the link when

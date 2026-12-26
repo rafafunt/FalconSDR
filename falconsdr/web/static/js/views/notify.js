@@ -161,8 +161,9 @@ export function notifyCard(box) {
       testBtn.disabled = false;
     } }, t('Send a test'));
     const last = lastResult(c);
-    const status = last ? h('span.chip', { class: last[0].startsWith('error') ? 'warn' : 'good', title: last[0] },
-      `${last[0].startsWith('error') ? t('failed') : t('sent')} ${fmtTime(new Date(last[1] * 1000).toISOString(), false)}`) : null;
+    const sent = last && last[0].startsWith('ok');
+    const status = last ? h('span.chip', { class: sent ? 'good' : 'warn', title: last[0].replace(/^(ok|error|retry): /, '') },
+      `${sent ? t('sent') : last[0].startsWith('retry') ? t('failed, will try again') : t('failed')} ${fmtTime(new Date(last[1] * 1000).toISOString(), false)}`) : null;
     const head = h('div.row.wrap', { style: { gap: '8px', alignItems: 'center' } },
       open ? h('input', { value: c.name, style: { flex: '1 1 160px' }, 'aria-label': t('Name'), onchange: (e) => { c.name = e.target.value; save(false); } })
         : h('b', { style: { flex: '1 1 auto' } }, c.name),
@@ -473,8 +474,8 @@ export function notifyCard(box) {
 
   function resultChip(name, res) {
     const ok = res === 'ok' || res.startsWith('ok:');
-    const label = res === 'ok' ? t('sent') : ok ? t('sent without the recording') : t('failed');
-    return h('span.chip', { class: res === 'ok' ? 'good' : 'warn', title: res.replace(/^(ok|error): /, '') }, `${name}: ${label}`);
+    const label = res === 'ok' ? t('sent') : ok ? t('sent without the recording') : res.startsWith('retry') ? t('failed, will try again') : t('failed');
+    return h('span.chip', { class: res === 'ok' ? 'good' : 'warn', title: res.replace(/^(ok|error|retry): /, '') }, `${name}: ${label}`);
   }
 
   function renderRecent() {

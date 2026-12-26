@@ -561,7 +561,7 @@ Gotchas 1, 2 and 26 are retired (Qt UI, PortAudio playback) and their numbers ar
     message/recording/transcript/system, filters, `within_km`) go to channels (ntfy, Telegram, webhook, MQTT QoS 0 - stdlib
     only). Nothing leaves the machine until the user adds a channel. Cooldown per (rule, who) >= `MIN_COOLDOWN_S` (30 s,
     there is no "no limit"), 6/min per rule; swallowed matches are counted in the next notice; sends run on the notifier's
-    own thread, never on a decoder, engine or HTTP thread. **Channels hold secrets**: `token`/`password`/`header_value` are
+    own thread, never on a decoder, engine or HTTP thread. Only a temporary failure (`is_temporary`) is retried (30 s, 2 min, 10 min). **Channels hold secrets**: `token`/`password`/`header_value` are
     masked (`MASK`) on the way out and an unchanged mask keeps the stored value, so `notify` is not patchable through
     `/api/config` or `/api/settings` (own `/api/notify*`). A webhook's `format` picks its JSON (`webhook_body`: auto/Slack/Discord/Teams/PagerDuty/own template); a template is
     filled in the *parsed* JSON, never as text, and a filled value is never expanded again (else a decoded message could pull `{{secret}}`).
