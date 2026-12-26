@@ -1177,7 +1177,8 @@ class UpdatesTest(unittest.TestCase):
                                  "appimage": "FalconSDR-1.7.0-x86_64.AppImage", "deb": "falconsdr_1.7.0_amd64.deb",
                                  "rpm": "falconsdr-1.7.0-1.x86_64.rpm", "macos": "FalconSDR-1.7.0-macos-x86_64-experimental.zip", "git": None})
         self.assertIsNone(updates.pick_asset("deb", self.ASSETS, "armv7l"))       # a Raspberry Pi: the release page instead
-        self.assertEqual(updates.action_for("deb", {"assets": self.ASSETS})["command"], "sudo apt install ./falconsdr_1.7.0_amd64.deb")
+        with mock.patch.object(updates, "_arch", return_value="x86_64"):          # whatever computer runs the tests
+            self.assertEqual(updates.action_for("deb", {"assets": self.ASSETS})["command"], "sudo apt install ./falconsdr_1.7.0_amd64.deb")
         self.assertEqual(updates.checksum_for("ab" * 32 + "  a.exe\n" + "cd" * 32 + " *b.deb\n", "b.deb"), "cd" * 32)
         self.assertEqual(updates.checksum_for("x  a.exe", "a.exe"), "")
 
