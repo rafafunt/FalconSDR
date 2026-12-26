@@ -46,7 +46,8 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 _COOKIE = "sst"
 _MAX_JSON = 32 * 1024 * 1024
 _KEEPALIVE_S = 5.0
-_LOGIN_FAIL_DELAY_S = 1.0  # a threaded server: this slows a password guesser, not other users
+_LOGIN_FAIL_DELAY_S = 1.0  # see GuessBrake
+_MAX_WAITING_GUESSES = 20
 _LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 _LOOPBACK_IPS = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 
@@ -99,6 +100,39 @@ class App:
         self.on_quit = on_quit  # "Quit" in the UI - local/client mode only (a server is stopped by systemd)
 
 
+class TooManyGuesses(Exception):
+    pass
+
+
+class GuessBrake:
+    """Passwords from one address are checked one at a time, and a wrong one holds up the next: with the delay alone, a
+    guesser simply asked a hundred times at once. The right one waits its turn too, or its quick answer would give it away."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._turns: dict[str, list] = {}      # address -> [its lock, how many are using or waiting for it]
+
+    def check(self, address: str, supplied: str, password: str) -> bool:
+        if not supplied:
+            return False                       # not a guess: a page that has not logged in yet
+        with self._lock:
+            turn = self._turns.setdefault(address, [threading.Lock(), 0])
+            if turn[1] >= _MAX_WAITING_GUESSES:
+                raise TooManyGuesses
+            turn[1] += 1
+        try:
+            with turn[0]:
+                ok = hmac.compare_digest(supplied.encode(), password.encode())
+                if not ok:
+                    time.sleep(_LOGIN_FAIL_DELAY_S)
+                return ok
+        finally:
+            with self._lock:
+                turn[1] -= 1
+                if not turn[1]:
+                    self._turns.pop(address, None)
+
+
 def _qs(query: dict, name: str, default: Any = None) -> Any:
     values = query.get(name)
     return values[0] if values else default
@@ -136,6 +170,7 @@ def make_handler(app: App):
     # thousands, far beyond a URL); the download itself is a plain GET the browser can save.
     zip_jobs: dict[str, tuple[list[Path], float]] = {}
     zip_lock = threading.Lock()
+    brake = GuessBrake()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "FalconSDR/2"
@@ -155,7 +190,7 @@ def make_handler(app: App):
                 cookie = SimpleCookie(self.headers.get("Cookie", ""))
                 if _COOKIE in cookie:
                     supplied = unquote(cookie[_COOKIE].value)
-            return hmac.compare_digest(supplied.encode(), app.token.encode())
+            return brake.check(self.client_address[0], supplied, app.token)
 
         def _send(self, status: int, body: bytes, ctype: str, extra: Optional[dict] = None) -> None:
             self.send_response(status)
@@ -221,6 +256,8 @@ def make_handler(app: App):
                 if handler is None:
                     return self._error(404, "Not found")
                 handler(self, query)
+            except TooManyGuesses:
+                self._error(429, i18n.tr("Too many wrong passwords at once - wait a moment."))
             except FileNotFoundError:
                 self._error(404, "Not found")
             except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
@@ -276,8 +313,7 @@ def make_handler(app: App):
                 return self._json({"ok": True}, extra={"Set-Cookie": f"{_COOKIE}=; Path=/; Max-Age=0"})
             if path == "/api/login" and method == "POST":
                 token = str(self._body().get("token", ""))
-                if app.token and not hmac.compare_digest(token.encode(), app.token.encode()):
-                    time.sleep(_LOGIN_FAIL_DELAY_S)
+                if app.token and not brake.check(self.client_address[0], token, app.token):
                     return self._error(401, "Wrong password")
                 return self._json({"ok": True}, extra={
                     "Set-Cookie": f"{_COOKIE}={quote(token, safe='')}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict",

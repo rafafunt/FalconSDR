@@ -2859,6 +2859,31 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(status, 401)
         self.assertGreaterEqual(elapsed, 0.3)  # asked for 0.4; Windows timers are coarse and sleep() can return early
 
+    def test_guessing_a_password_in_parallel_is_not_faster(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+        from falconsdr.web import server
+        url = self._serve("server", "secret")
+        def guess(i: int) -> int:
+            if i % 3 == 0:
+                req = Request(url + "/api/login", data=json.dumps({"token": f"no{i}"}).encode(), method="POST", headers={"X-FalconSDR": "1"})
+                try:
+                    with urlopen(req, timeout=10) as r:
+                        return r.status
+                except HTTPError as exc:
+                    exc.close()
+                    return exc.code
+            headers = {"Authorization": f"Bearer no{i}"} if i % 3 == 1 else {"Cookie": f"sst=no{i}"}     # both tell right from wrong too
+            return self._status(url + "/api/live", headers=headers)
+        with mock.patch.object(server, "_LOGIN_FAIL_DELAY_S", 0.1), mock.patch.object(server, "_MAX_WAITING_GUESSES", 6):
+            began = time.monotonic()
+            with ThreadPoolExecutor(6) as pool:
+                self.assertEqual(set(pool.map(guess, range(12))), {401})
+            self.assertGreaterEqual(time.monotonic() - began, 1.0)          # 12 one after another, not 12 at once
+            with ThreadPoolExecutor(30) as pool:
+                self.assertIn(429, set(pool.map(guess, range(30))))
+        self.assertEqual(self._status(url + "/api/live", headers={"Authorization": "Bearer secret"}), 200)
+        self.assertEqual(self._status(url + "/api/live"), 401)
+
     def test_the_settings_page_never_gets_another_servers_password(self) -> None:
         from falconsdr.controller import Controller
         from falconsdr.web.server import App, serve

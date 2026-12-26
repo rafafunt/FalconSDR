@@ -5525,3 +5525,6 @@ msgstr "Ustawienia tego odbiornika przepadły, a z nimi hasło. Otwórz tę stro
 
 msgid "The step must be greater than 0."
 msgstr "Krok musi być większy od 0."
+
+msgid "Too many wrong passwords at once - wait a moment."
+msgstr "Za dużo błędnych haseł naraz - odczekaj chwilę."

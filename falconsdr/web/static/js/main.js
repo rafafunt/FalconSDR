@@ -83,7 +83,7 @@ function loginPage() {
     try {
       await api.post('/api/login', { token: input.value });
       location.reload();
-    } catch { toast(t('Wrong password'), 'bad'); input.select(); }
+    } catch (e) { toast(e.status === 429 ? e.message : t('Wrong password'), 'bad'); input.select(); }
   };
   mount(app, h('div.center-page', h('form.card.login', { onsubmit: submit },
     h('img', { src: 'icon.svg', alt: '' }),
