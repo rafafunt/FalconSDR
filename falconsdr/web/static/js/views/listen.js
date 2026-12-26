@@ -1,7 +1,7 @@
 // "Listen": the live scanner - what's on air now, controls, spectrum, quick
 // settings, the scanned bands and the activity feed.
 import { NETWORK, isNetwork, groupDevices, groupOf, groupOfExtra, heldGroups, isTwice, nextGroup, takenByExtra, usableFor } from './dongles.js';
-import { api, confirmDialog, errorToast, fmtChannel, fmtExact, fmtMHz, fmtTime, h, icon, modal, mount, select, seg, slider, t, toast, toggle } from '../core.js';
+import { airbandChannel, api, confirmDialog, errorToast, fmtChannel, fmtExact, fmtMHz, fmtTime, h, icon, modal, mount, select, seg, slider, t, toast, toggle } from '../core.js';
 import { BOOST_STEPS_DB, liveAudio } from '../live-audio.js';
 import { S, cfg, confirmRecording, loadSettings, on, patchConfig, setFastPolling } from '../state.js';
 import { NAMES, eventLine, fold, levelControl, passes } from './messages.js';
@@ -186,7 +186,7 @@ export function listenView(root) {
       const subParts = [];
       if (activeFreqs.length > 1) {
         subParts.push(tun.center_hz
-          ? t('Simultaneous capture · center {f} MHz', { f: fmtF(tun.center_hz) })
+          ? t('Simultaneous capture · center {f} MHz', { f: fmtMHz(tun.center_hz, 3) })
           : t('Simultaneous capture'));
       }
       if (tun.window_count > 1) {
@@ -216,6 +216,10 @@ export function listenView(root) {
     if (!id && addonPoll) { clearInterval(addonPoll); addonPoll = null; }
     if (id) drawAddon();
   }
+
+  // The tuner's centre or a spot on the waterfall is no channel: to the kHz, unless it is one somebody entered.
+  const entered = (hz) => S.settings.channels.some((c) => c.freq_hz === hz) || cfg().bands.some((b) => b.start_hz === hz && b.stop_hz === hz);
+  const fmtTuned = (hz) => (entered(hz) ? fmtChannel(hz) : airbandChannel(hz) || fmtMHz(hz, 3));
 
   // ---------------------------------------------------------- spectrum
   function lookupFreqInfo(hz) {
@@ -307,7 +311,7 @@ export function listenView(root) {
     spectrumBar.classList.remove('hidden');
     const parts = [];
     if (tap) {
-      const who = `${fmtChannel(tap.freq)} MHz${info.name ? ` · ${info.name}` : ''}${multi ? ` (SDR ${tap.receiver + 1})` : ''}`;
+      const who = `${fmtTuned(tap.freq)} MHz${info.name ? ` · ${info.name}` : ''}${multi ? ` (SDR ${tap.receiver + 1})` : ''}`;
       parts.push(h('div.row.wrap', { style: { width: '100%' } },
         h('span.chip.accent', t('Listening')),
         h('b.mono', who),
@@ -413,7 +417,7 @@ export function listenView(root) {
     const [primary, ...rest] = nothing ? [] : live.frequencies || [];
     const active = live.state === 'SIGNAL_DETECTED' || live.state === 'LINGER';
     if (primary) {
-      mount(freqEl, fmtChannel(primary[0]), h('small', 'MHz'));
+      mount(freqEl, (active ? fmtChannel : fmtTuned)(primary[0]), h('small', 'MHz'));
       freqEl.title = `${fmtExact(primary[0])} MHz`;  // the carrier, for the curious
       nameEl.textContent = primary[1] || '';
     } else {
@@ -919,7 +923,8 @@ function spectrumPainter(canvas, axis, tip, { lookup, onClick, getTapFreq }) {
     if (!last || frac === null) { tip.classList.add('hidden'); return; }
     const hz = last.f0 + frac * (last.f1 - last.f0);
     const info = lookup ? lookup(hz) : { name: '' };
-    tip.textContent = info.name ? `${fmtChannel(hz)} MHz · ${info.name}` : `${fmtChannel(hz)} MHz`;
+    const text = airbandChannel(hz) || fmtMHz(hz, 3);
+    tip.textContent = info.name ? `${text} MHz · ${info.name}` : `${text} MHz`;
     tip.classList.remove('hidden');
     const rect = canvas.getBoundingClientRect();
     const px = frac * rect.width;

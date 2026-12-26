@@ -598,7 +598,8 @@ Gotchas 1, 2 and 26 are retired (Qt UI, PortAudio playback) and their numbers ar
     needs `SECRET_KEYS` (else it is exported in the clear) and a new list of objects needs its own check in `_config`. Raise
     `FORMAT` only when older versions can no longer read the file. Program paths/arguments restore only when `may_change_command_line`.
 
-64. **Frequencies are shown with `fmt_channel` (Python) / `fmtChannel`, `fmtExact` (JS), never `toFixed(3)`**: exact to the Hz,
+64. **Frequencies are shown with `fmt_channel` (Python) / `fmtChannel`, `fmtExact` (JS), never `toFixed(3)`** (only the tuner's centre and a
+    spot on the waterfall are: nobody entered those, `fmtTuned` in listen.js): exact to the Hz,
     at least 3 decimals. An airband frequency is shown as its 8.33 kHz channel name only where the grid says so or the user
     typed that name (`Channel.ch833`, `VfoRangeConfig.ch833`): PANSA publishes ACC sectors as 25 kHz channels (130.875), towers as
     8.33 ones (126.805). `airband_names: "833"` renames only channels nobody typed; ACARS/VDL2 and 121.500 never.
