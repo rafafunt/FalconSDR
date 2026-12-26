@@ -12,4 +12,4 @@ docker run --rm -e FALCONSDR_REQUIRE_NATIVE_LIBS=1 -v "$PWD":/src -w /src python
     curl --proto =https --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal >/dev/null
     . \$HOME/.cargo/env
     packaging/linux-deb/build.sh
-    chown -R $(id -u):$(id -g) tetra-rs/target packaging/linux-deb"
+    chown -R $(id -u):$(id -g) tetra-rs/target ham-rs/target packaging/linux-deb"

@@ -77,6 +77,9 @@ VSVersionInfo(
 Check ($null -ne (Get-Command cargo -ErrorAction SilentlyContinue)) "cargo (Rust) not found - the TETRA decoder is built from tetra-rs\"
 & cargo build --release --locked --manifest-path "$RepoRoot\tetra-rs\Cargo.toml"
 Check ($LASTEXITCODE -eq 0) "building falconsdr-tetra failed"
+# falconsdr-ham: SSTV, CW, RTTY and PSK (ours too, same rules).
+& cargo build --release --locked --manifest-path "$RepoRoot\ham-rs\Cargo.toml"
+Check ($LASTEXITCODE -eq 0) "building falconsdr-ham failed"
 Push-Location $RepoRoot
 try {
     & "$Venv\Scripts\pyinstaller.exe" `
@@ -91,6 +94,7 @@ try {
         --add-data "$RepoRoot\falconsdr\web\static;falconsdr\web\static" `
         --add-data "$RepoRoot\tetra-rs\target\release\falconsdr-tetra.exe;tetra-rs\target\release" `
         --add-data "$RepoRoot\tetra-rs\codec\falconsdr_sdecoder.c;tetra-rs\codec" `
+        --add-data "$RepoRoot\ham-rs\target\release\falconsdr-ham.exe;ham-rs\target\release" `
         --collect-data tzdata `
         --collect-data pyrtlsdrlib `
         --collect-data imageio_ffmpeg `

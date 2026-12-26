@@ -162,6 +162,7 @@ class VfoRangeConfig:
     label: str = ""       # display name in the band list (preset name or user-entered)
     enabled: bool = True  # unchecked bands stay in the list but are skipped while scanning
     modulation: str = "AM"  # Modulation.value used to demod this band's channels
+    ch833: bool = False   # a single frequency typed as an 8.33 kHz channel name ("126.805"): shown as typed (models.Channel)
     # Scan priority, as Channel.weight; 0 = plain round-robin.
     weight: float = 0.0
     # Per-band overrides of the global settings (None = use the global one) -
@@ -323,6 +324,11 @@ class AddonsConfig:
     acars_frequencies_hz: list = field(default_factory=lambda: [131_525_000, 131_725_000, 131_825_000])
     aprs_frequencies_hz: list = field(default_factory=lambda: [144_800_000])
     tetra_frequencies_hz: list = field(default_factory=list)
+    # Amateur radio (addons/ham.py). Below 30 MHz these are the dial frequencies of an SSB receiver.
+    sstv_frequencies_hz: list = field(default_factory=lambda: [14_230_000, 144_500_000, 145_800_000])
+    cw_frequencies_hz: list = field(default_factory=lambda: [14_099_300])     # the IBP beacons on 14.100, heard at 700 Hz
+    rtty_frequencies_hz: list = field(default_factory=lambda: [14_085_000])
+    psk_frequencies_hz: list = field(default_factory=lambda: [14_070_000])
     vdl2_frequencies_hz: list = field(default_factory=lambda: [136_725_000, 136_775_000, 136_825_000, 136_875_000, 136_975_000])
     # Which receiver (index in the Controller's order: 0 = the main one, then the extra dongles) an add-on uses.
     # External programs hold that one receiver while the others keep scanning; a built-in decoder only decodes
@@ -388,6 +394,8 @@ class AppConfig:
     updates: UpdatesConfig = field(default_factory=UpdatesConfig)
     # Offers the simulated device and enables diagnostics (gotcha 8/32).
     debug_mode: bool = False
+    # Airband channels on the 25 kHz grid that nobody typed: "entered" = 126.800, "833" = 126.805 (what pilots say).
+    airband_names: str = "entered"
     # Optional password for the web UI and workers (Settings → Access).
     # Empty = anyone who can reach the server can use it.
     access_token: str = ""
@@ -410,6 +418,13 @@ class AppConfig:
             return AppConfig()
         except OSError:
             return AppConfig()
+        cfg = AppConfig.from_raw(raw)
+        if "bands" not in raw or any("id" not in b for b in raw["bands"]):
+            cfg.save()  # persist the new band ids, or they'd change on every start
+        return cfg
+
+    @staticmethod
+    def from_raw(raw: dict) -> "AppConfig":
         if "bands" in raw:
             bands = [_from_dict(VfoRangeConfig, b) for b in raw["bands"]]
         else:
@@ -441,12 +456,11 @@ class AppConfig:
             legal_disclaimer=_from_dict(LegalDisclaimerConfig, raw.get("legal_disclaimer", {})),
             updates=_from_dict(UpdatesConfig, raw.get("updates", {})),
             debug_mode=raw.get("debug_mode", False),
+            airband_names="833" if raw.get("airband_names") == "833" else "entered",
             access_token=raw.get("access_token", ""),
             workers=dict(raw.get("workers", {})),
         )
         cfg.recording.output_dir = cfg.recording.output_dir.strip() or DEFAULT_RECORDINGS_DIR
-        if "bands" not in raw or any("id" not in b for b in raw["bands"]):
-            cfg.save()  # persist the new band ids, or they'd change on every start
         return cfg
 
     def save(self) -> None:

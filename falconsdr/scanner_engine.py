@@ -41,7 +41,7 @@ from .dsp import Demodulator, NoiseReducer
 from .i18n import tr
 from . import schedule
 from .iq_recorder import IQRecorder
-from .models import BlacklistEntry, Channel, Modulation, ScannerState, resolve_ssb_sideband
+from .models import BlacklistEntry, Channel, Modulation, ScannerState, fmt_channel, resolve_ssb_sideband
 from .recorder import Recorder
 from .sdr_backend import AcquisitionThread, StreamFault, create_backend, open_real_backend
 from .wav_metadata import append_metadata_chunk
@@ -922,7 +922,7 @@ class ScannerEngine(threading.Thread):
         slot.recording_failed = True
         slot.recorder.abort()
         self._log_disk_trouble(
-            tr("{freq:.4f} MHz: can't write the recording ({error}) - not recording").format(freq=slot.freq_hz / 1e6, error=error)
+            tr("{freq} MHz: can't write the recording ({error}) - not recording").format(freq=fmt_channel(slot.freq_hz), error=error)
         )
 
     def update_channels(self, channels: list[Channel]) -> None:
@@ -1841,8 +1841,8 @@ class ScannerEngine(threading.Thread):
                         if self._cand_records_audio(cand_freq) and now - self._capacity_logged.get(cand_freq, 0.0) > 30.0:
                             self._capacity_logged[cand_freq] = now
                             self.signals.log.emit(
-                                tr("Limit of {n} simultaneous recordings reached - {freq:.4f} MHz not recorded").format(
-                                    n=self.config.recording.max_concurrent_recordings, freq=cand_freq / 1e6,
+                                tr("Limit of {n} simultaneous recordings reached - {freq} MHz not recorded").format(
+                                    n=self.config.recording.max_concurrent_recordings, freq=fmt_channel(cand_freq),
                                 )
                             )
                         if not any_active and not self._hold and now >= scanning_deadline:
@@ -2097,8 +2097,8 @@ class ScannerEngine(threading.Thread):
         for weak_freq, strong_freq in to_close:
             if weak_freq in self._slots:
                 self.signals.log.emit(
-                    tr("{weak:.4f} MHz looks like a reflection of {strong:.4f} MHz - discarding.").format(
-                        weak=weak_freq / 1e6, strong=strong_freq / 1e6,
+                    tr("{weak} MHz looks like a reflection of {strong} MHz - discarding.").format(
+                        weak=fmt_channel(weak_freq), strong=fmt_channel(strong_freq),
                     )
                 )
                 self._close_slot(weak_freq, reason="reflection")
@@ -2115,8 +2115,8 @@ class ScannerEngine(threading.Thread):
             call = (slot.dsd.talkgroup, slot.dsd.source)
             if call[0] and call != slot.announced_call:
                 slot.announced_call = call
-                self.signals.log.emit(tr("{mod} {freq:.4f} MHz: to {tg} from {src}").format(
-                    mod=slot.modulation.value, freq=slot.freq_hz / 1e6, tg=call[0], src=call[1]))
+                self.signals.log.emit(tr("{mod} {freq} MHz: to {tg} from {src}").format(
+                    mod=slot.modulation.value, freq=fmt_channel(slot.freq_hz), tg=call[0], src=call[1]))
         elif getattr(slot, "tetra", None) is not None:
             squelched = False
             slot.tetra.feed(slot.demod.channelize_iq(iq, slot.offset_hz, tetra_addon.TETRA_IQ_RATE))
@@ -2127,8 +2127,8 @@ class ScannerEngine(threading.Thread):
             call = (slot.tetra.talkgroup, slot.tetra.source)
             if call[0] and call != slot.announced_call:
                 slot.announced_call = call
-                self.signals.log.emit(tr("{mod} {freq:.4f} MHz: to {tg} from {src}").format(
-                    mod=slot.modulation.value, freq=slot.freq_hz / 1e6, tg=call[0], src=call[1] or "?"))
+                self.signals.log.emit(tr("{mod} {freq} MHz: to {tg} from {src}").format(
+                    mod=slot.modulation.value, freq=fmt_channel(slot.freq_hz), tg=call[0], src=call[1] or "?"))
         else:
             mod = Modulation.NFM if slot.modulation in (*digital_voice.DIGITAL_MODULATIONS, Modulation.TETRA) else slot.modulation
             audio = slot.demod.demod(iq, mod, slot.offset_hz)
@@ -2143,9 +2143,13 @@ class ScannerEngine(threading.Thread):
 
     def _decode_data(self, slot: _Slot, audio: np.ndarray) -> None:
         try:
+            if hasattr(slot.data_decoder, "note_level") and slot.level_history:
+                slot.data_decoder.note_level(slot.level_history[-1])
             events = slot.data_decoder.feed(audio)
         except Exception:  # noqa: BLE001 - a decoder bug must never stop the scanner
             traceback.print_exc()
+            if hasattr(slot.data_decoder, "close"):
+                slot.data_decoder.close()
             slot.data_decoder = None
             return
         if events and self.addons is not None:
@@ -2220,7 +2224,10 @@ class ScannerEngine(threading.Thread):
         offset_hz = float(freq_hz - window.center_hz)
         slot = _Slot(freq_hz, name, modulation, offset_hz, demod, noise_reducer, recorder)
         if claim is not None and claim.addon_id != "tetra":
-            slot.data_decoder, slot.data_addon = claim.make(), claim.addon_id
+            try:
+                slot.data_decoder, slot.data_addon = claim.make(), claim.addon_id
+            except OSError as exc:      # its program cannot be started: the channel is played like any other
+                self.signals.log.emit(tr("{name} could not start: {error}").format(name=claim.addon_id.upper(), error=exc))
         slot.window = window  # remembered for _register_recency_boost on close
         if modulation in digital_voice.DIGITAL_MODULATIONS:
             try:
@@ -2309,7 +2316,9 @@ class ScannerEngine(threading.Thread):
             slot.dsd.close()
             slot.meta.update(talkgroup=slot.dsd.talkgroup, source=slot.dsd.source, encrypted=slot.dsd.encrypted)
             if slot.dsd.encrypted:
-                self.signals.log.emit(tr("{freq:.4f} MHz: encrypted - not decoded").format(freq=freq_hz / 1e6))
+                self.signals.log.emit(tr("{freq} MHz: encrypted - not decoded").format(freq=fmt_channel(freq_hz)))
+        if hasattr(slot.data_decoder, "close"):
+            slot.data_decoder.close()      # returns at once: the last line or picture is published by its own thread
         tetra = getattr(slot, "tetra", None)
         if tetra is not None:
             tetra.close()
@@ -2321,7 +2330,7 @@ class ScannerEngine(threading.Thread):
                 mcc=tetra.mcc, mnc=tetra.mnc,
             )
             if tetra.encrypted:
-                self.signals.log.emit(tr("{freq:.4f} MHz: encrypted - not decoded").format(freq=freq_hz / 1e6))
+                self.signals.log.emit(tr("{freq} MHz: encrypted - not decoded").format(freq=fmt_channel(freq_hz)))
         finished_path = None
         # Check whether this slot actually opened a file (not the current config flag:
         # toggling auto-recording off mid-transmission must still finalize the open WAV).
@@ -2334,8 +2343,8 @@ class ScannerEngine(threading.Thread):
                     and not self._is_silent_data(slot)):
                 # Recorder dropped it - say so, a silent loss looks like a bug.
                 self.signals.log.emit(
-                    (tr("{freq:.4f} MHz: no digital voice decoded - recording discarded") if (slot.dsd or tetra)
-                     else tr("{freq:.4f} MHz: nothing above the squelch level - recording discarded")).format(freq=freq_hz / 1e6)
+                    (tr("{freq} MHz: no digital voice decoded - recording discarded") if (slot.dsd or tetra)
+                     else tr("{freq} MHz: nothing above the squelch level - recording discarded")).format(freq=fmt_channel(freq_hz))
                 )
             if finished_path is not None and reason == "reflection":
                 # A reflection is never a real transmission. Renamed, not

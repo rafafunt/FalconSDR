@@ -23,10 +23,10 @@ from typing import Any, Optional
 
 import numpy as np
 
-from . import __version__, antenna_range, autostart, digital_voice, i18n, military_presets, schedule, sdr_probe, storage
+from . import __version__, antenna_range, autostart, backup, digital_voice, i18n, military_presets, schedule, sdr_probe, storage
 from .audio_transcode import ffmpeg_available
 from .config import CONFIG_DIR, DEFAULT_RECORDINGS_DIR, AppConfig, ScheduleEntry, VfoRangeConfig, _from_dict
-from .models import BlacklistEntry, Channel, Modulation, snap_airband_hz
+from .models import BlacklistEntry, Channel, Modulation, set_ch833, snap_airband_hz
 from .playback.index import Library
 from .playback.organizer import lookup_freq_name
 from .playback.transcription_availability import is_transcription_installed
@@ -149,6 +149,7 @@ class Controller:
         i18n.set_language(self.config.language)
         self.channels: list[Channel] = storage.load_channels()
         self.blacklist: list[BlacklistEntry] = storage.load_blacklist()
+        self._name_channels()
         self._lock = threading.Lock()
         self._start_lock = threading.Lock()  # two Start requests at once must not start two sets of engines
         # One engine per dongle (config.device + device.extra_devices); the
@@ -997,6 +998,8 @@ class Controller:
         self.config.save()
         if self.config.language != old_language:
             i18n.set_language(self.config.language)
+        if "bands" in patch or "airband_names" in patch:
+            self._name_channels()
         if "updates" in patch:
             self.updates.wake()      # switched on: check now, not in a minute
         if self.config.recording.output_dir != old_root:
@@ -1009,6 +1012,7 @@ class Controller:
             self.channels = channels
             engines = list(self._engines)
         storage.save_channels(channels)
+        self._name_channels()
         self.library.invalidate_search()
         for engine in engines:
             engine.update_channels(channels)
@@ -1021,6 +1025,13 @@ class Controller:
         storage.save_blacklist(blacklist)
         for engine in engines:
             engine.update_blacklist(blacklist)
+
+    def _name_channels(self) -> None:
+        """Which airband carriers were typed as 8.33 names: the log and the notifications name them as the page does."""
+        typed = [(c.freq_hz, c.ch833) for c in self.channels] + [(b.start_hz, b.ch833) for b in self.config.bands if b.start_hz == b.stop_hz]
+        data = [*self.config.addons.acars_frequencies_hz, *self.config.addons.vdl2_frequencies_hz]       # never 8.33 channels
+        set_ch833([hz for hz, ch833 in typed if ch833],
+                  [*data, *(hz for hz, ch833 in typed if not ch833 and hz % 25000 == 0)] if self.config.airband_names == "833" else None)
 
     def _rebuild(self) -> None:
         if self._solo_band is not None and self._solo_band >= len(self.config.bands):
@@ -1054,6 +1065,41 @@ class Controller:
         self.set_channels([])
         self.set_blacklist([])
         military_presets.save_user_data([], set())
+
+    def backup(self, secrets: bool = False) -> dict:
+        return backup.export(self.config, self.channels, self.blacklist, secrets)
+
+    def restore(self, raw: Any, trusted: bool, apply: bool) -> dict:
+        """Settings from a backup file (backup.py). With ``apply`` False only checks it and says what is in it."""
+        wanted = backup.parse(raw, channel_from_dict)
+        if not apply:
+            return {"summary": wanted.summary(), "notes": []}
+        if self.addons.running_ids:
+            raise ValueError(i18n.tr("Another add-on is running - stop it first."))
+        notes = backup.adopt(wanted, self.config, trusted)
+        folder = Path(wanted.config.recording.output_dir).expanduser()
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError:      # another computer's disk: keep recording where this one does
+            wanted.config.recording.output_dir = self.config.recording.output_dir
+            notes.append(i18n.tr("The recordings folder {folder} cannot be used here - the present one stays.").format(folder=folder))
+        backup.save_copy(self.backup(secrets=True))
+        was_running = self.running
+        self.stop()
+        for f in wanted.config.__dataclass_fields__:
+            setattr(self.config, f, getattr(wanted.config, f))
+        self.config.save()
+        self._solo_band = None
+        self.set_channels(wanted.channels)
+        self.set_blacklist(wanted.blacklist)
+        military_presets.save_user_data(wanted.presets, wanted.hidden_presets)
+        i18n.set_language(self.config.language)
+        self.updates.wake()
+        threading.Thread(target=self.library.rescan, daemon=True).start()
+        self.log(i18n.tr("Settings restored from a backup."))
+        if was_running:
+            self.start()
+        return {"summary": wanted.summary(), "notes": notes}
 
     # -- workers (transcription / local copies) ---------------------------------
     def worker_settings(self, name: str) -> dict:

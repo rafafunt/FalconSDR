@@ -4,7 +4,7 @@ What exists today is described in `AGENTS.md` (gotcha 58). This file is the long
 
 ## Two kinds of add-on
 
-| | Built in (ACARS, APRS) | External program (rtl_433, VDL2) |
+| | Built in (ACARS, APRS, SSTV, CW, RTTY, PSK) | External program (rtl_433, VDL2) |
 |---|---|---|
 | Code | our own, `falconsdr/addons/` | the author's program, installed by the user |
 | Signal | the audio of a scanner slot | the receiver itself (the scanner is paused) |
@@ -35,6 +35,15 @@ channel (weight -1 in the primary choice).
   burst synchronizer, RM(30,14), 16-state RCPC Viterbi, BSCH/BNCH/MAC-RESOURCE/CMCE/SDS/LIP parsers. Strictly
   clear-mode: encrypted slots (`encryption_mode != 0`, E2EE, cell AIE) are flagged and muted, never decrypted.
   The ACELP speech codec is ETSI's code, never bundled: one click in the TETRA card downloads it from etsi.org and compiles it on the user's computer (`addons/tetra_codec.py`); `--codec <path>` takes any program with the same stdin/stdout protocol.
+* `addons/ham.py` + `ham-rs/` - experimental SSTV, CW, RTTY and PSK31/63 in zero-dependency Rust (`falconsdr-ham`, GPL-3.0-or-later),
+  one program for four add-ons, one process per slot (12.5 kHz f32 audio in, JSON lines out). Written from the specifications:
+  SSTV timings and VIS codes from J. L. Barber N7CXI, "Proposal for SSTV Mode Specifications" (Dayton 2000); Morse from ITU-R M.1677-1;
+  ITA2 from ITU-T S.1; varicode from ITU-R M.2034. Its output is read on its own thread, which publishes the events, so neither the engine nor a slot
+  waits; `close()` returns at once and the last line or picture arrives a moment later. SSTV pictures go to `CONFIG_DIR/addons/sstv`
+  (PNG + JSON, the newest 1000). On SSB the tones follow the tuning, so those channels are claimed within 100 Hz (FM: `CLAIM_TOLERANCE_HZ`).
+  The scanner leaves an SSB channel when the signal drops, so for long QSOs or a whole SSTV picture give the add-on a receiver of its own, or
+  scan few bands with a longer hold time. `--generate` makes test signals. On the air so far (RTL-SDR Blog V4, an airband ground plane): CW contacts on 80 m and the DWD weather
+  RTTY on 4583 kHz (50 Bd, 450 Hz) were partly read, both weak; SSTV and PSK only from generated signals.
 * `addons/events.py` - `EventHub`: a ring in memory plus one JSON-lines file per day (`CONFIG_DIR/addons`).
 * `addons/external.py` - `ExternalRunner` (process, stdout lines, stderr tail) and the parsers of what
   rtl_433 and dumpvdl2 print.
@@ -76,6 +85,7 @@ against a pinned SHA-256 (a changed file fails the install). The app never asks 
 | | Windows | macOS | Linux |
 |---|---|---|---|
 | ACARS, APRS (built in) | yes | yes | yes |
+| SSTV, CW, RTTY, PSK (`falconsdr-ham`, ours) | in the package | in the package | in the package; from source: one click (cargo) |
 | rtl_433 | author's ready build (`rtl_433-win-x64`) | author's ready build (arm64 25.12, Intel 25.02) | the distribution's package (`apt install rtl-433`) or any copy on PATH |
 | dumpvdl2 | no build exists: a copy built by the user (path field) | built here from the pinned source (needs `brew install cmake pkg-config glib librtlsdr`) | built here from the pinned source (needs the dev packages; the command is shown) |
 

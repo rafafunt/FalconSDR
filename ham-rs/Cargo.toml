@@ -1,0 +1,12 @@
+[package]
+name = "falconsdr-ham"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "SSTV, CW, RTTY and PSK31/63 decoders for FalconSDR, written from the public mode specifications"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

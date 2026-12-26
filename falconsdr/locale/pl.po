@@ -2215,8 +2215,8 @@ msgstr "Nie można połączyć: {error}"
 msgid "{count} channels in window"
 msgstr "kanałów w oknie: {count}"
 
-msgid "{weak:.4f} MHz looks like a reflection of {strong:.4f} MHz - discarding."
-msgstr "{weak:.4f} MHz wygląda na odbicie {strong:.4f} MHz - odrzucam."
+msgid "{weak} MHz looks like a reflection of {strong} MHz - discarding."
+msgstr "{weak} MHz wygląda na odbicie {strong} MHz - odrzucam."
 
 msgid "Working for the server {url} - press Ctrl+C to stop."
 msgstr "Pracuję dla serwera {url} - Ctrl+C kończy."
@@ -2272,11 +2272,11 @@ msgstr "Język i odsłuch"
 msgid "Play or pause (Space)"
 msgstr "Odtwórz / wstrzymaj (spacja)"
 
-msgid "{freq:.4f} MHz: nothing above the squelch level - recording discarded"
-msgstr "{freq:.4f} MHz: nic powyżej blokady szumów - nagranie odrzucone"
+msgid "{freq} MHz: nothing above the squelch level - recording discarded"
+msgstr "{freq} MHz: nic powyżej blokady szumów - nagranie odrzucone"
 
-msgid "Limit of {n} simultaneous recordings reached - {freq:.4f} MHz not recorded"
-msgstr "Osiągnięto limit {n} jednoczesnych nagrań - {freq:.4f} MHz nie zostanie nagrana"
+msgid "Limit of {n} simultaneous recordings reached - {freq} MHz not recorded"
+msgstr "Osiągnięto limit {n} jednoczesnych nagrań - {freq} MHz nie zostanie nagrana"
 
 msgid "Recording now"
 msgstr "Trwa nagrywanie"
@@ -2473,14 +2473,14 @@ msgstr "Tryb harmonogramu jest włączony - te przełączniki działają tylko p
 msgid "Schedule: outside the time ranges - scanning as usual."
 msgstr "Harmonogram: poza przedziałami - skanowanie jak zwykle."
 
-msgid "{mod} {freq:.4f} MHz: to {tg} from {src}"
-msgstr "{mod} {freq:.4f} MHz: do {tg} od {src}"
+msgid "{mod} {freq} MHz: to {tg} from {src}"
+msgstr "{mod} {freq} MHz: do {tg} od {src}"
 
 msgid "Digital voice is not available ({error}) - playing {mod} channels as NFM"
 msgstr "Głos cyfrowy niedostępny ({error}) - kanały {mod} odtwarzane jako NFM"
 
-msgid "{freq:.4f} MHz: encrypted - not decoded"
-msgstr "{freq:.4f} MHz: szyfrowane - nie dekodowane"
+msgid "{freq} MHz: encrypted - not decoded"
+msgstr "{freq} MHz: szyfrowane - nie dekodowane"
 
 msgid "Stop the scanner first"
 msgstr "Najpierw zatrzymaj skaner"
@@ -2542,8 +2542,8 @@ msgstr "Instalacja nie powiodła się: {error}"
 msgid "It needs a compiler and a few libraries. Install them with this command (in a terminal on this machine), then press Install again:"
 msgstr "Potrzebny jest kompilator i kilka bibliotek. Zainstaluj je tym poleceniem (w terminalu na tym komputerze), a potem ponownie naciśnij Zainstaluj:"
 
-msgid "{freq:.4f} MHz: no digital voice decoded - recording discarded"
-msgstr "{freq:.4f} MHz: nie zdekodowano głosu cyfrowego - nagranie odrzucone"
+msgid "{freq} MHz: no digital voice decoded - recording discarded"
+msgstr "{freq} MHz: nie zdekodowano głosu cyfrowego - nagranie odrzucone"
 
 msgid "RTL-SDR #{n} (librtlsdr) SN {serial} - same serial as another dongle"
 msgstr "RTL-SDR #{n} (librtlsdr) SN {serial} - ten sam numer co inny dongle"
@@ -2636,8 +2636,8 @@ msgstr "Nagrywanie ręczne zatrzymane: {error}"
 msgid "Raw IQ recording stopped: {error}"
 msgstr "Nagrywanie surowego IQ zatrzymane: {error}"
 
-msgid "{freq:.4f} MHz: can't write the recording ({error}) - not recording"
-msgstr "{freq:.4f} MHz: nie można zapisać nagrania ({error}) - nie nagrywam"
+msgid "{freq} MHz: can't write the recording ({error}) - not recording"
+msgstr "{freq} MHz: nie można zapisać nagrania ({error}) - nie nagrywam"
 
 msgid "Less than 1 GB free on the recordings disk - not recording"
 msgstr "Mniej niż 1 GB wolnego miejsca na dysku z nagraniami - nie nagrywam"
@@ -2897,8 +2897,8 @@ msgstr "Opcjonalne dekodery. Wbudowane czytają kanały, na których zatrzymuje 
 msgid "Hear and record data channels too"
 msgstr "Słuchaj i nagrywaj też kanały danych"
 
-msgid "Normally ACARS and APRS channels are only decoded - their buzz is not played or recorded."
-msgstr "Zwykle kanały ACARS i APRS są tylko dekodowane - ich brzęczenie nie jest odtwarzane ani nagrywane."
+msgid "Normally the channels of these decoders are only decoded - their buzz is not played or recorded."
+msgstr "Normalnie kanały tych dekoderów są tylko dekodowane - ich brzęczenie nie jest odtwarzane ani nagrywane."
 
 msgid "Sensors"
 msgstr "Czujniki"
@@ -3215,8 +3215,8 @@ msgstr "Zmiany zadziałają przy następnym uruchomieniu."
 msgid "Transcription & add-ons"
 msgstr "Transkrypcja i dodatki"
 
-msgid "Transcription, digital voice and the decoders (ACARS, APRS, VDL2, rtl_433) now have their own page."
-msgstr "Transkrypcja, głos cyfrowy i dekodery (ACARS, APRS, VDL2, rtl_433) mają teraz własną stronę."
+msgid "Transcription, digital voice and the decoders (ACARS, APRS, VDL2, rtl_433, SSTV, CW, RTTY, PSK) now have their own page."
+msgstr "Transkrypcja, cyfrowy głos i dekodery (ACARS, APRS, VDL2, rtl_433, SSTV, CW, RTTY, PSK) mają teraz własną stronę."
 
 msgid "Go to transcription settings"
 msgstr "Przejdź do ustawień transkrypcji"
@@ -3230,8 +3230,8 @@ msgstr "Na przykład: model Whisper i komputery, które transkrybują · głos c
 msgid "What is this page?"
 msgstr "Co to za strona?"
 
-msgid "Whatever the add-on decoders read appears here: aircraft text messages (ACARS and VDL2), amateur radio position reports and messages (APRS) and readings of weather stations and sensors (rtl_433)."
-msgstr "Tu pojawia się wszystko, co odczytają dekodery dodatków: tekstowe wiadomości samolotów (ACARS i VDL2), krótkofalarskie raporty pozycji i wiadomości (APRS) oraz odczyty stacji pogodowych i czujników (rtl_433)."
+msgid "Whatever the add-on decoders read appears here: aircraft text messages (ACARS and VDL2), amateur radio position reports and messages (APRS), pictures and text (SSTV, CW, RTTY, PSK31) and readings of weather stations and sensors (rtl_433)."
+msgstr "Tu pojawia się wszystko, co odczytają dekodery z dodatków: wiadomości tekstowe samolotów (ACARS i VDL2), pozycje i wiadomości krótkofalowców (APRS), ich obrazy i teksty (SSTV, CW, RTTY, PSK31) oraz odczyty stacji pogodowych i czujników (rtl_433)."
 
 msgid "Switched on: {list}. Waiting for the first message - the scanner has to visit their channels."
 msgstr "Włączone: {list}. Czekam na pierwszą wiadomość - skaner musi odwiedzać ich kanały."
@@ -5243,3 +5243,264 @@ msgstr "Odbiornik wodospadu"
 
 msgid "Too many active waterfall listeners"
 msgstr "Zbyt wielu aktywnych słuchaczy wodospadu"
+
+msgid "12-hour"
+msgstr "12-godzinny"
+
+msgid "24-hour"
+msgstr "24-godzinny"
+
+msgid "Clock"
+msgstr "Zegar"
+
+msgid "Used for every time shown here. “Automatic” follows the language. Fields where you type a time follow your browser. Stored in this browser."
+msgstr "Dotyczy każdej godziny pokazywanej w programie. „Automatycznie” - zgodnie z językiem. Pola, w których wpisujesz godzinę, wyglądają tak, jak ustawiono w przeglądarce. Zapamiętywane w tej przeglądarce."
+
+msgid "Choose a day…"
+msgstr "Wybierz dzień…"
+
+msgid "Day"
+msgstr "Dzień"
+
+msgid "Previous day"
+msgstr "Poprzedni dzień"
+
+msgid "Next day"
+msgstr "Następny dzień"
+
+msgid "A callsign in CW, RTTY or PSK"
+msgstr "Znak wywoławczy w CW, RTTY lub PSK"
+
+msgid "A new SSTV picture"
+msgstr "Nowy obraz SSTV"
+
+msgid "Add-on program paths and options were not taken over: that needs an access password or this computer."
+msgstr "Nie przejęto ścieżek i opcji programów dodatków: wymaga to hasła dostępu albo tego komputera."
+
+msgid "Automatic: FM above 30 MHz for SSTV and RTTY; below, the sideband amateurs use for this mode."
+msgstr "Automatycznie: powyżej 30 MHz FM dla SSTV i RTTY; poniżej wstęga, której krótkofalowcy używają dla tej emisji."
+
+msgid "Backup file"
+msgstr "Plik kopii zapasowej"
+
+msgid "Backup from {date}, FalconSDR {version}: {bands} bands, {channels} channels in the Memory List, {blacklist} blacklisted, {presets} own presets."
+msgstr "Kopia z {date}, FalconSDR {version}: pasma: {bands}, kanały na liście pamięci: {channels}, czarna lista: {blacklist}, własne presety: {presets}."
+
+msgid "Backup of the settings"
+msgstr "Kopia zapasowa ustawień"
+
+msgid "Bands, the Memory List, the blacklist, presets, schedule, notifications, add-ons and this browser's preferences. Not the recordings, and never the access password."
+msgstr "Pasma, lista pamięci, czarna lista, presety, harmonogram, powiadomienia, dodatki i preferencje tej przeglądarki. Bez nagrań i nigdy z hasłem dostępu."
+
+msgid "Below 30 MHz: the dial frequency of an SSB receiver. Your receiver must cover it."
+msgstr "Poniżej 30 MHz: częstotliwość na skali odbiornika SSB. Twój odbiornik musi ją obsługiwać."
+
+msgid "Changes work from the next transmission."
+msgstr "Zmiany działają od następnej transmisji."
+
+msgid "Choose a backup…"
+msgstr "Wybierz kopię…"
+
+msgid "Copy the text"
+msgstr "Kopiuj tekst"
+
+msgid "Decoder settings"
+msgstr "Ustawienia dekodera"
+
+msgid "Delete the picture?"
+msgstr "Usunąć obraz?"
+
+msgid "Deleted"
+msgstr "Usunięto"
+
+msgid "Demodulation"
+msgstr "Demodulacja"
+
+msgid "Detection threshold (%)"
+msgstr "Próg wykrywania (%)"
+
+msgid "Download the backup"
+msgstr "Pobierz kopię"
+
+msgid "Empty: found among the usual ones (45.45, 50, 75)."
+msgstr "Puste: dobierana spośród typowych (45,45, 50, 75)."
+
+msgid "Empty: measured from the signal."
+msgstr "Puste: mierzona z sygnału."
+
+msgid "Empty: measured from the signal; amateurs use 170 Hz."
+msgstr "Puste: mierzony z sygnału; krótkofalowcy używają 170 Hz."
+
+msgid "Empty: the strongest signal in the channel."
+msgstr "Puste: najsilniejszy sygnał w kanale."
+
+msgid "Everything was taken over."
+msgstr "Przejęto wszystko."
+
+msgid "FalconSDR can compile its own decoder for SSTV, CW, RTTY and PSK here (needs cargo/rustc) - once for all four."
+msgstr "FalconSDR może skompilować tu własny dekoder SSTV, CW, RTTY i PSK (potrzebne cargo/rustc) - raz dla wszystkich czterech."
+
+msgid "How far above the noise a tone counts as a key press. Lower for weak signals, higher when noise is decoded."
+msgstr "Jak wysoko nad szumem ton liczy się jako naciśnięcie klucza. Niżej dla słabych sygnałów, wyżej, gdy dekodowany jest szum."
+
+msgid "Include keys and tokens"
+msgstr "Dołącz klucze i tokeny"
+
+msgid "It is removed from the disk."
+msgstr "Zostanie usunięty z dysku."
+
+msgid "It replaces all present settings. A copy of them is kept on the receiver first. Recordings, the access password and the connection to a server stay as they are."
+msgstr "Zastąpi wszystkie obecne ustawienia. Ich kopia zostanie najpierw zapisana na odbiorniku. Nagrania, hasło dostępu i połączenie z serwerem pozostaną bez zmian."
+
+msgid "Modes"
+msgstr "Emisje"
+
+msgid "No picture received yet."
+msgstr "Nie odebrano jeszcze żadnego obrazu."
+
+msgid "Notification tokens and meter keys, readable by anyone who has the file. Without them you type them again on a new computer."
+msgstr "Tokeny powiadomień i klucze liczników, czytelne dla każdego, kto ma ten plik. Bez nich na nowym komputerze wpiszesz je ponownie."
+
+msgid "Picture being received"
+msgstr "Odbierany obraz"
+
+msgid "Polarity"
+msgstr "Polaryzacja"
+
+msgid "Put falconsdr-ham in {folder} or set its path below."
+msgstr "Umieść falconsdr-ham w {folder} albo podaj jego ścieżkę poniżej."
+
+msgid "Reads amateur keyboard chats in PSK31 and PSK63."
+msgstr "Czyta krótkofalarskie rozmowy z klawiatury w PSK31 i PSK63."
+
+msgid "Reads amateur radioteletype (RTTY, usually 45.45 baud with a 170 Hz shift). Finds shift, speed and polarity by itself, or uses the ones you set."
+msgstr "Czyta krótkofalarski dalekopis radiowy (RTTY, zwykle 45,45 boda z przesuwem 170 Hz). Sam znajduje przesuw, szybkość i polaryzację albo używa ustawionych."
+
+msgid "Received pictures"
+msgstr "Odebrane obrazy"
+
+msgid "Receives pictures sent by radio amateurs and the space station (SSTV: Robot, Martin, Scottie and PD modes) and keeps them in a gallery."
+msgstr "Odbiera obrazy nadawane przez krótkofalowców i stację kosmiczną (SSTV: tryby Robot, Martin, Scottie i PD) i przechowuje je w galerii."
+
+msgid "Restore"
+msgstr "Przywróć"
+
+msgid "Restore from a file"
+msgstr "Przywróć z pliku"
+
+msgid "Restore the settings"
+msgstr "Przywracanie ustawień"
+
+msgid "Reversed"
+msgstr "Odwrócona"
+
+msgid "SSTV picture"
+msgstr "Obraz SSTV"
+
+msgid "Save the text"
+msgstr "Zapisz tekst"
+
+msgid "Save to a file"
+msgstr "Zapisz do pliku"
+
+msgid "Saving keys and tokens needs an access password (Settings) or this computer."
+msgstr "Zapis kluczy i tokenów wymaga hasła dostępu (Ustawienia) albo tego komputera."
+
+msgid "Settings restored"
+msgstr "Ustawienia przywrócone"
+
+msgid "Settings restored from a backup."
+msgstr "Przywrócono ustawienia z kopii zapasowej."
+
+msgid "Shift (Hz)"
+msgstr "Przesuw (Hz)"
+
+msgid "Show the picture"
+msgstr "Pokaż obraz"
+
+msgid "Speed (WPM)"
+msgstr "Szybkość (WPM)"
+
+msgid "Speed (baud)"
+msgstr "Szybkość (body)"
+
+msgid "The backup is damaged: {where} has a wrong value. Nothing was changed."
+msgstr "Kopia jest uszkodzona: {where} ma złą wartość. Niczego nie zmieniono."
+
+msgid "The decoder's source code (ham-rs/) is not present in this installation."
+msgstr "Kodu źródłowego dekodera (ham-rs/) nie ma w tej instalacji."
+
+msgid "The file is checked first; a damaged one changes nothing."
+msgstr "Plik jest najpierw sprawdzany; uszkodzony niczego nie zmieni."
+
+msgid "The meter “{name}” needs its key again: the backup was made without keys."
+msgstr "Licznik „{name}” wymaga ponownego podania klucza: kopię zapisano bez kluczy."
+
+msgid "The middle between the two tones. Empty: the strongest signal in the channel."
+msgstr "Środek między dwoma tonami. Puste: najsilniejszy sygnał w kanale."
+
+msgid "The notification channel “{name}” is switched off until you type its key again."
+msgstr "Kanał powiadomień „{name}” jest wyłączony, dopóki nie wpiszesz ponownie jego klucza."
+
+msgid "The notification channel “{name}” was left out - add it again with its key."
+msgstr "Kanał powiadomień „{name}” pominięto - dodaj go ponownie razem z kluczem."
+
+msgid "The recordings folder {folder} cannot be used here - the present one stays."
+msgstr "Folderu nagrań {folder} nie da się tu użyć - pozostaje obecny."
+
+msgid "This backup was made by a newer FalconSDR ({version}) - update this one first. Nothing was changed."
+msgstr "Tę kopię zapisał nowszy FalconSDR ({version}) - najpierw zaktualizuj ten. Niczego nie zmieniono."
+
+msgid "This backup was made without keys and tokens. The ones already here are kept."
+msgstr "Tę kopię zapisano bez kluczy i tokenów. Te, które już tu są, zostaną zachowane."
+
+msgid "This file cannot be read: it is not a backup or it is damaged. Nothing was changed."
+msgstr "Nie da się odczytać tego pliku: nie jest kopią zapasową albo jest uszkodzony. Niczego nie zmieniono."
+
+msgid "This is not a FalconSDR settings backup. Nothing was changed."
+msgstr "To nie jest kopia ustawień FalconSDR. Niczego nie zmieniono."
+
+msgid "Tone (Hz)"
+msgstr "Ton (Hz)"
+
+msgid "Turns Morse code into text. Finds the tone and the speed by itself, or uses the ones you set."
+msgstr "Zamienia alfabet Morse’a na tekst. Sam znajduje ton i szybkość albo używa ustawionych."
+
+msgid "Uninstall (all four amateur decoders)"
+msgstr "Odinstaluj (wszystkie cztery dekodery krótkofalarskie)"
+
+msgid "incomplete"
+msgstr "niepełny"
+
+msgid "line {n} of {all}"
+msgstr "linia {n} z {all}"
+
+msgid "looking for a signal"
+msgstr "szuka sygnału"
+
+msgid "quality"
+msgstr "jakość"
+
+msgid "receiving"
+msgstr "odbiera"
+
+msgid "{name} could not start: {error}"
+msgstr "{name} nie uruchomił się: {error}"
+
+msgid "{n} WPM"
+msgstr "{n} WPM"
+
+msgid "{n} baud"
+msgstr "{n} bodów"
+
+msgid "Airband channel names"
+msgstr "Nazwy kanałów lotniczych"
+
+msgid "As entered"
+msgstr "Tak, jak wpisano"
+
+msgid "As pilots say (8.33)"
+msgstr "Jak mówią piloci (8,33)"
+
+msgid "126.800 and 126.805 are the same radio channel. “As entered” shows what you typed, and 126.800 for a channel the scanner finds by itself. “As pilots say (8.33)” shows that one as 126.805, usual in Europe. Channels you typed yourself keep their name."
+msgstr "126.800 i 126.805 to ten sam kanał radiowy. „Tak, jak wpisano” pokazuje to, co wpisano, a kanał znaleziony przez skaner jako 126.800. „Jak mówią piloci (8,33)” pokazuje go jako 126.805, co w Europie jest typowe. Kanały wpisane przez Ciebie zachowują swoją nazwę."

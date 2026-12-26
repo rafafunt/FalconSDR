@@ -1,11 +1,13 @@
 // Statistics of the add-ons: an overview that compares how busy each one was (the only comparison that means
 // something - an aircraft and a thermometer are not alike), and one page per add-on with figures that fit its data.
-import { api, errorToast, fmtAgo, h, icon, mount, select, t } from '../core.js';
+import { api, errorToast, fmtAgo, fmtChannel, fmtHour, h, icon, mount, select, t } from '../core.js';
 import { cfg } from '../state.js';
+import { HAM } from './ham.js';
 import { NAMES } from './messages.js';
 
-const ORDER = ['vdl2', 'acars', 'aprs', 'rtl_433', 'wmbusmeters'];
-const COLORS = { acars: 'var(--accent)', aprs: 'var(--green-fill)', vdl2: 'var(--orange-fill)', rtl_433: 'var(--purple)', wmbusmeters: 'var(--teal, #30b0c7)' };
+const ORDER = ['vdl2', 'acars', 'aprs', 'rtl_433', 'wmbusmeters', ...HAM];
+const COLORS = { acars: 'var(--accent)', aprs: 'var(--green-fill)', vdl2: 'var(--orange-fill)', rtl_433: 'var(--purple)', wmbusmeters: 'var(--teal, #30b0c7)',
+  sstv: 'var(--accent)', cw: 'var(--green-fill)', rtty: 'var(--orange-fill)', psk: 'var(--purple)' };
 const iso = (ts) => new Date(ts * 1000).toISOString();
 const num = (n) => Number(n).toLocaleString();
 const pad = (n) => String(n).padStart(2, '0');
@@ -19,7 +21,7 @@ export function addonStats({ body, sub, utc }) {
   // -- time helpers (UTC or local, as the page's switch says) ----------------------------------------------
   const hourOf = (ts) => (utc ? new Date(ts * 1000).getUTCHours() : new Date(ts * 1000).getHours());
   const dayKey = (ts) => { const d = new Date(ts * 1000); return utc ? d.toISOString().slice(0, 10) : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
-  const hourLabel = (ts) => `${pad(hourOf(ts))}:00`;
+  const hourLabel = (ts) => fmtHour(hourOf(ts));
   const fmtInterval = (sec) => {
     if (sec === null || sec === undefined) return '–';
     if (sec < 90) return t('~{n} s', { n: Math.max(1, Math.round(sec)) });
@@ -157,8 +159,10 @@ export function addonStats({ body, sub, utc }) {
     if (id === 'vdl2' || id === 'acars') {
       kpis.push(h('div.kpi', h('span', t('Aircraft')), h('b', num(a.distinct))),
         h('div.kpi', h('span', t('Frequencies')), h('b', num(a.freq.length))),
-        h('div.kpi', h('span', t('Busiest hour')), h('b', `${pad(busiest)}:00`)));
+        h('div.kpi', h('span', t('Busiest hour')), h('b', fmtHour(busiest))));
       if (id === 'vdl2') kpis.push(h('div.kpi', h('span', t('Acknowledgements and polls')), h('b', num(a.link))));
+    } else if (HAM.includes(id)) {
+      kpis.push(h('div.kpi', h('span', t('Frequencies')), h('b', num(a.freq.length))), h('div.kpi', h('span', t('Busiest hour')), h('b', fmtHour(busiest))));
     } else if (id === 'aprs') {
       kpis.push(h('div.kpi', h('span', t('Stations')), h('b', num(a.distinct))), h('div.kpi', h('span', t('Positions')), h('b', num(a.pos))),
         h('div.kpi', h('span', t('Farthest')), h('b', a.farthest ? `${a.farthest.km} km` : '–'), a.farthest ? h('small', a.farthest.who) : h('small', t('set your location in Settings'))));
@@ -183,12 +187,12 @@ export function addonStats({ body, sub, utc }) {
         h('div.kpi', h('span', t('Coldest')), h('b', `${cold.vmin} °C`), h('small', cold.device)));
     }
     out.push(h('div.kpis', ...kpis));
-    if (id !== 'vdl2' && id !== 'acars' && id !== 'aprs') {
+    if (id !== 'vdl2' && id !== 'acars' && id !== 'aprs' && !HAM.includes(id)) {
       const usage = meterUsageCard(a.sensors.filter((s) => s.category === 'meter'), COLORS[id]);
       if (usage) out.push(usage);
     }
     if (slots.length > 1) out.push(bars(slots.map((s) => s.values[id] || 0), slots.map((s) => s.label), days && days <= 2 ? t('Per hour') : t('Per day'), COLORS[id]));
-    out.push(bars(hod, hod.map((_, i) => String(i)), t('By hour of day'), COLORS[id]));
+    out.push(bars(hod, hod.map((_, i) => fmtHour(i, true)), t('By hour of day'), COLORS[id]));
 
     if (id === 'vdl2' || id === 'acars') {
       out.push(h('div.grid.two',
@@ -196,12 +200,18 @@ export function addonStats({ body, sub, utc }) {
           table([[t('Aircraft')], [t('Messages'), 'num'], [t('Last heard')]], a.who.slice(0, 30).map(([name, n, last]) => ({ name, cells: [h('td.mono', name), h('td.num', num(n)), h('td.small.muted', fmtAgo(iso(last)))] })),
             (r) => toMessages(r.name)())),
         h('section.card', h('div.card-head', h('h2', t('Frequencies'))),
-          table([[t('MHz')], [t('Messages'), 'num'], [t('Share')], [t('Level')]], a.freq.map(([f, n, lvl]) => ({ cells: [h('td.mono', (f / 1e6).toFixed(4)), h('td.num', num(n)),
+          table([[t('MHz')], [t('Messages'), 'num'], [t('Share')], [t('Level')]], a.freq.map(([f, n, lvl]) => ({ cells: [h('td.mono', fmtChannel(f)), h('td.num', num(n)),
             h('td', h('div.chan-bar', h('div', { style: { width: `${Math.max(3, 100 * n / a.freq[0][1])}%` } }))), h('td.small.muted', lvl === null ? '–' : `${lvl} dB`)] }))))));
       if (a.labels.length) {
         out.push(h('section.card', h('div.card-head', h('h2', t('Message labels')), h('span.faint.small', t('The two-character ACARS label says what kind of message it is'))),
           h('div.row.wrap', a.labels.map(([label, n]) => h('span.chip', `${label} · ${num(n)}`)))));
       }
+    } else if (HAM.includes(id)) {
+      out.push(h('div.grid.two',
+        h('section.card', h('div.card-head', h('h2', t('Frequencies'))),
+          table([[t('MHz')], [t('Messages'), 'num'], [t('Level')]], a.freq.map(([f, n, lvl]) => ({ cells: [h('td.mono', fmtChannel(f)), h('td.num', num(n)), h('td.small.muted', lvl === null ? '–' : `${lvl} dB`)] })))),
+        h('section.card', h('div.card-head', h('h2', t('Modes'))),
+          table([[t('Mode')], [t('Messages'), 'num']], a.types.map(([mode, n]) => ({ cells: [h('td', mode), h('td.num', num(n))] }))))));
     } else if (id === 'aprs') {
       out.push(h('div.grid.two',
         h('section.card', h('div.card-head', h('h2', t('Stations')), h('span.faint.small', t('Click a row to see its messages'))),

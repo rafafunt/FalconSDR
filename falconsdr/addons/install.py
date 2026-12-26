@@ -24,6 +24,7 @@ from pathlib import Path
 from ..audio_transcode import NO_WINDOW, system_env
 from ..digital_voice import _urlopen     # the certificate fallbacks of a packaged build
 from ..i18n import tr
+from . import ham
 from .external import BIN_DIR, tool_path, which
 
 # Pinned releases and the SHA-256 of the *gunzipped* tar (GitHub may re-compress a tag's tarball). Update together.
@@ -59,7 +60,9 @@ _states: dict[str, dict] = {}
 
 def can_install(addon_id: str) -> bool:
     """vdl2: built from source (Linux, macOS); rtl_433: the author's ready build (Windows, macOS);
-    tetra: built locally from tetra-rs/ via cargo."""
+    tetra and the amateur-radio decoders: built locally from tetra-rs/ and ham-rs/ via cargo."""
+    if addon_id in ham.IDS:
+        return ham.can_build()
     if addon_id == "tetra":
         from . import tetra
         return tetra.can_build_tetra()
@@ -76,6 +79,8 @@ def install_dir(addon_id: str) -> Path:
 
 
 def state(addon_id: str) -> dict:
+    if addon_id in ham.IDS:
+        return ham.install_state()
     if addon_id == "tetra_codec":
         from . import tetra_codec
         return tetra_codec.install_state()
@@ -88,6 +93,9 @@ def state(addon_id: str) -> dict:
 
 
 def start(addon_id: str) -> None:
+    if addon_id in ham.IDS:
+        ham.start_build()
+        return
     if addon_id == "tetra_codec":
         from . import tetra_codec
         tetra_codec.start()
@@ -107,6 +115,9 @@ def start(addon_id: str) -> None:
 
 
 def uninstall(addon_id: str) -> None:
+    if addon_id in ham.IDS:
+        ham.uninstall()
+        return
     if addon_id == "tetra_codec":
         from . import tetra_codec
         tetra_codec.uninstall()

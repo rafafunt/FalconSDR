@@ -310,6 +310,15 @@ export function applyTheme(mode) {
 export const prefs = {
   get utc() { return localStorage.getItem('utc') === '1'; },
   set utc(v) { localStorage.setItem('utc', v ? '1' : '0'); },
+  // 'auto' = as the browser's language does it, '24' or '12' = always that.
+  get clock() {
+    const v = localStorage.getItem('clock');
+    return v === '24' || v === '12' ? v : 'auto';
+  },
+  set clock(v) {
+    if (v === '24' || v === '12') localStorage.setItem('clock', v);
+    else localStorage.removeItem('clock');
+  },
   get theme() {
     const v = localStorage.getItem('theme');
     return v === 'dark' || v === 'light' ? v : 'auto';
@@ -323,23 +332,31 @@ export const prefs = {
 };
 
 export function fmtMHz(hz, digits = 4) { return (hz / 1e6).toFixed(digits); }
+// Never rounds a frequency somebody entered: at least `digits` decimals, more only when they say something (446.00625).
+export function fmtExact(hz, digits = 3) {
+  const [whole, part] = (hz / 1e6).toFixed(6).split('.');
+  return `${whole}.${part.replace(/0+$/, '').padEnd(digits, '0')}`;
+}
 export function fmtKhz(khz) { return (khz / 1000).toFixed(3); }
 
 // Airband (118-137 MHz) voice is 8.33 kHz-channelled in the EU: pilots dial a
 // channel *name* - carrier 126.8000 is "126.805", 126.8083 "126.810", 126.8167
 // "126.815". A carrier on the 25 kHz grid is ambiguous: many stations (most ACC
 // sectors, e.g. 130.875) are still published as 25 kHz channels, so it shows as
-// the 25 kHz name unless a Memory List channel there was typed as 8.33 (ch833).
+// the 25 kHz name unless a Memory List channel there was typed as 8.33 (ch833) - or, with
+// 8.33 names for all (config.airband_names), unless it was typed as a 25 kHz one (`keep25`).
 // The 121.500 guard stays a 25 kHz channel. Mirrors models.airband_channel().
 const GUARD_HZ = 121_500_000;
 let ch833Blocks = new Set();
-export function setCh833(channels) { ch833Blocks = new Set(channels.filter((c) => c.ch833).map((c) => Math.floor(c.freq_hz / 25000) * 25000)); }
+let ch25Blocks = null;
+const blocksOf = (list) => new Set(list.map((hz) => Math.floor(hz / 25000) * 25000));
+export function setCh833(channels, keep25 = null) { ch833Blocks = blocksOf(channels.filter((c) => c.ch833).map((c) => c.freq_hz)); ch25Blocks = keep25 && blocksOf(keep25); }
 export function airbandChannel(hz) {
   if (hz < 118e6 || hz > 137e6 || Math.abs(hz - GUARD_HZ) < 500) return '';
   const block = Math.floor(hz / 25000) * 25000;
   const k = Math.round((hz - block) / (25000 / 3));
   if (k > 2 || Math.abs(hz - block - k * 25000 / 3) > 500) return '';
-  if (k === 0 && !ch833Blocks.has(block)) return (block / 1e6).toFixed(3);
+  if (k === 0 && !ch833Blocks.has(block) && (!ch25Blocks || ch25Blocks.has(block))) return (block / 1e6).toFixed(3);
   return ((block + [5000, 10000, 15000][k]) / 1e6).toFixed(3);
 }
 
@@ -351,9 +368,8 @@ export function typedAs833(mhz) {
 }
 
 // A single channel as people know it: the 8.33 channel name in the airband, MHz elsewhere.
-export function fmtChannel(hz, digits = 4) {
-  const auto = hz % 100 !== 0 && digits === 4 ? 5 : digits;
-  return airbandChannel(hz) || fmtMHz(hz, hz >= 118e6 && hz <= 137e6 ? 3 : auto);
+export function fmtChannel(hz) {
+  return airbandChannel(hz) || fmtExact(hz);
 }
 
 // What someone types (a published 8.33 channel name like 126.805, or a carrier)
@@ -390,9 +406,24 @@ function dtParts(iso) {
   return { d, opts };
 }
 
+// The chosen 12/24-hour clock (prefs.clock), for every time the app writes.
+const clockOpts = () => ({ auto: {}, 24: { hourCycle: 'h23' }, 12: { hourCycle: 'h12' } })[prefs.clock];
+
 export function fmtTime(iso, withSeconds = true) {
   const { d, opts } = dtParts(iso);
-  return d.toLocaleTimeString(lang, { ...opts, hour: '2-digit', minute: '2-digit', second: withSeconds ? '2-digit' : undefined });
+  return d.toLocaleTimeString(lang, { ...opts, ...clockOpts(), hour: '2-digit', minute: '2-digit', second: withSeconds ? '2-digit' : undefined });
+}
+
+// A time of day without a date: "22:00" (schedule, quiet hours, chart labels) in the chosen clock. "24:00" is the end of the day.
+export function fmtHm(hm) {
+  const [hours, minutes] = hm.split(':').map(Number);
+  return new Date(Date.UTC(2000, 0, 1, hours % 24, minutes || 0)).toLocaleTimeString(lang, { ...clockOpts(), timeZone: 'UTC', hour: '2-digit', minute: '2-digit' });
+}
+// A full hour on a chart, where there is no room for "09:00 PM": "21:00" or "9p"; `bare` = "21" (a column per hour).
+export function fmtHour(hour, bare = false) {
+  const twelve = prefs.clock === '12' || (prefs.clock === 'auto' && new Intl.DateTimeFormat(lang, { hour: 'numeric' }).resolvedOptions().hour12);
+  if (twelve) return `${hour % 12 || 12}${hour % 24 < 12 ? 'a' : 'p'}`;
+  return bare ? String(hour) : `${String(hour).padStart(2, '0')}:00`;
 }
 
 export function fmtDate(iso) {
@@ -428,3 +459,18 @@ export const LANGUAGE_NAMES = {
   ar: 'العربية', no: 'Norsk', fi: 'Suomi', sv: 'Svenska', es: 'Español', it: 'Italiano', nl: 'Nederlands',
   cs: 'Čeština', sk: 'Slovenčina', pt: 'Português', el: 'Ελληνικά', hu: 'Magyar', ro: 'Română',
 };
+
+export function copyText(text) {
+  // navigator.clipboard needs HTTPS or localhost; the UI is often plain http://IP (gotcha 40): copy a selection then.
+  const viaSelection = () => {
+    const tmp = h('textarea', { style: { position: 'fixed', opacity: '0' } });
+    tmp.value = text;
+    document.body.append(tmp);
+    tmp.select();
+    const ok = document.execCommand('copy');
+    tmp.remove();
+    if (!ok) throw new Error('copy');
+  };
+  (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).catch(viaSelection)
+    .then(() => toast(t('Copied'), 'good'), () => toast(t('Could not copy - select the text and copy it by hand.'), 'bad'));
+}

@@ -17,9 +17,16 @@ export function emit(event, data) { (listeners[event] || []).forEach((fn) => fn(
 
 export const cfg = () => S.settings.config;
 
+// Airband carriers somebody typed as 8.33 names - in the Memory List or as a single frequency - are shown as typed.
+const nameChannels = () => {
+  const typed = [...S.settings.channels, ...cfg().bands.filter((b) => b.start_hz === b.stop_hz).map((b) => ({ freq_hz: b.start_hz, ch833: b.ch833 }))];
+  const { acars_frequencies_hz: acars = [], vdl2_frequencies_hz: vdl2 = [] } = cfg().addons;       // data: never 8.33 channels
+  setCh833(typed, cfg().airband_names === '833' ? [...acars, ...vdl2, ...typed.filter((c) => !c.ch833 && c.freq_hz % 25000 === 0).map((c) => c.freq_hz)] : null);
+};
+
 export async function loadSettings({ refreshDevices = false } = {}) {
   S.settings = await api.get('/api/settings' + (refreshDevices ? '?refresh_devices=1' : ''));
-  setCh833(S.settings.channels);
+  nameChannels();
   emit('settings');
   return S.settings;
 }
@@ -47,7 +54,8 @@ async function sendPending() {
 export function patchConfig(patch) {
   mergeLocal(S.settings.config, patch);
   mergeLocal(pending, JSON.parse(JSON.stringify(patch)));
-  if (patch.bands) pending.bands = S.settings.config.bands;  // bands always go as a whole list
+  if (patch.bands) { pending.bands = S.settings.config.bands; }  // bands always go as a whole list
+  nameChannels();
   emit('config');
   clearTimeout(flushTimer);
   flushTimer = setTimeout(sendPending, 350);
@@ -56,14 +64,15 @@ export function patchConfig(patch) {
 export async function patchConfigNow(patch) {
   mergeLocal(S.settings.config, patch);
   mergeLocal(pending, JSON.parse(JSON.stringify(patch)));
-  if (patch.bands) pending.bands = S.settings.config.bands;
+  if (patch.bands) { pending.bands = S.settings.config.bands; }
+  nameChannels();
   emit('config');
   await sendPending();
 }
 
 export async function saveChannels(channels) {
   S.settings.channels = channels;
-  setCh833(channels);
+  nameChannels();
   emit('channels');
   try { await api.put('/api/channels', channels); } catch (e) { errorToast(e); }
 }

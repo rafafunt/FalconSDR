@@ -1,11 +1,12 @@
 // "Add-ons" page, the decoders and tools card: ACARS and APRS (our own decoders on the scanner's channels)
 // and rtl_433 / VDL2 (external programs that take the receiver for themselves). Transcription and digital
 // voice live on the same page (settings.js, scope 'addons').
-import { api, errorToast, h, icon, select, t, toast, toggle } from '../core.js';
+import { api, errorToast, fmtExact, h, icon, select, t, toast, toggle } from '../core.js';
 import { S, cfg, loadSettings, patchConfigNow } from '../state.js';
 import { newBand } from './bands.js';
+import { HAM } from './ham.js';
 
-const mhz = (hz) => (hz / 1e6).toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+const mhz = (hz) => fmtExact(hz);
 // "131.525, 131.725" separates (comma and space); "131,525" (comma between digits) is a decimal comma.
 const parseMhz = (text) => text.replace(/,\s+/g, ' ').split(/[\s;]+/).filter(Boolean).map((v) => Math.round(parseFloat(v.replace(',', '.')) * 1e6)).filter((v) => v > 0);
 
@@ -14,7 +15,18 @@ const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 const scanned = (hz) => cfg().bands.some((b) => b.enabled !== false && hz >= b.start_hz - 5000 && hz <= b.stop_hz + 5000)
   || (S.settings.channels || []).some((c) => c.enabled !== false && Math.abs(c.freq_hz - hz) <= 5000);
 
+// The amateur decoders need the scanner on the very dial frequency when it is SSB: the tones move with it.
+const hamDemod = (a, hz) => (a.demods || [])[a.frequencies.indexOf(hz)] || 'NFM';
+const hamScanned = (a, hz) => (hamDemod(a, hz) === 'NFM' ? scanned(hz)
+  : cfg().bands.some((b) => b.enabled !== false && hz >= b.start_hz - 100 && hz <= b.stop_hz + 100 && Math.abs((hz - b.start_hz) - Math.round((hz - b.start_hz) / b.step_hz) * b.step_hz) <= 100)
+    || (S.settings.channels || []).some((c) => c.enabled !== false && Math.abs(c.freq_hz - hz) <= 100));
+
 function addToScan(a) {
+  if (HAM.includes(a.id)) {          // far apart (HF and VHF): one frequency each, not a range
+    const bands = a.frequencies.filter((f) => !hamScanned(a, f)).map((f) => newBand({ start_hz: f, stop_hz: f, modulation: hamDemod(a, f),
+      step_hz: hamDemod(a, f) === 'NFM' ? 12500 : 3000, label: `${a.name} ${mhz(f)}` }));
+    return patchConfigNow({ bands: [...cfg().bands, ...bands] });
+  }
   const f = [...a.frequencies].sort((x, y) => x - y);
   const step = a.id === 'tetra' ? 25000 : (f.length > 1 ? f.slice(1).reduce((g, v, i) => gcd(g, v - f[i]), 0) : 12500);
   const mod = a.id === 'acars' ? 'AM' : a.id === 'tetra' ? 'TETRA' : 'NFM';
@@ -311,6 +323,27 @@ export function decodersCard(box) {
     return rowsOut;
   }
 
+  // "" = found automatically. The program is started for each transmission, so a change works from the next one.
+  function hamOptions(a) {
+    const o = a.options;
+    const choice = (key, options) => select(options, o[key], (v) => setOption(a, key, v), { style: { width: 'auto' } });
+    const auto = (key, attrs) => numberOption(a, key, { placeholder: t('auto'), ...attrs });
+    const out = [setting(t('Demodulation'), t('Automatic: FM above 30 MHz for SSTV and RTTY; below, the sideband amateurs use for this mode.'),
+      choice('demod', [['auto', t('Automatic')], ['NFM', 'NFM'], ['USB', 'USB'], ['LSB', 'LSB']]))];
+    if (a.id === 'cw') {
+      out.push(setting(t('Speed (WPM)'), t('Empty: measured from the signal.'), auto('wpm', { min: 5, max: 60 })),
+        setting(t('Detection threshold (%)'), t('How far above the noise a tone counts as a key press. Lower for weak signals, higher when noise is decoded.'), numberOption(a, 'threshold', { min: 20, max: 80 })));
+    }
+    if (a.id === 'rtty') {
+      out.push(setting(t('Speed (baud)'), t('Empty: found among the usual ones (45.45, 50, 75).'), auto('baud', { min: 40, max: 110, step: 'any' })),
+        setting(t('Shift (Hz)'), t('Empty: measured from the signal; amateurs use 170 Hz.'), auto('shift', { min: 60, max: 1000 })),
+        setting(t('Polarity'), '', choice('polarity', [['auto', t('Automatic')], ['normal', t('Normal')], ['reverse', t('Reversed')]])));
+    }
+    if (a.id === 'psk') out.push(setting(t('Mode'), '', choice('mode', [['auto', t('Automatic')], ['31', 'PSK31'], ['63', 'PSK63']])));
+    if (a.id !== 'sstv') out.push(setting(t('Tone (Hz)'), a.id === 'rtty' ? t('The middle between the two tones. Empty: the strongest signal in the channel.') : t('Empty: the strongest signal in the channel.'), auto('tone', { min: 300, max: 2800 })));
+    return h('details.addon-advanced', h('summary', t('Decoder settings')), h('p.faint.small', { style: { margin: '6px 0' } }, t('Changes work from the next transmission.')), ...out);
+  }
+
   function card(a) {
     const external = a.kind === 'external';
     const status = [
@@ -352,20 +385,23 @@ export function decodersCard(box) {
         if (a.id !== 'tetra') {
           parts.push(h('p.faint.small', { style: { margin: 0 } }, t('While scanning, a transmission on one of these channels is decoded instead of being played or recorded.')));
         }
-        const missing = a.frequencies.filter((f) => !scanned(f));
+        const missing = a.frequencies.filter((f) => !(HAM.includes(a.id) ? hamScanned(a, f) : scanned(f)));
         if (missing.length && a.enabled) {
           parts.push(h('div.notice', { role: 'status' }, icon('ban'),
             h('span', { style: { flex: '1 1 260px' } }, t('The scanner does not visit {list} MHz yet, so nothing can be decoded.', { list: missing.map(mhz).join(', ') })),
             h('button', { onclick: async () => { await addToScan(a); await loadSettings(); render(); } }, t('Add to scanned bands'))));
         }
         if (a.enabled) {
-          parts.push(setting(t('Channels (MHz)'), a.id === 'tetra' ? t('Optional: automatically decode these carriers as TETRA even inside an NFM band.') : '', frequencyEditor(a)));
+          parts.push(setting(t('Channels (MHz)'), a.id === 'tetra' ? t('Optional: automatically decode these carriers as TETRA even inside an NFM band.')
+            : HAM.includes(a.id) ? t('Below 30 MHz: the dial frequency of an SSB receiver. Your receiver must cover it.') : '', frequencyEditor(a)));
+          if (HAM.includes(a.id)) parts.push(hamOptions(a));
           const picker = receiverPicker(a);
           if (picker) parts.push(picker);
         }
         parts.push(h('div.row.wrap', h('span.faint.small', t('Channels heard: {slots} · messages decoded: {events}', { slots: a.stats.slots, events: a.stats.events })),
           h('a', { href: '#/messages' }, t('Open Messages'))));
         if (a.experimental) parts.push(h('p.faint.small', { style: { margin: 0 } }, t('Experimental, tested on few real signals so far. If channels are heard but nothing is decoded, please report it.')));
+        if (HAM.includes(a.id) && a.managed) parts.push(h('div.row', h('button.ghost.danger', { onclick: () => act('/api/addons/uninstall', { id: a.id }) }, icon('trash'), t('Uninstall (all four amateur decoders)'))));
         if (a.id === 'tetra') {
           const codecInput = h('input', { value: a.codec_path || '', placeholder: t('Optional path to external ACELP speech codec helper'), style: { width: '320px' } });
           parts.push(h('details.addon-advanced', h('summary', t('Advanced')),
@@ -428,7 +464,7 @@ export function decodersCard(box) {
       h('section.addon-card',
         h('div.row.wrap.addon-head', h('b.addon-name', t('Hear and record data channels too')), h('span.spacer'),
           toggle(listen ? t('On') : t('Off'), listen, async (v) => { await act('/api/addons/configure', { id: 'acars', listen_to_data: v }); })),
-        h('p.faint.small', { style: { margin: 0 } }, t('Normally ACARS and APRS channels are only decoded - their buzz is not played or recorded.'))),
+        h('p.faint.small', { style: { margin: 0 } }, t('Normally the channels of these decoders are only decoded - their buzz is not played or recorded.'))),
       ...rows.filter((a) => a.kind === 'external').map(card));
   }
 

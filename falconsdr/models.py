@@ -174,3 +174,27 @@ def airband_channel(hz: float, ch833: bool = False) -> str:
     if k == 0 and not ch833:
         return f"{block / 1e6:.3f}"
     return f"{(block + (5000, 10000, 15000)[k]) / 1e6:.3f}"
+
+
+# 25 kHz blocks whose grid carrier was typed as an 8.33 name ("126.805"), in the Memory List or as a single frequency.
+_ch833_blocks: frozenset = frozenset()
+_ch25_blocks: frozenset | None = None     # with 8.33 names for all: the blocks that keep their 25 kHz name
+
+
+def set_ch833(carriers_hz, keep_25=None) -> None:
+    """Mirrors setCh833() in web/static/js/core.js, so the log and the notifications name a channel as the page does."""
+    global _ch833_blocks, _ch25_blocks
+    # keep_25 (config.airband_names "833"): every other channel gets its 8.33 name, these were typed as 25 kHz ones.
+    _ch25_blocks = None if keep_25 is None else frozenset(int(hz) // 25000 for hz in keep_25)
+    _ch833_blocks = frozenset(int(hz) // 25000 for hz in carriers_hz)
+
+
+def fmt_channel(hz: float) -> str:
+    """A frequency as it was entered: the airband channel name, MHz elsewhere - at least three decimals, more only when
+    they say something (446.00625). Mirrors fmtChannel() in web/static/js/core.js."""
+    block = int(hz) // 25000
+    name = airband_channel(hz, ch833=block in _ch833_blocks or (_ch25_blocks is not None and block not in _ch25_blocks))
+    if name:
+        return name
+    whole, _, digits = f"{hz / 1e6:.6f}".partition(".")
+    return f"{whole}.{digits.rstrip('0').ljust(3, '0')}"

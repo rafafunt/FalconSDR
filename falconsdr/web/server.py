@@ -459,6 +459,26 @@ def make_handler(app: App):
                     installer.uninstall(str(body.get("id", "")))
             self._json({"addons": ctl.addons.status(), "running": ctl.addons.running_external})
 
+        def pictures(self, query: dict) -> None:
+            """What the amateur-radio decoders receive right now, and the gallery of SSTV pictures (addons/ham.py)."""
+            action = self.path.split("?")[0].rsplit("/", 1)[-1]
+            addons = ctl.addons
+            if action == "live":
+                self._json({"decoders": addons.live_decoders()})
+            elif action == "live-picture":
+                data = addons.live_picture(int(_qs(query, "freq") or 0))
+                self._send(200, data, "image/png") if data else self._error(404, "No picture")
+            elif action == "pictures":
+                self._json({"pictures": addons.gallery.list()})
+            elif action == "picture":
+                path = addons.gallery.path(_qs(query, "id") or "")
+                if path is None:
+                    return self._error(404, "No such picture")
+                extra = {"Content-Disposition": f'attachment; filename="sstv_{path.name}"'} if _qs(query, "download") == "1" else None
+                self._send(200, path.read_bytes(), "image/png", extra)
+            elif action == "delete-pictures":
+                self._json({"deleted": addons.gallery.delete([str(x) for x in self._body().get("ids", [])])})
+
         def notify(self, query: dict) -> None:
             """Notification rules and channels (notifier.py): their own endpoints, because channels hold secrets."""
             action = self.path.split("?")[0].rsplit("/", 1)[-1]
@@ -506,6 +526,20 @@ def make_handler(app: App):
         def reset(self, _query: dict) -> None:
             ctl.reset_to_defaults()
             self._json({"ok": True})
+
+        def backup(self, query: dict) -> None:
+            """The settings as a file, and back (backup.py). Keys and tokens only for whoever may set a command line."""
+            trusted = may_change_command_line(app.token, self.client_address[0])
+            if self.command == "GET":
+                secrets = _qs(query, "secrets") == "1"
+                if secrets and not trusted:
+                    return self._error(403, i18n.tr("Saving keys and tokens needs an access password (Settings) or this computer."))
+                self._json(ctl.backup(secrets))
+                return
+            body = self._body()
+            if not isinstance(body, dict):
+                raise ValueError("Bad request")
+            self._json(ctl.restore(body.get("backup"), trusted, apply=body.get("apply") is True))
 
         def connect_client(self, _query: dict) -> None:
             """Local mode -> client of another FalconSDR server."""
@@ -829,6 +863,8 @@ def make_handler(app: App):
         ("POST", "/api/presets/import"): Handler.preset_import,
         ("POST", "/api/disclaimer"): Handler.disclaimer,
         ("POST", "/api/reset"): Handler.reset,
+        ("GET", "/api/backup"): Handler.backup,
+        ("POST", "/api/backup/restore"): Handler.backup,
         ("GET", "/api/health"): Handler.health,
         ("GET", "/api/updates"): Handler.updates,
         ("POST", "/api/updates/check"): Handler.updates,
@@ -849,6 +885,11 @@ def make_handler(app: App):
         ("GET", "/api/addons/protocols"): Handler.addons,
         ("GET", "/api/addons/wmbus-drivers"): Handler.addons,
         ("GET", "/api/addons/metrics"): Handler.addons,
+        ("GET", "/api/addons/live"): Handler.pictures,
+        ("GET", "/api/addons/live-picture"): Handler.pictures,
+        ("GET", "/api/addons/pictures"): Handler.pictures,
+        ("GET", "/api/addons/picture"): Handler.pictures,
+        ("POST", "/api/addons/delete-pictures"): Handler.pictures,
         ("POST", "/api/addons/configure"): Handler.addons,
         ("POST", "/api/addons/run"): Handler.addons,
         ("POST", "/api/addons/stop"): Handler.addons,

@@ -168,6 +168,9 @@ class StatsStore:
         label = event.get("label")
         if label:
             b["labels"][str(label)] = b["labels"].get(str(label), 0) + 1
+        if event.get("kind") in ("text", "sstv"):
+            mode = str(event.get("mode") or "?")
+            b["types"][mode] = b["types"].get(mode, 0) + 1
         if event.get("kind") == "aprs":
             kind = str(event.get("type") or "?")
             b["types"][kind] = b["types"].get(kind, 0) + 1

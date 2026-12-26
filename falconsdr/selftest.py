@@ -122,7 +122,20 @@ def _checks():
             raise RuntimeError("falconsdr-tetra --selftest failed")
         return f"{exe.name} ok"
 
-    return [numpy_scipy, timezones, rtlsdr_library, native_receiver_libraries, web_ui, translations, band_presets, demodulator, mp3, addon_installer, tetra_decoder]
+    def ham_decoder():
+        if not getattr(sys, "frozen", False):
+            return "not a packaged build - built on demand from ham-rs/"
+        import subprocess
+        from falconsdr.addons import ham
+        exe = ham.ham_executable()
+        if exe is None:
+            raise RuntimeError("falconsdr-ham is missing from the bundle")
+        r = subprocess.run([str(exe), "--selftest"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=60)
+        if r.returncode != 0:
+            raise RuntimeError("falconsdr-ham --selftest failed")
+        return f"{exe.name} ok"
+
+    return [numpy_scipy, timezones, rtlsdr_library, native_receiver_libraries, web_ui, translations, band_presets, demodulator, mp3, addon_installer, tetra_decoder, ham_decoder]
 
 
 def run() -> int:

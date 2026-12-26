@@ -1,7 +1,7 @@
 // "Settings": recording, band presets, location, language/listening, disk & retention, server
 // connection, access password and advanced options.
 import {
-  api, confirmDialog, errorToast, fmtAgo, fmtBytes, fmtDate, fmtDuration, fmtMHz, formDialog, h, icon, lang, modal, mount, prefs, qs, seg, select, t, toast, toggle,
+  api, confirmDialog, copyText, errorToast, fmtAgo, fmtBytes, fmtChannel, fmtDate, fmtDuration, fmtExact, fmtTime, formDialog, h, icon, lang, modal, mount, prefs, qs, seg, select, t, toast, toggle,
 } from '../core.js';
 import { S, cfg, confirmRecording, loadSettings, on, patchConfig, patchConfigNow } from '../state.js';
 import { decodersCard, receiverName } from './addons.js';
@@ -22,6 +22,7 @@ const SECTIONS = [
   ['location', () => t('Location')],
   ['appearance', () => t('Appearance & language')],
   ['storage', () => t('Disk & retention')],
+  ['backup', () => t('Backup of the settings')],
   ['connect', () => t('Connect to a server')],
   ['access', () => t('Access')],
   ['updates', () => t('Updates')],
@@ -486,7 +487,7 @@ export function settingsView(root, hash, scope = 'settings') {
       h('p.muted', { style: { margin: 0 } }, t('The ready-made bands offered on the Listen page. Removing one doesn\'t touch bands you already added.')),
       h('div.table-wrap', h('table', h('tbody', presets.map((p) => h('tr',
         h('td', t(p.label), p.user ? h('span.chip', { style: { marginLeft: '8px' } }, t('custom')) : null),
-        h('td.mono.small', p.start_hz === p.stop_hz ? fmtMHz(p.start_hz, 3) : `${fmtMHz(p.start_hz, 3)}–${fmtMHz(p.stop_hz, 3)}`),
+        h('td.mono.small', p.start_hz === p.stop_hz ? fmtChannel(p.start_hz) : `${fmtExact(p.start_hz)}–${fmtExact(p.stop_hz)}`),
         h('td.small', modLabel(p.modulation)),
         h('td', h('div.actions',
           h('button.icon.ghost', { title: t('Edit'), onclick: () => edit(p) }, icon('edit')),
@@ -510,6 +511,10 @@ export function settingsView(root, hash, scope = 'settings') {
     mount(body('appearance'),
       setting(t('Theme'), t('“Automatic” follows this device\'s light or dark setting. Stored in this browser.'),
         seg([['auto', t('Automatic')], ['light', t('Light')], ['dark', t('Dark')]], prefs.theme, (v) => { prefs.theme = v; })),
+      setting(t('Clock'), t('Used for every time shown here. “Automatic” follows the language. Fields where you type a time follow your browser. Stored in this browser.'),
+        seg([['auto', t('Automatic')], ['24', t('24-hour')], ['12', t('12-hour')]], prefs.clock, (v) => { prefs.clock = v; })),
+      setting(t('Airband channel names'), t('126.800 and 126.805 are the same radio channel. “As entered” shows what you typed, and 126.800 for a channel the scanner finds by itself. “As pilots say (8.33)” shows that one as 126.805, usual in Europe. Channels you typed yourself keep their name.'),
+        seg([['entered', t('As entered')], ['833', t('As pilots say (8.33)')]], cfg().airband_names || 'entered', (v) => patchConfig({ airband_names: v }))),
       setting(t('Language'), t('“Automatic” follows each browser\'s language.'),
         select([['auto', t('Automatic')], ...S.settings.languages.map((l) => [l.code, l.name])], cfg().language, async (v) => {
           await patchConfigNow({ language: v });
@@ -633,20 +638,6 @@ export function settingsView(root, hash, scope = 'settings') {
     window.open(url, '_blank', 'noopener');
   }
   function copyReport() { copyText(reportText()); }
-  function copyText(text) {
-    // navigator.clipboard needs HTTPS or localhost; the UI is often plain http://IP (gotcha 40): copy a selection then.
-    const viaSelection = () => {
-      const tmp = h('textarea', { style: { position: 'fixed', opacity: '0' } });
-      tmp.value = text;
-      document.body.append(tmp);
-      tmp.select();
-      const ok = document.execCommand('copy');
-      tmp.remove();
-      if (!ok) throw new Error('copy');
-    };
-    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).catch(viaSelection)
-      .then(() => toast(t('Copied'), 'good'), () => toast(t('Could not copy - select the text and copy it by hand.'), 'bad'));
-  }
   function renderReceiver() {
     mount(body('receiver'),
       healthBox,
@@ -732,6 +723,52 @@ export function settingsView(root, hash, scope = 'settings') {
   }
 
   // ---------------------------------------------------------- advanced
+  // ---------------------------------------------------------- backup of the settings (backup.py)
+  // What this browser keeps for itself travels in the same file, under "ui".
+  const UI_KEYS = ['theme', 'utc', 'clock', 'autolisten', 'autonext', 'volume', 'boostDb', 'evenOut', 'statsDays', 'vdl2Level', 'collapsedFolders',
+    'msgFold', 'msgRange', 'msgSort', 'msgView'];
+  function renderBackup() {
+    let secrets = false;
+    const save = async () => {
+      try {
+        const data = await api.get('/api/backup' + (secrets ? '?secrets=1' : ''));
+        data.ui = Object.fromEntries(UI_KEYS.map((k) => [k, localStorage.getItem(k)]).filter(([, v]) => v !== null));
+        const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+        h('a', { href: url, download: `falconsdr-settings-${data.created.slice(0, 10)}.json` }).click();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      } catch (e) { errorToast(e); }
+    };
+    const restore = async (file) => {
+      let data;
+      try { data = JSON.parse(await file.text()); } catch { toast(t('This file cannot be read: it is not a backup or it is damaged. Nothing was changed.'), 'bad'); return; }
+      try {
+        const { summary: s } = await api.post('/api/backup/restore', { backup: data });
+        const when = Number.isNaN(Date.parse(s.created)) ? '?' : `${fmtDate(s.created)} ${fmtTime(s.created, false)}`;
+        const ok = await confirmDialog(t('Restore the settings'), h('div.col', { style: { gap: '10px' } },
+          h('p', t('Backup from {date}, FalconSDR {version}: {bands} bands, {channels} channels in the Memory List, {blacklist} blacklisted, {presets} own presets.',
+            { date: when, version: s.version, bands: s.bands, channels: s.channels, blacklist: s.blacklist, presets: s.presets })),
+          h('p', t('It replaces all present settings. A copy of them is kept on the receiver first. Recordings, the access password and the connection to a server stay as they are.')),
+          s.secrets ? null : h('p.small.muted', t('This backup was made without keys and tokens. The ones already here are kept.'))), t('Restore'), true);
+        if (!ok) return;
+        const { notes } = await api.post('/api/backup/restore', { backup: data, apply: true });
+        if (data.ui && typeof data.ui === 'object') {
+          for (const k of UI_KEYS) if (typeof data.ui[k] === 'string') localStorage.setItem(k, data.ui[k]);
+        }
+        await modal(t('Settings restored'), notes.length ? h('ul', notes.map((n) => h('li', n))) : t('Everything was taken over.'));
+        location.reload();      // the language, the theme and every page start from the restored settings
+      } catch (e) { errorToast(e); }
+    };
+    const fileInput = h('input', { type: 'file', accept: '.json,application/json', class: 'hidden', 'aria-label': t('Backup file'),
+      onchange: (e) => { const [f] = e.target.files; if (f) restore(f); e.target.value = ''; } });
+    mount(body('backup'),
+      setting(t('Save to a file'), t('Bands, the Memory List, the blacklist, presets, schedule, notifications, add-ons and this browser\'s preferences. Not the recordings, and never the access password.'),
+        h('button', { onclick: save }, icon('download'), t('Download the backup'))),
+      setting(t('Include keys and tokens'), t('Notification tokens and meter keys, readable by anyone who has the file. Without them you type them again on a new computer.'),
+        toggle('', false, (v) => { secrets = v; })),
+      setting(t('Restore from a file'), t('The file is checked first; a damaged one changes nothing.'),
+        h('div.row', h('button', { onclick: () => fileInput.click() }, icon('upload'), t('Choose a backup…')), fileInput)));
+  }
+
   function renderAdvanced() {
     mount(body('advanced'),
       setting(t('Debug mode'), t('Adds a “Simulation (no hardware)” device for testing without a receiver.'),
@@ -774,7 +811,7 @@ export function settingsView(root, hash, scope = 'settings') {
   let stopNotify = null;
   function renderAddonsSignpost() {
     mount(body('addons'),
-      h('p.muted', { style: { margin: 0 } }, t('Transcription, digital voice and the decoders (ACARS, APRS, VDL2, rtl_433) now have their own page.')),
+      h('p.muted', { style: { margin: 0 } }, t('Transcription, digital voice and the decoders (ACARS, APRS, VDL2, rtl_433, SSTV, CW, RTTY, PSK) now have their own page.')),
       h('div.row.wrap',
         h('button.primary', { onclick: () => { location.hash = '#/addons/transcription'; } }, icon('settings'), t('Go to transcription settings')),
         h('button', { onclick: () => { location.hash = '#/addons'; } }, t('All add-on settings'))),
@@ -789,7 +826,7 @@ export function settingsView(root, hash, scope = 'settings') {
       if (!stopNotify) stopNotify = notifyCard(body('notify'));
       return;
     }
-    renderRecording(); renderAddonsSignpost(); renderStorage(); renderConnect(); renderAccess();
+    renderRecording(); renderAddonsSignpost(); renderStorage(); renderBackup(); renderConnect(); renderAccess();
     renderLocation(); renderPresets(); renderAppearance(); paintUpdates(); loadUpdates(); renderReceiver(); renderAdvanced();
   }
   renderAll();

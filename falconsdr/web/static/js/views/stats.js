@@ -1,6 +1,6 @@
 // "Statistics": what was heard, when and how well.
 import {
-  LANGUAGE_NAMES, api, errorToast, fmtAgo, fmtChannel, fmtDate, fmtDuration, h, icon, mount, prefs, qs, qualityBadge, t, tabs, toggle,
+  LANGUAGE_NAMES, api, errorToast, fmtAgo, fmtChannel, fmtDate, fmtDuration, fmtHour, h, icon, mount, prefs, qs, qualityBadge, t, tabs, toggle,
 } from '../core.js';
 import { addonsInUse } from '../state.js';
 import { addonStats } from './stats-addons.js';
@@ -150,7 +150,7 @@ export function statsView(root, hash = '') {
         h('div.kpi', h('span', t('Busiest')), h('b', (sum.busiest_hz || sum.busiest) ? fmtChannel(sum.busiest_hz ?? sum.busiest * 1000) : '–'), h('small', 'MHz')),
         h('div.kpi', h('span', t('Date range')), h('b', { style: { fontSize: '14px' } }, `${fmtDate(sum.from)} – ${fmtDate(sum.to)}`))),
       h('div.grid.two',
-        bars(s.per_hour.map(([, c]) => c), s.per_hour.map(([hr]) => String(hr)), t('By hour of day')),
+        bars(s.per_hour.map(([, c]) => c), s.per_hour.map(([hr]) => fmtHour(hr, true)), t('By hour of day')),
         bars(s.per_weekday, weekdays, t('By day of week'))),
       days.length > 1 ? bars(days.map(([, c]) => c), days.map(([d]) => d.slice(5)), t('Per day (last {n} days)', { n: days.length })) : null,
       h('section.card',

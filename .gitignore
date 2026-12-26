@@ -50,3 +50,4 @@ tests/live_audio/out/
 
 # Rust TETRA decoder build output
 tetra-rs/target/
+ham-rs/target/

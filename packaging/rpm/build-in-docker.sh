@@ -10,4 +10,4 @@ cd "$(dirname "$0")/../.."
 docker run --rm -e FALCONSDR_REQUIRE_NATIVE_LIBS=1 -v "$PWD":/src -w /src fedora:41 sh -ec "
     dnf install -y -q python3 rpm-build binutils systemd-rpm-macros hackrf airspyone_host cargo gcc >/dev/null
     packaging/rpm/build.sh
-    chown -R $(id -u):$(id -g) tetra-rs/target packaging/rpm"
+    chown -R $(id -u):$(id -g) tetra-rs/target ham-rs/target packaging/rpm"

@@ -76,6 +76,8 @@ catalog loads; wrap them in a function called at point of use
   one-shot upload/import of a client's own library, install command.
 - `falconsdr/addons/` — optional decoders: built-in APRS/ACARS on a slot's audio, external rtl_433/dumpvdl2
   supervised as processes (gotcha 58, `docs/addons.md`). `AppConfig.addons`; UI `views/addons.js`, `views/messages.js`.
+- `falconsdr/addons/ham.py` + `ham-rs/` — SSTV/CW/RTTY/PSK (own Rust program, one process per slot), the SSTV gallery; UI `views/ham.js`.
+- `falconsdr/backup.py` — settings backup file: strict check (`parse`), fitted to this computer (`adopt`), applied by `Controller.restore`.
 - `falconsdr/models.py` — `ScannerState`, `Channel`, `BlacklistEntry`.
 - `falconsdr/config.py` — `AppConfig`, persisted (atomically) to
   `~/.config/FalconSDR/config.json`; unknown keys ignored on load.
@@ -590,6 +592,15 @@ Gotchas 1, 2 and 26 are retired (Qt UI, PortAudio playback) and their numbers ar
     (`SdrplayTest` pins sizes/offsets measured with gcc); 3.08 -> 3.15 changed the layout, so `_api_acquire` refuses
     older. Stale blocks after a retune/gain step go by the stream's `rfChanged`/`grChanged`, overloads must be acked.
     Never run on a real RSP; the Zadig hints are hidden for it (Zadig would replace SDRplay's driver).
+
+63. **A settings backup (`backup.py`) is checked whole before anything changes**: a new config field needs nothing, a new secret
+    needs `SECRET_KEYS` (else it is exported in the clear) and a new list of objects needs its own check in `_config`. Raise
+    `FORMAT` only when older versions can no longer read the file. Program paths/arguments restore only when `may_change_command_line`.
+
+64. **Frequencies are shown with `fmt_channel` (Python) / `fmtChannel`, `fmtExact` (JS), never `toFixed(3)`**: exact to the Hz,
+    at least 3 decimals. An airband frequency is shown as its 8.33 kHz channel name only where the grid says so or the user
+    typed that name (`Channel.ch833`, `VfoRangeConfig.ch833`): PANSA publishes ACC sectors as 25 kHz channels (130.875), towers as
+    8.33 ones (126.805). `airband_names: "833"` renames only channels nobody typed; ACARS/VDL2 and 121.500 never.
 
 ## Testing without touching the user's real config/recordings
 

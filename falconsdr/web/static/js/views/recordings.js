@@ -10,7 +10,7 @@ import { S, cfg, on, patchConfig, saveChannels } from '../state.js';
 
 const PAGE = 120;
 // Kept across visits to the tab.
-const F = { mode: 'frequencies', sel: [], q: '', range: 'all', from: '', to: '', minq: 0, sort: 'new', facetSort: 'count', facetQ: '', autoNext: localStorage.getItem('autonext') !== '0' };
+const F = { mode: 'frequencies', sel: [], q: '', range: 'all', from: '', to: '', day: '', minq: 0, sort: 'new', facetSort: 'count', facetQ: '', autoNext: localStorage.getItem('autonext') !== '0' };
 
 function fmtLocalInput(d, utc) {
   const pad = (n) => String(n).padStart(2, '0');
@@ -33,11 +33,13 @@ function parseInputTs(val, utc, endOfMinute = false) {
 function rangeSince(range) {
   const now = Date.now() / 1000;
   if (range === 'custom') return parseInputTs(F.from, prefs.utc, false);
+  if (range === 'day') return parseInputTs(F.day && `${F.day}T00:00`, prefs.utc);
   if (range === 'today') { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime() / 1000; }
   return { '30m': now - 1800, '1h': now - 3600, '24h': now - 86400, '7d': now - 7 * 86400, '30d': now - 30 * 86400 }[range];
 }
 
 function rangeUntil(range) {
+  if (range === 'day') return parseInputTs(F.day && `${F.day}T23:59`, prefs.utc, true);
   return range === 'custom' ? parseInputTs(F.to, prefs.utc, true) : undefined;
 }
 
@@ -90,6 +92,18 @@ export function recordingsView(root) {
   const customRange = h('div.row.wrap.small.range-custom', { class: F.range === 'custom' ? '' : 'hidden' },
     h('label.row', h('span.muted', t('From')), fromIn),
     h('label.row', h('span.muted', t('To')), toIn));
+  // One day from a calendar, with arrows to its neighbours.
+  const dayIn = h('input', { type: 'date', value: F.day, 'aria-label': t('Day'), onchange: (e) => { F.day = e.target.value; reload(); } });
+  const moveDay = (by) => {
+    const d = new Date(`${F.day || fmtLocalInput(new Date(), prefs.utc).slice(0, 10)}T12:00Z`);
+    d.setUTCDate(d.getUTCDate() + by);
+    F.day = d.toISOString().slice(0, 10);
+    dayIn.value = F.day;
+    reload();
+  };
+  const oneDay = h('div.row.wrap.small.range-custom', { class: F.range === 'day' ? '' : 'hidden' },
+    h('button.ghost', { title: t('Previous day'), onclick: () => moveDay(-1) }, icon('prev')), dayIn,
+    h('button.ghost', { title: t('Next day'), onclick: () => moveDay(1) }, icon('next')));
   const toolbar = h('div.toolbar',
     h('div.search', icon('search'), search),
     select([
@@ -100,6 +114,7 @@ export function recordingsView(root) {
       ['24h', t('Last 24 h')],
       ['7d', t('Last 7 days')],
       ['30d', t('Last 30 days')],
+      ['day', t('Choose a day…')],
       ['custom', t('From – to…')],
     ], F.range, (v) => {
       F.range = v;
@@ -110,7 +125,12 @@ export function recordingsView(root) {
         fromIn.value = F.from;
         toIn.value = F.to;
       }
+      if (v === 'day' && !F.day) {
+        F.day = fmtLocalInput(new Date(), prefs.utc).slice(0, 10);
+        dayIn.value = F.day;
+      }
       customRange.classList.toggle('hidden', v !== 'custom');
+      oneDay.classList.toggle('hidden', v !== 'day');
       reload();
     }),
     h('div.minq', slider({ name: t('Quality'), min: 0, max: 100, step: 5, value: F.minq, format: (v) => (+v ? `${v}+` : t('Any quality')), oninput: debounce((v) => { F.minq = v; reload(); }, 300) })),
@@ -121,7 +141,7 @@ export function recordingsView(root) {
   const list = h('div.rec-list');
   const more = h('div.empty.hidden', h('button', { onclick: () => load() }, t('Load more')));
   const player = h('div.player.hidden');
-  const main = h('section.card', toolbar, customRange, statusLine, recordingNow, bulk, list, more, player);
+  const main = h('section.card', toolbar, customRange, oneDay, statusLine, recordingNow, bulk, list, more, player);
 
   mount(root, h('div.page', h('div.page-head', h('h1', t('Recordings'))), h('div.library', aside, main)));
 

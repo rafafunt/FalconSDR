@@ -1,7 +1,7 @@
 // "Listen": the live scanner - what's on air now, controls, spectrum, quick
 // settings, the scanned bands and the activity feed.
 import { NETWORK, isNetwork, groupDevices, groupOf, groupOfExtra, heldGroups, isTwice, nextGroup, takenByExtra, usableFor } from './dongles.js';
-import { api, confirmDialog, errorToast, fmtChannel, fmtMHz, h, icon, modal, mount, select, seg, slider, t, toast, toggle } from '../core.js';
+import { api, confirmDialog, errorToast, fmtChannel, fmtExact, fmtMHz, fmtTime, h, icon, modal, mount, select, seg, slider, t, toast, toggle } from '../core.js';
 import { BOOST_STEPS_DB, liveAudio } from '../live-audio.js';
 import { S, cfg, confirmRecording, loadSettings, on, patchConfig, setFastPolling } from '../state.js';
 import { NAMES, eventLine, fold, levelControl, passes } from './messages.js';
@@ -163,7 +163,7 @@ export function listenView(root) {
     }
     const top = Math.max(1, ...[...perFreq.values()].map((c) => c.n));
     mount(addonBars, ...[...perFreq.entries()].sort((a, b) => a[0] - b[0]).map(([f, c]) => h('div.row', { style: { gap: '10px' } },
-      h('span.mono.small.muted', { style: { width: '70px' } }, (f / 1e6).toFixed(3)),
+      h('span.mono.small.muted', { style: { width: '70px' } }, fmtChannel(f)),
       h('div.chan-bar', h('div', { style: { width: `${Math.max(3, 100 * c.n / top)}%` } })),
       h('span.small.muted', { style: { minWidth: '90px', textAlign: 'right' } }, c.levels ? `${c.n} · ${(c.sum / c.levels).toFixed(0)} dB` : String(c.n)))));
     const running = (live.addons || []).map((a) => names[a.id] || a.id);
@@ -174,7 +174,7 @@ export function listenView(root) {
     const activeFreqs = (tun && Array.isArray(tun.active_freqs_hz)) ? tun.active_freqs_hz : [];
     addonTuner.classList.toggle('hidden', !activeFreqs.length);
     if (activeFreqs.length) {
-      const fmtF = (hz) => ((hz % 1000 === 0) ? (hz / 1e6).toFixed(3) : (hz / 1e6).toFixed(4));
+      const fmtF = (hz) => fmtChannel(hz);
       const allFreqs = Array.isArray(tun.all_freqs_hz) ? tun.all_freqs_hz : activeFreqs;
       const waiting = allFreqs.filter((f) => !activeFreqs.includes(f));
       const mainReadout = activeFreqs.length === 1
@@ -308,7 +308,7 @@ export function listenView(root) {
     spectrumBar.classList.remove('hidden');
     const parts = [];
     if (tap) {
-      const who = `${fmtChannel(tap.freq, 4)} MHz${info.name ? ` · ${info.name}` : ''}${multi ? ` (SDR ${tap.receiver + 1})` : ''}`;
+      const who = `${fmtChannel(tap.freq)} MHz${info.name ? ` · ${info.name}` : ''}${multi ? ` (SDR ${tap.receiver + 1})` : ''}`;
       parts.push(h('div.row.wrap', { style: { width: '100%' } },
         h('span.chip.accent', t('Listening')),
         h('b.mono', who),
@@ -376,7 +376,7 @@ export function listenView(root) {
     rangeNotice.classList.toggle('hidden', !items.length);
     if (!items.length) return;
     const parts = items.map((it) => {
-      if (it.kind === 'channels') return t('Memory List channels: {n} (e.g. {freq} MHz)', { n: it.count, freq: it.examples.map((f) => fmtMHz(f, 3)).join(', ') });
+      if (it.kind === 'channels') return t('Memory List channels: {n} (e.g. {freq} MHz)', { n: it.count, freq: it.examples.map((f) => fmtChannel(f)).join(', ') });
       const whole = it.gaps.length === 1 && it.gaps[0][0] === it.start_hz && it.gaps[0][1] === it.stop_hz;
       if (it.label && whole) return it.label;  // the name usually carries the range already
       const gaps = it.gaps.map(([a, b]) => `${fmtMHz(a, 3)}–${fmtMHz(b, 3)}`).join(', ');
@@ -402,7 +402,7 @@ export function listenView(root) {
     const active = live.state === 'SIGNAL_DETECTED' || live.state === 'LINGER';
     if (primary) {
       mount(freqEl, fmtChannel(primary[0]), h('small', 'MHz'));
-      freqEl.title = `${fmtMHz(primary[0], 4)} MHz`;  // the carrier, for the curious
+      freqEl.title = `${fmtExact(primary[0])} MHz`;  // the carrier, for the curious
       nameEl.textContent = primary[1] || '';
     } else {
       mount(freqEl, '—');
@@ -467,7 +467,7 @@ export function listenView(root) {
     if (last === lastFeedId) return;
     lastFeedId = last;
     mount(feed, [...S.log].reverse().slice(0, 40).map((e) =>
-      h('div', h('time', new Date(e.time * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })), h('span', e.text))));
+      h('div', h('time', fmtTime(new Date(e.time * 1000).toISOString())), h('span', e.text))));
   }
 
   // ---------------------------------------------------------- quick settings
@@ -895,7 +895,7 @@ function spectrumPainter(canvas, axis, tip, { lookup, onClick, getTapFreq }) {
     if (!last || frac === null) { tip.classList.add('hidden'); return; }
     const hz = last.f0 + frac * (last.f1 - last.f0);
     const info = lookup ? lookup(hz) : { name: '' };
-    tip.textContent = info.name ? `${fmtChannel(hz, 4)} MHz · ${info.name}` : `${fmtChannel(hz, 4)} MHz`;
+    tip.textContent = info.name ? `${fmtChannel(hz)} MHz · ${info.name}` : `${fmtChannel(hz)} MHz`;
     tip.classList.remove('hidden');
     const rect = canvas.getBoundingClientRect();
     const px = frac * rect.width;

@@ -2,10 +2,11 @@
 // from their programs. Newest first; repeats are folded into one row with a counter; VDL2 link-layer chatter
 // is hidden unless asked for; sensors are shown as one card per device. Also used by the Listen page while an
 // external program holds the receiver (eventLine).
-import { api, fmtTime, h, icon, mount, select, seg, t } from '../core.js';
+import { api, fmtChannel, fmtTime, h, icon, mount, select, seg, t } from '../core.js';
 import { S, cfg, on } from '../state.js';
+import { gallery, livePanel, textExport, thumbnail } from './ham.js';
 
-export const NAMES = () => ({ acars: 'ACARS', aprs: 'APRS', tetra: 'TETRA', rtl_433: t('Sensors'), wmbusmeters: 'wM-Bus', vdl2: 'VDL2' });
+export const NAMES = () => ({ acars: 'ACARS', aprs: 'APRS', tetra: 'TETRA', rtl_433: t('Sensors'), wmbusmeters: 'wM-Bus', vdl2: 'VDL2', sstv: 'SSTV', cw: 'CW', rtty: 'RTTY', psk: 'PSK' });
 const MAX_ROWS = 800;
 const REPEAT_WINDOW_S = 180;
 
@@ -93,6 +94,10 @@ function body(e) {
     const where = e.lat !== undefined ? `${(+e.lat).toFixed(4)}, ${(+e.lon).toFixed(4)}` : '';
     return [h('b', e.source), h('span.muted', e.type || ''), where ? h('span', where) : null, e.comment || e.text ? h('span', e.comment || e.text) : null, mapLink(e)];
   }
+  if (e.kind === 'text') return [h('span.chip', e.mode), h('span.mono.msg-text', e.text)];
+  if (e.kind === 'sstv') {
+    return [h('b', e.mode), e.complete ? null : h('span.chip.warn', t('incomplete')), e.image ? thumbnail(e.image) : null];
+  }
   if (e.kind === 'tetra') {
     const sub = e.subtype || '';
     if (sub === 'sync') {
@@ -144,7 +149,7 @@ export function eventLine(e, count = 1, onPick = null) {
   return h('div.row.msg-line', { style: { gap: '10px', alignItems: 'baseline', flexWrap: 'wrap' } },
     h('span.mono.small.muted', fmtTime(new Date(e.ts * 1000).toISOString())),
     h('span.chip', names[e.addon] || e.addon),
-    e.freq_hz ? h('span.mono.small.muted', (e.freq_hz / 1e6).toFixed(4)) : null,
+    e.freq_hz ? h('span.mono.small.muted', fmtChannel(e.freq_hz)) : null,
     ...parts, count > 1 ? h('span.chip.accent', `×${count}`) : null);
 }
 
@@ -153,7 +158,7 @@ export function fold(events) {
   const open = new Map();
   const groups = [];
   for (const e of events) {   // oldest first
-    const key = `${e.addon}|${e.summary}`;
+    const key = `${e.addon}|${e.summary}|${e.image || ''}`;      // two pictures in one mode are not a repeat
     const g = open.get(key);
     if (g && e.ts - g.last.ts <= REPEAT_WINDOW_S) { g.count += 1; g.last = e; g.times.push(e.ts); g.ids.push(e.id); continue; }
     const fresh = { last: e, count: 1, times: [e.ts], ids: [e.id] };
@@ -202,8 +207,13 @@ export function messagesView(root) {
   const toolbar = h('div.row.wrap', { style: { gap: '10px' } }, viewSeg, rangeSel, sortSel, freqSel, foldBox, levelRow);
   const controls = h('div.col', { style: { gap: '12px' } }, h('div.row.wrap', chips, h('span.spacer'), search, pauseBtn, clearBtn), toolbar, hidden);
   const intro = h('div.msg-intro');
+  const live = h('div.col.hidden', { style: { gap: '8px', margin: '0 0 12px' } });
+  const exportRow = h('div');
+  const pictures = h('div');
+  let stopGallery = null;
   mount(root, h('div.page', h('div.page-head', h('h1', t('Messages'))),
-    h('section.card', banner, controls, intro, list)));
+    h('section.card', banner, live, controls, exportRow, pictures, intro, list)));
+  const stopLive = livePanel(live, NAMES);
 
   // Nothing received yet: say what this page is and where to switch the decoders on.
   function drawIntro() {
@@ -211,7 +221,7 @@ export function messagesView(root) {
     const on_ = cfg().addons.enabled.map((id) => names[id] || id);
     mount(intro,
       h('h2', { style: { margin: '0 0 6px' } }, t('What is this page?')),
-      h('p', { style: { margin: '0 0 8px' } }, t('Whatever the add-on decoders read appears here: aircraft text messages (ACARS and VDL2), amateur radio position reports and messages (APRS) and readings of weather stations and sensors (rtl_433).')),
+      h('p', { style: { margin: '0 0 8px' } }, t('Whatever the add-on decoders read appears here: aircraft text messages (ACARS and VDL2), amateur radio position reports and messages (APRS), pictures and text (SSTV, CW, RTTY, PSK31) and readings of weather stations and sensors (rtl_433).')),
       h('p.muted', { style: { margin: '0 0 12px' } }, on_.length
         ? t('Switched on: {list}. Waiting for the first message - the scanner has to visit their channels.', { list: on_.join(', ') })
         : t('No add-on is switched on yet.')),
@@ -244,7 +254,7 @@ export function messagesView(root) {
     const sig = freqs.join(',');
     if (sig !== freqSig) {
       freqSig = sig;
-      const next = select([['', t('All frequencies')], ...freqs.map((f) => [String(f), (f / 1e6).toFixed(4)])], freq,
+      const next = select([['', t('All frequencies')], ...freqs.map((f) => [String(f), fmtChannel(f)])], freq,
         (v) => { freq = v; draw(); }, { style: { width: 'auto' }, 'aria-label': t('Frequency') });
       freqSel.replaceWith(next);
       freqSel = next;
@@ -341,8 +351,10 @@ export function messagesView(root) {
     const empty = !rows.length;
     controls.classList.toggle('hidden', empty);
     intro.classList.toggle('hidden', !empty);
+    if (filter === 'sstv' && !empty) { if (!stopGallery) stopGallery = gallery(pictures); } else if (stopGallery) { stopGallery(); stopGallery = null; mount(pictures); }
     if (empty) { drawIntro(); mount(list); return; }
     const base = selected();
+    mount(exportRow, ['cw', 'rtty', 'psk'].includes(filter) ? textExport(base) : null);
     drawChips(rows.filter((e) => passes(e) && e.ts * 1000 > clearedAt));
     drawToolbar();
     if (!base.length) {
@@ -431,5 +443,5 @@ export function messagesView(root) {
   drawBanner();
   poll();
   timer = setInterval(poll, 2000);
-  return { destroy() { clearInterval(timer); if (off) off(); } };
+  return { destroy() { clearInterval(timer); stopLive(); if (stopGallery) stopGallery(); if (off) off(); } };
 }

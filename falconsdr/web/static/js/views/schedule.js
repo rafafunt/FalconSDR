@@ -1,7 +1,7 @@
 // "Schedule": time ranges on chosen weekdays. Each either scans (its own choice of bands and the Memory List) or
 // runs an add-on (rtl_433, VDL2), and may be for chosen receivers only. A timeline shows what every receiver does
 // through the day. When on, it replaces the switches in Listen → What to scan (or falls back to them between ranges).
-import { api, confirmDialog, h, icon, mount, seg, t, toggle } from '../core.js';
+import { api, confirmDialog, fmtHm, fmtHour, h, icon, mount, seg, t, toggle } from '../core.js';
 import { S, cfg, on, patchConfig } from '../state.js';
 import { receiverName } from './addons.js';
 import { askCustomRange, askSingleFrequency, bandEditor, bandRange, presetPicker } from './bands.js';
@@ -55,7 +55,7 @@ export function scheduleView(root) {
   const save = () => patchConfig({ schedule: { entries: sched().entries } });
   const saveBands = () => patchConfig({ bands: cfg().bands });
   const active = () => (S.live && S.live.schedule_active) || [];
-  const entryName = (e) => e.name || `${e.start}–${e.end}`;
+  const entryName = (e) => e.name || `${fmtHm(e.start)}–${fmtHm(e.end)}`;
   const status = h('div.col', { style: { gap: '4px' } });
   const expanded = new Set();  // "entry index:band id" with the band editor open
 
@@ -79,7 +79,7 @@ export function scheduleView(root) {
   function renderStatus() {
     if (!S.live) return;
     const lines = (S.live.schedule_now || []);
-    const clock = h('p.small.muted', { style: { margin: 0 } }, t('Receiver time: {time}', { time: S.live.clock }));
+    const clock = h('p.small.muted', { style: { margin: 0 } }, t('Receiver time: {time}', { time: fmtHm(S.live.clock) }));
     if (!sched().enabled || !lines.length) {
       const now = active().map((i) => sched().entries[i]).filter(Boolean);
       mount(status, clock, h('p.small.muted', { style: { margin: 0 } }, sched().enabled
@@ -123,14 +123,14 @@ export function scheduleView(root) {
       return h('div.tl-lane', { style: { height: `${Math.max(1, rows.length) * 32 + 8}px` } },
         ...mine.map((x) => {
           const e = entries[x.i];
-          return h('button.tl-block', { class: e.addon ? 'addon' : 'scan', title: `${e.start}–${e.end} · ${entryName(e)}`,
+          return h('button.tl-block', { class: e.addon ? 'addon' : 'scan', title: `${fmtHm(e.start)}–${fmtHm(e.end)} · ${entryName(e)}`,
             style: { left: `${x.from / 14.4}%`, width: `${Math.max(1.5, (x.to - x.from) / 14.4)}%`, top: `${4 + x.row * 32}px` },
             onclick: () => { const el = document.getElementById(`entry-${x.i}`); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.add('spotlight'); setTimeout(() => el.classList.remove('spotlight'), 1500); } } },
           e.addon ? `${addonName(e.addon)}` : entryName(e));
         }),
         day === todayIndex() ? h('div.tl-now', { style: { left: `${nowMin / 14.4}%` }, title: t('Now') }) : null);
     };
-    const axis = h('div.tl-axis', ...[0, 3, 6, 9, 12, 15, 18, 21, 24].map((hr) => h('span', `${String(hr).padStart(2, '0')}:00`)));
+    const axis = h('div.tl-axis', ...[0, 3, 6, 9, 12, 15, 18, 21, 24].map((hr) => h('span', fmtHour(hr))));
     mount(timeline,
       h('div.card-head', h('h2', t('The day at a glance')),
         h('div.row.wrap', { style: { gap: '6px' } }, names.map((nm, d) => h('button.small.day', { class: d === day ? 'on' : '', 'aria-pressed': String(d === day), onclick: () => { day = d; renderTimeline(); } },

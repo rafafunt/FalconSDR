@@ -1,6 +1,6 @@
 // "Channels": the Memory List (named frequencies in folders, each with its
 // own modulation, priority weight, optional overrides and on/off) and the blacklist.
-import { carrierHz, confirmDialog, fmtChannel, fmtMHz, formDialog, h, icon, modal, mount, select, tabs, t, toast, typedAs833 } from '../core.js';
+import { carrierHz, confirmDialog, fmtChannel, fmtExact, formDialog, h, icon, modal, mount, select, tabs, t, toast, typedAs833 } from '../core.js';
 import { S, cfg, loadSettings, on, patchConfig, saveBlacklist, saveChannels } from '../state.js';
 import { isDigitalMod, modLabel, modOptions } from './bands.js';
 let tab = 'memory';
@@ -375,7 +375,7 @@ export function channelsView(root) {
     },
       checkbox(ch),
       h('td', h('label.switch', h('input', { type: 'checkbox', checked: ch.enabled, title: t('Scan this channel'), onchange: (e) => { ch.enabled = e.target.checked; save(); } }))),
-      h('td.mono', { title: `${fmtMHz(ch.freq_hz, 4)} MHz` }, fmtChannel(ch.freq_hz)),
+      h('td.mono', { title: `${fmtExact(ch.freq_hz)} MHz` }, fmtChannel(ch.freq_hz)),
       h('td', ch.name || h('span.faint', t('(unnamed)'))),
       h('td', h('div.row', { style: { gap: '6px', flexWrap: 'wrap' } },
         h('span.chip', modLabel(ch.modulation)),
@@ -397,7 +397,7 @@ export function channelsView(root) {
 
   function memory() {
     const q = query.trim().toLowerCase();
-    const match = (c) => !q || `${fmtChannel(c.freq_hz)} ${fmtMHz(c.freq_hz, 4)} ${c.name} ${c.modulation} ${c.folder}`.toLowerCase().includes(q);
+    const match = (c) => !q || `${fmtChannel(c.freq_hz)} ${fmtExact(c.freq_hz)} ${c.name} ${c.modulation} ${c.folder}`.toLowerCase().includes(q);
     const channels = sorted('memory', S.settings.channels.filter(match));
     const groups = [['', channels.filter((c) => !c.folder)], ...folders().map((f) => [f, channels.filter((c) => c.folder === f)])];
     const search = h('input', { type: 'search', placeholder: t('Search frequency, name, folder…'), value: query, oninput: (e) => { query = e.target.value; const pos = e.target.selectionStart; render(); const el = body.querySelector('input[type=search]'); el.focus(); el.setSelectionRange(pos, pos); } });
@@ -459,7 +459,7 @@ export function channelsView(root) {
 
   function blacklist() {
     const q = bq.trim().toLowerCase();
-    const list = sorted('blacklist', S.settings.blacklist.filter((b) => !q || `${fmtChannel(b.freq_hz)} ${fmtMHz(b.freq_hz, 4)} ${b.label} ${b.date_added}`.toLowerCase().includes(q)));
+    const list = sorted('blacklist', S.settings.blacklist.filter((b) => !q || `${fmtChannel(b.freq_hz)} ${fmtExact(b.freq_hz)} ${b.label} ${b.date_added}`.toLowerCase().includes(q)));
     const search = h('input', { type: 'search', placeholder: t('Search blacklist…'), value: bq, oninput: (e) => { bq = e.target.value; render(); const el = body.querySelector('input[type=search]'); el.focus(); } });
     return h('section.card',
       h('div.row.wrap', h('div.grow', search), h('button.primary', { onclick: addBlacklist }, icon('plus'), t('Add')),

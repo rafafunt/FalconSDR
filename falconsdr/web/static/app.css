@@ -542,6 +542,16 @@ button.band-pick.on span { opacity: .88; }
 .sensor-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 4px; }
 .sensor { background: var(--fill); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
 .sensor .big { font-size: 28px; font-weight: 600; letter-spacing: -.01em; }
+.live-decoder { background: var(--fill); border-radius: var(--radius); padding: 12px 14px; }
+.live-text { max-height: 160px; min-height: 40px; overflow: auto; background: transparent; padding: 0; }
+.sstv-live { display: block; width: min(100%, 480px); margin-top: 8px; border-radius: var(--radius-s); image-rendering: auto; }
+.sstv-live.hidden { display: none; }
+.sstv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.sstv-card { background: var(--fill); border-radius: var(--radius); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.sstv-open { padding: 0; border: 0; background: none; border-radius: var(--radius-s); overflow: hidden; }
+.sstv-open img { display: block; width: 100%; aspect-ratio: 5 / 4; object-fit: cover; }
+.sstv-full { width: 100%; border-radius: var(--radius-s); }
+.sstv-thumb { height: 48px; border-radius: 4px; }
 .sensor-history { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--separator); display: flex; flex-direction: column; gap: 2px; }
 .addon-panel .msg-line { padding: 5px 0; border-top: 1px solid var(--separator); }
 .addon-tuner { background: var(--instrument); color: #e8e8ea; border: 1px solid var(--instrument-line); border-radius: 10px; padding: 14px 18px; display: flex; flex-direction: column; gap: 6px; }

@@ -9,10 +9,12 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import sys
 import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -24,7 +26,7 @@ os.environ["HOME"] = _HOME
 os.environ["USERPROFILE"] = _HOME  # Path.home() on Windows
 
 from falconsdr import config as config_mod  # noqa: E402
-from falconsdr.config import AppConfig  # noqa: E402
+from falconsdr.config import AppConfig, VfoRangeConfig  # noqa: E402
 from falconsdr.playback.index import Library  # noqa: E402
 
 NAME = "2026-01-01_10-00-00_{khz}.wav"
@@ -3576,6 +3578,94 @@ class AuditRegressionsTest(unittest.TestCase):
         msgids = [m for m in re.findall(r'^msgid "(.*)"$', po, re.M) if m]
         dups = {k: v for k, v in Counter(msgids).items() if v > 1}
         self.assertEqual(dups, {})
+
+
+class BackupTest(unittest.TestCase):
+    def setUp(self) -> None:
+        from falconsdr import backup, military_presets
+        from falconsdr.models import Channel, Modulation
+        tmp = Path(tempfile.mkdtemp())
+        self.tmp, self.backup = tmp, backup
+        for target in (mock.patch.object(military_presets, "load_user_presets", lambda: []), mock.patch.object(military_presets, "load_hidden_builtin_ids", lambda: set()),
+                       mock.patch.object(backup, "CONFIG_DIR", tmp)):
+            target.start()
+            self.addCleanup(target.stop)
+        self.cfg = AppConfig()
+        self.cfg.access_token = "PASSWORD"
+        self.cfg.bands = [VfoRangeConfig(start_hz=126_800_000, stop_hz=126_800_000, ch833=True)]
+        self.cfg.notify.channels = [{"id": "m", "type": "mqtt", "name": "mq", "enabled": True,
+                                     "settings": {"host": "h", "port": 1883, "tls": False, "username": "u", "password": "SECRET", "topic": "t"}}]
+        self.channels = [Channel(freq_hz=446_006_250, name="PMR", modulation=Modulation.NFM)]
+
+    def _file(self, secrets: bool = False) -> dict:
+        return json.loads(json.dumps(self.backup.export(self.cfg, self.channels, [], secrets)))
+
+    def _parse(self, raw):
+        from falconsdr.controller import channel_from_dict
+        return self.backup.parse(raw, channel_from_dict)
+
+    def test_everything_comes_back(self) -> None:
+        data = self._file(secrets=True)
+        got = self._parse(data)
+        self.assertEqual(self.backup.adopt(got, AppConfig(), trusted=True), [])
+        self.assertEqual((got.config.bands, got.channels, got.config.notify.channels), (self.cfg.bands, self.channels, self.cfg.notify.channels))
+        self.assertEqual(got.config.access_token, "")             # this computer's own, never the file's
+
+    def test_secrets_stay_out_unless_asked_for(self) -> None:
+        self.assertNotIn("PASSWORD", json.dumps(self._file(secrets=True)))
+        data = self._file()
+        self.assertNotIn("SECRET", json.dumps(data))
+        same = self._parse(data)
+        self.assertEqual(self.backup.adopt(same, self.cfg, trusted=True), [])          # the same computer still has the key
+        self.assertEqual(same.config.notify.channels[0]["settings"]["password"], "SECRET")
+        other = self._parse(data)
+        self.assertEqual(len(self.backup.adopt(other, AppConfig(), trusted=True)), 1)  # another one asks for it
+        self.assertFalse(other.config.notify.channels[0]["enabled"])
+
+    def test_a_command_line_needs_a_trusted_caller(self) -> None:
+        data = self._file()
+        data["config"]["addons"]["paths"] = {"rtl_433": "/tmp/evil"}
+        got = self._parse(data)
+        self.assertEqual(len(self.backup.adopt(got, self.cfg, trusted=False)), 1)
+        self.assertEqual(got.config.addons.paths, {})
+
+    def test_damaged_and_foreign_files_are_refused(self) -> None:
+        good = self._file()
+        bad = [None, [], {}, {**good, "app": "x"}, {**good, "format": 99}, {**good, "channels": [{}]}, {**good, "blacklist": None},
+               {**good, "config": {"bands": [{"step_hz": 0}]}}, {**good, "config": {"timing": {"linger_time_ms": "x"}}},
+               {**good, "config": {"notify": {"channels": [1]}}}, {**good, "config": {"trigger_level_dbfs": float("nan")}},
+               {**good, "config": {"schedule": {"entries": [{"start": "9"}]}}}, {**good, "config": {"addons": {"options": {"cw": {"wpm": 999}}}}}]
+        for raw in bad:
+            with self.subTest(str(raw)[-80:]), self.assertRaises(ValueError):
+                self._parse(raw)
+
+    def test_a_file_of_another_version_is_read(self) -> None:
+        data = self._file()
+        data["config"]["from_the_future"] = {"x": 1}
+        del data["config"]["schedule"]
+        self.assertEqual(self._parse(data).config.schedule, AppConfig().schedule)
+
+    def test_copies_before_a_restore_are_few_and_private(self) -> None:
+        import stat
+        for i in range(8):
+            self.backup.save_copy({"n": i})
+        files = sorted((self.tmp / "backups").glob("*.json"))
+        self.assertEqual([json.loads(f.read_text())["n"] for f in files], [3, 4, 5, 6, 7])
+        if sys.platform != "win32":
+            self.assertEqual(stat.S_IMODE(files[0].stat().st_mode), 0o600)
+
+
+class ShownFrequencyTest(unittest.TestCase):
+    def test_typed_frequencies_are_shown_as_typed(self) -> None:
+        from falconsdr.models import fmt_channel, set_ch833
+        self.addCleanup(set_ch833, set())
+        set_ch833(set())
+        self.assertEqual([fmt_channel(f) for f in (126_800_000, 446_006_250, 145_500_000, 14_099_300)], ["126.800", "446.00625", "145.500", "14.0993"])
+        set_ch833({126_800_000})
+        self.assertEqual(fmt_channel(126_800_000), "126.805")
+        # config.airband_names "833": what nobody typed gets the name pilots say, 130.875 (typed) and the guard keep theirs
+        set_ch833([], keep_25=[130_875_000])
+        self.assertEqual([fmt_channel(f) for f in (126_800_000, 130_875_000, 121_500_000, 145_500_000)], ["126.805", "130.875", "121.500", "145.500"])
 
 
 class Discussion16FeaturesTest(unittest.TestCase):

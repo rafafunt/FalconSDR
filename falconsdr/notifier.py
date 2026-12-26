@@ -24,6 +24,7 @@ from typing import Callable
 from urllib.parse import quote, urlencode, urlparse
 
 from .i18n import tr
+from .models import fmt_channel
 
 MASK = "••••••••"
 SECRET_KEYS = {"token", "password", "header_value", "secret"}
@@ -143,7 +144,7 @@ def clean_rule(raw: dict, channel_ids: set[str]) -> dict:
         "id": _text(raw.get("id"), 20) or secrets.token_hex(4), "name": name or "Rule", "enabled": bool(raw.get("enabled", True)),
         "source": source, "channels": [c for c in raw.get("channels", []) if c in channel_ids],
         "cooldown_s": int(min(86400, max(MIN_COOLDOWN_S, _num(raw.get("cooldown_s"), 300)))),
-        "addons": [a for a in raw.get("addons", []) if a in ("acars", "aprs", "vdl2", "rtl_433")],
+        "addons": [a for a in raw.get("addons", []) if a in ("acars", "aprs", "vdl2", "rtl_433", "sstv", "cw", "rtty", "psk")],
         "text_any": ", ".join(words), "who": _text(raw.get("who"), 80), "label": _text(raw.get("label"), 10),
         "freqs": parse_freqs(raw["freqs"] if "freqs" in raw else [raw.get("freq_mhz")]), "folder": _text(raw.get("folder"), 80),
         "metric": _text(raw.get("metric"), 40), "op": op,
@@ -618,14 +619,8 @@ def in_quiet_hours(options: dict, now: datetime | None = None) -> bool:
     return start <= t < end if start <= end else (t >= start or t < end)
 
 
-def mhz(hz: float) -> str:
-    """121.5 MHz -> "121.500", 118.0083 -> "118.0083": three decimals, a fourth only when it says something."""
-    text = f"{hz / 1e6:.4f}"
-    return text[:-1] if text.endswith("0") else text
-
-
 def place(freq_hz: float, name: str = "") -> str:
-    return f"{name} · {mhz(freq_hz)} MHz" if name else f"{mhz(freq_hz)} MHz"
+    return f"{name} · {fmt_channel(freq_hz)} MHz" if name else f"{fmt_channel(freq_hz)} MHz"
 
 
 def preview(rule: dict, history: list[tuple[float, dict]], home=(0.0, 0.0), folders: dict | None = None) -> dict:
@@ -808,8 +803,8 @@ class Notifier:
     def _fire(self, rule: dict, source: str, event: dict, held: int = 0) -> None:
         title = rule["name"]
         message = str(event.get("summary") or event.get("text") or "")[:500]
-        if source == "message" and event.get("freq_hz") and mhz(event["freq_hz"]) not in message:
-            message = f"{message}  ({mhz(event['freq_hz'])} MHz)"
+        if source == "message" and event.get("freq_hz") and fmt_channel(event["freq_hz"]) not in message:
+            message = f"{message}  ({fmt_channel(event['freq_hz'])} MHz)"
         if source == "recording" and event.get("duration"):
             message += f" · {event['duration']:.0f} s"
         if event.get("transcript"):

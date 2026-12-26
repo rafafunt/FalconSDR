@@ -1,6 +1,6 @@
 // "Notifications" add-on card (bottom of the Add-ons page): rules that say when something is worth a message, and the
 // channels it goes to (ntfy, Telegram, a webhook, MQTT). Everything is saved through /api/notify (channels hold secrets).
-import { api, confirmDialog, errorToast, fmtTime, h, seg, select, t, toast, toggle } from '../core.js';
+import { api, confirmDialog, errorToast, fmtExact, fmtHm, fmtTime, h, seg, select, t, toast, toggle } from '../core.js';
 
 const SOURCES = () => [['recording', t('A transmission is recorded')], ['transcript', t('Words in a transcript')], ['message', t('A decoded message or sensor reading')], ['system', t('Something needs attention')]];
 const SYSTEM_EVENTS = () => [['receiver_lost', t('A receiver loses its connection')], ['addon_failed', t('An add-on stops by itself')],
@@ -9,7 +9,7 @@ const IMPORTANCE = () => [['low', t('Silent')], ['normal', t('Normal')], ['high'
 const DELIVERIES = () => [['now', t('Right away')], ['hourly', t('In a summary every hour')], ['daily', t('In the daily summary')]];
 const TRANSCRIPT_WAITS = () => [['0', t('No')], ['60', t('Yes - wait up to 1 minute')], ['300', t('Yes - wait up to 5 minutes')], ['900', t('Yes - wait up to 15 minutes')]];
 const DURATIONS = () => [['0', t('any length')], ['2', t('at least 2 s')], ['5', t('at least 5 s')], ['10', t('at least 10 s')], ['30', t('at least 30 s')]];
-const ADDONS = () => [['vdl2', 'VDL2'], ['acars', 'ACARS'], ['aprs', 'APRS'], ['rtl_433', t('Sensors')]];
+const ADDONS = () => [['vdl2', 'VDL2'], ['acars', 'ACARS'], ['aprs', 'APRS'], ['rtl_433', t('Sensors')], ['sstv', 'SSTV'], ['cw', 'CW'], ['rtty', 'RTTY'], ['psk', 'PSK']];
 const COOLDOWNS = () => [['30', t('30 seconds')], ['60', t('1 minute')], ['300', t('5 minutes')], ['3600', t('1 hour')], ['21600', t('6 hours')], ['86400', t('24 hours')]];
 const CHANNEL_TYPES = () => [['ntfy', 'ntfy'], ['telegram', 'Telegram'], ['webhook', t('Webhook')], ['mqtt', 'MQTT']];
 // A webhook's format (notifier.py WEBHOOK_FORMATS): what JSON it sends.
@@ -41,6 +41,8 @@ const TEMPLATES = () => [
   [t('Words in ACARS / VDL2 messages'), { source: 'message', addons: ['vdl2', 'acars'], text_any: 'MAYDAY, PAN PAN, FUEL', cooldown_s: 300 }, 'text_any'],
   [t('A particular aircraft, station or device'), { source: 'message', addons: ['vdl2', 'acars'], who: '', cooldown_s: 3600 }, 'who'],
   [t('An APRS station within a distance'), { source: 'message', addons: ['aprs'], within_km: 50, cooldown_s: 3600 }, 'within_km'],
+  [t('A callsign in CW, RTTY or PSK'), { source: 'message', addons: ['cw', 'rtty', 'psk'], text_any: '', cooldown_s: 300 }, 'text_any'],
+  [t('A new SSTV picture'), { source: 'message', addons: ['sstv'], cooldown_s: 0 }, ''],
   [t('A sensor reading crosses a limit'), { source: 'message', addons: ['rtl_433'], metric: 'temperature_C', op: '<', value: 0, cooldown_s: 3600 }, 'value'],
   [t('A sensor battery is low'), { source: 'message', addons: ['rtl_433'], metric: 'battery_ok', op: '<', value: 1, cooldown_s: 86400 }, ''],
   [t('A receiver loses its connection'), { source: 'system', event: 'receiver_lost', cooldown_s: 600, importance: 'high' }, ''],
@@ -78,7 +80,7 @@ const typeName = (c) => (c.type === 'webhook' && !['auto', 'falconsdr', 'templat
 // Can a channel carry the recording itself (notifier._attach_target)? The others get the link.
 const takesAudio = (c) => c.type === 'telegram' || c.type === 'ntfy' || (c.type === 'webhook' && (c.settings.format === 'discord'
   || ((c.settings.format || 'auto') === 'auto' && /^https:\/\/(\w+\.)?discord(app)?\.com\/api\/webhooks\//.test(c.settings.url || ''))));
-const fmtMhz = (f) => { const s = Number(f).toFixed(4); return s.endsWith('0') ? s.slice(0, -1) : s; };
+const fmtMhz = (f) => fmtExact(Number(f) * 1e6);
 
 // A template's problem in words, or '' - the same checks the server makes when saving (notifier.check_template).
 function templateProblem(text) {
@@ -362,7 +364,7 @@ export function notifyCard(box) {
     if (r.source !== 'system') {
       how.push(h('div.row.wrap', { style: { gap: '8px', alignItems: 'center' } }, h('span.small', t('Send')),
         select(DELIVERIES(), r.delivery || 'now', (v) => set('delivery', v, true), { style: { width: 'auto' } }),
-        r.delivery === 'daily' ? h('span.faint.small', t('at {time} (Options below)', { time: state.options.digest_at || '08:00' })) : null));
+        r.delivery === 'daily' ? h('span.faint.small', t('at {time} (Options below)', { time: fmtHm(state.options.digest_at || '08:00') })) : null));
     }
     if ((r.delivery || 'now') === 'now' || r.source === 'system') {
       how.push(h('div.row.wrap', { style: { gap: '8px', alignItems: 'center' } }, h('span.small', t('At most once per')), select(COOLDOWNS(), String(r.cooldown_s), (v) => set('cooldown_s', +v), { style: { width: 'auto' } }),

@@ -1015,7 +1015,8 @@ function updatesStatus() {
 // Fictional traffic in the shapes the real decoders produce (build.py runs the program's own parsers for rtl_433 and APRS;
 // the aircraft messages are written here the way acars.py / external.parse_vdl2 return them). A seeded history fills
 // Messages and Statistics; new messages appear while an add-on is on. Nothing is received and nothing is sent anywhere.
-const AX_FIELD = { acars: 'acars_frequencies_hz', aprs: 'aprs_frequencies_hz', vdl2: 'vdl2_frequencies_hz' };
+const AX_FIELD = { acars: 'acars_frequencies_hz', aprs: 'aprs_frequencies_hz', vdl2: 'vdl2_frequencies_hz', sstv: 'sstv_frequencies_hz', cw: 'cw_frequencies_hz', rtty: 'rtty_frequencies_hz', psk: 'psk_frequencies_hz' };
+const hamDemod = (id, o, hz) => (o.demod !== 'auto' ? o.demod : hz >= 30e6 && (id === 'sstv' || id === 'rtty') ? 'NFM' : id === 'rtty' || (id === 'sstv' && hz < 10e6) ? 'LSB' : 'USB');
 const AX_FLEET = [['SP-XQA', 'FS', 1204], ['SP-XQC', 'FS', 78], ['D-AXQB', 'QD', 4412], ['G-XQAB', 'QD', 213], ['OE-XQA', 'QD', 8801], ['PH-XQA', 'FS', 602],
   ['HA-XQA', 'XW', 3320], ['OK-XQA', 'XW', 115], ['LN-XQA', 'XW', 940], ['SE-XQA', 'FS', 2750], ['OO-XQA', 'QD', 1066], ['F-GXQA', 'FS', 1830], ['EI-XQA', 'XW', 77], ['TF-XQA', 'QD', 335]];
 const AX_AIRPORTS = ['EPWA', 'EPKK', 'EPRZ', 'EPGD', 'EPWR', 'EPPO', 'EGLL', 'EDDF', 'LOWW', 'LFPG', 'EHAM', 'LKPR', 'LHBP', 'EKCH'];
@@ -1416,7 +1417,8 @@ function axStatus() {
     if (s.id === 'wmbusmeters' && Array.isArray(opts.meters)) {
       opts.meters = opts.meters.map((m) => ({ ...m, key: m.key ? AX_MASK : '', key_set: !!m.key }));
     }
-    return { ...s, summary: tr(s.summary), license: tr(s.license), enabled: a.enabled.includes(s.id), installed: true, program: ext ? (AX_EXT_BIN[s.id] || `/usr/bin/${s.id}`) : '',
+    const demods = s.demods ? { demods: a[AX_FIELD[s.id]].map((f) => hamDemod(s.id, opts, f)) } : {};
+    return { ...s, ...demods, summary: tr(s.summary), license: tr(s.license), enabled: a.enabled.includes(s.id), installed: true, program: ext ? (AX_EXT_BIN[s.id] || `/usr/bin/${s.id}`) : '',
       running: ax.running === s.id, frequencies: AX_FIELD[s.id] ? [...a[AX_FIELD[s.id]]] : [], receiver: a.receivers[s.id] ?? (ext ? 0 : -1),
       options: opts, path: a.paths[s.id] || '', extra_args: a.extra_args[s.id] || '', install_hint: '', managed: false,
       can_install: false, install: null, stats: { slots: 0, events: 0, ...(ax.counts[s.id] || {}) }, error: '' };
@@ -1762,6 +1764,9 @@ const ROUTES = {
   'POST /api/addons/configure': async (req) => { const b = await body(req); axConfigure(String(b.id || ''), b); return axResponse(); },
   'POST /api/addons/run': async (req) => { axRun(String((await body(req)).id || '')); return axResponse(); },
   'POST /api/addons/stop': () => { axStop(); return axResponse(); },
+  'GET /api/addons/live': () => ({ decoders: [] }),
+  'GET /api/addons/pictures': () => ({ pictures: [] }),
+  'POST /api/addons/delete-pictures': notInDemo,
   'POST /api/addons/install': notInDemo,
   'POST /api/addons/uninstall': notInDemo,
   'GET /api/notify': () => axNotifyState(),
@@ -1821,6 +1826,8 @@ const ROUTES = {
     save();
     return { ok: true };
   },
+  'GET /api/backup': notInDemo,
+  'POST /api/backup/restore': notInDemo,
   'POST /api/access': notInDemo,
   'POST /api/quit': notInDemo,
   'POST /api/autostart': notInDemo,

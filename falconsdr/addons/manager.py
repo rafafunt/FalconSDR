@@ -18,7 +18,7 @@ from ..i18n import tr
 from ..models import Modulation
 from .acars import AcarsDecoder
 from .aprs import AprsDecoder
-from . import tetra as tetra_addon
+from . import ham, tetra as tetra_addon
 from .events import EventHub
 from .stats import StatsStore
 from ..sdr_backend import SoapyBackend
@@ -69,6 +69,18 @@ CATALOG: tuple[AddonSpec, ...] = (
               "Decodes unencrypted TETRA downlink control channels (MCC/MNC/LA, clear calls, SDS text, LIP GPS). Encrypted networks and calls stay muted and are never decrypted.",
               "FalconSDR, GPL-3.0-or-later", modulation=Modulation.TETRA, frequencies="tetra_frequencies_hz",
               exe=("falconsdr-tetra", "falconsdr-tetra.exe"), experimental=True),
+    AddonSpec("sstv", "SSTV pictures", "builtin",
+              "Receives pictures sent by radio amateurs and the space station (SSTV: Robot, Martin, Scottie and PD modes) and keeps them in a gallery.",
+              "FalconSDR, GPL-3.0-or-later", frequencies="sstv_frequencies_hz", exe=("falconsdr-ham", "falconsdr-ham.exe"), experimental=True),
+    AddonSpec("cw", "Morse code (CW)", "builtin",
+              "Turns Morse code into text. Finds the tone and the speed by itself, or uses the ones you set.",
+              "FalconSDR, GPL-3.0-or-later", frequencies="cw_frequencies_hz", exe=("falconsdr-ham", "falconsdr-ham.exe"), experimental=True),
+    AddonSpec("rtty", "RTTY", "builtin",
+              "Reads amateur radioteletype (RTTY, usually 45.45 baud with a 170 Hz shift). Finds shift, speed and polarity by itself, or uses the ones you set.",
+              "FalconSDR, GPL-3.0-or-later", frequencies="rtty_frequencies_hz", exe=("falconsdr-ham", "falconsdr-ham.exe"), experimental=True),
+    AddonSpec("psk", "PSK31 / PSK63", "builtin",
+              "Reads amateur keyboard chats in PSK31 and PSK63.",
+              "FalconSDR, GPL-3.0-or-later", frequencies="psk_frequencies_hz", exe=("falconsdr-ham", "falconsdr-ham.exe"), experimental=True),
 )
 SPECS = {s.id: s for s in CATALOG}
 
@@ -83,7 +95,14 @@ OPTION_DEFAULTS: dict[str, dict] = {
                 "remotes": False, "extra_decoders": []},
     "wmbusmeters": {"meters": [], "gain": "", "ppm": 0},
     "vdl2": {"gain": "", "ppm": 0},
+    # Amateur radio: "" = found automatically (addons/ham.py turns these into the program's arguments).
+    "sstv": {"demod": "auto"},
+    "cw": {"demod": "auto", "wpm": "", "tone": "", "threshold": 45},
+    "rtty": {"demod": "auto", "baud": "", "shift": "", "polarity": "auto", "tone": ""},
+    "psk": {"demod": "auto", "mode": "auto", "tone": ""},
 }
+_CHOICES = {"demod": ("auto", "NFM", "USB", "LSB"), "polarity": ("auto", "normal", "reverse"), "mode": ("auto", "31", "63")}
+_AUTO_NUMBERS = {"wpm": (5, 60), "tone": (300, 2800), "baud": (40, 110), "shift": (60, 1000)}
 
 
 def _bands_from_band(band: str) -> list[str]:
@@ -145,6 +164,14 @@ def _validate_option(key: str, value):
         if value not in RTL433_SAMPLE_RATES:
             raise ValueError("sample rate: unknown")
         return value
+    if key in _CHOICES:
+        if value not in _CHOICES[key]:
+            raise ValueError(f"{key}: unknown")
+        return value
+    if key in _AUTO_NUMBERS:
+        return "" if str(value).strip() == "" else _number(value, *_AUTO_NUMBERS[key], key)
+    if key == "threshold":
+        return int(_number(value, 20, 80, "threshold"))
     if key == "remotes":
         return bool(value)
     if key == "extra_decoders":
@@ -238,6 +265,10 @@ def clean_options(addon_id: str, current: dict, patch: dict) -> dict:
 
 
 def _install_hint(spec: AddonSpec) -> str:
+    if spec.id in ham.IDS:
+        if installer.can_install(spec.id):
+            return tr("FalconSDR can compile its own decoder for SSTV, CW, RTTY and PSK here (needs cargo/rustc) - once for all four.")
+        return tr("Put falconsdr-ham in {folder} or set its path below.").format(folder=ham.HAM_BIN_DIR)
     if spec.id == "tetra":
         if installer.can_install("tetra"):
             return tr("FalconSDR can compile the bundled Rust TETRA decoder locally (needs cargo/rustc), or put falconsdr-tetra in {folder}.").format(folder=BIN_DIR / "tetra")
@@ -266,6 +297,11 @@ def summarize(event: dict) -> str:
     if kind == "acars":
         head = " ".join(x for x in (event.get("registration"), event.get("flight"), f"[{event.get('label', '')}]") if x)
         return f"{head} {event.get('text', '')}".replace("\n", " ").strip()
+    if kind == "text":
+        return f"{event.get('mode', '')}: {event.get('text', '')}"
+    if kind == "sstv":
+        part = "" if event.get("complete") else f" ({event.get('rows', 0)}/{event.get('height', 0)})"
+        return f"{event.get('mode', '')}{part}"
     if kind == "tetra":
         sub = event.get("subtype", "")
         if sub == "sync":
@@ -306,6 +342,8 @@ class AddonManager:
         if self.stats.empty:
             self.stats.backfill(CONFIG_DIR / "addons")       # the days of messages already on disk
         self.hub = EventHub(CONFIG_DIR / "addons", config.addons.keep_days, stats=self.stats)
+        self.gallery = ham.Gallery(CONFIG_DIR / "addons" / "sstv")
+        self._decoders: list[ham.HamSlotDecoder] = []        # receiving right now (what Messages shows live)
         self._lock = threading.Lock()
         self._stats: dict[str, dict[str, int]] = defaultdict(lambda: {"slots": 0, "events": 0})
         # Several external programs may run at once, each on its own receiver: id -> {"runner", "since", "cancelled"}.
@@ -396,6 +434,9 @@ class AddonManager:
 
     def program(self, addon_id: str) -> str | None:
         spec = SPECS[addon_id]
+        if addon_id in ham.IDS:
+            exe = ham.ham_executable(str(self._config.addons.paths.get(addon_id, "")))
+            return str(exe) if exe is not None else None
         if addon_id == "tetra":
             exe = tetra_addon.tetra_executable(str(self._config.addons.paths.get("tetra", "")))
             return str(exe) if exe is not None else None
@@ -422,6 +463,8 @@ class AddonManager:
                 "stats": dict(self._stats[spec.id]),
                 "error": self.last_error if self.last_error.startswith(spec.id + ":") else "",
             }
+            if spec.id in ham.IDS:
+                entry["demods"] = [self._ham_demod(spec.id, f).value for f in entry["frequencies"]]      # as "frequencies"
             if spec.id == "tetra":
                 from . import tetra_codec
                 entry["codec_path"] = str(cfg.paths.get("tetra_codec", ""))
@@ -468,10 +511,57 @@ class AddonManager:
     def note_slot(self, addon_id: str) -> None:
         self._stats[addon_id]["slots"] += 1
 
+    def _ham_demod(self, addon_id: str, freq_hz: int) -> Modulation:
+        options = clean_options(addon_id, self._config.addons.options.get(addon_id, {}), {})
+        return ham.demodulation(addon_id, freq_hz, options["demod"])
+
+    def _claim_ham(self, freq_hz: int, receiver: int) -> Claim | None:
+        """The nearest channel of the amateur decoders. On SSB the frequency decides where the tones land, so there only
+        the very channel counts; on FM the scanner's grid may be a little off, as for ACARS and APRS."""
+        cfg, best = self._config.addons, None
+        for addon_id in ham.IDS:
+            if addon_id not in cfg.enabled or self.receiver(addon_id) not in (-1, receiver):
+                continue
+            for f in getattr(cfg, SPECS[addon_id].frequencies):
+                modulation = self._ham_demod(addon_id, int(f))
+                away = abs(freq_hz - int(f))
+                if away <= (CLAIM_TOLERANCE_HZ if modulation == Modulation.NFM else 100) and (best is None or away < best[0]):
+                    best = (away, addon_id, modulation)
+        exe = self.program(best[1]) if best else None
+        if exe is None:
+            return None
+        _, addon_id, modulation = best
+
+        def make() -> ham.HamSlotDecoder:
+            options = clean_options(addon_id, cfg.options.get(addon_id, {}), {})
+            decoder = ham.HamSlotDecoder(addon_id, freq_hz, Path(exe), ham.arguments(addon_id, options, modulation),
+                                         lambda event: self.publish_decoded(addon_id, freq_hz, [event]), self.gallery, self._decoder_ended)
+            with self._lock:
+                self._decoders.append(decoder)
+            if decoder.ended:            # it ended before it was listed
+                self._decoder_ended(decoder)
+            return decoder
+        self._stats[addon_id]["slots"] += 1
+        return Claim(addon_id, modulation, make)
+
+    def _decoder_ended(self, decoder: ham.HamSlotDecoder) -> None:
+        with self._lock:
+            self._decoders = [d for d in self._decoders if d is not decoder]
+
+    def live_decoders(self) -> list[dict]:
+        with self._lock:
+            decoders = list(self._decoders)
+        return [d.live() for d in decoders]
+
+    def live_picture(self, freq_hz: int) -> bytes | None:
+        with self._lock:
+            decoder = next((d for d in self._decoders if d.addon_id == "sstv" and d.freq_hz == freq_hz), None)
+        return decoder.live_png() if decoder else None
+
     def claim(self, freq_hz: int, receiver: int = 0) -> Claim | None:
         cfg = self._config.addons
         for spec in CATALOG:
-            if spec.kind != "builtin" or spec.id not in cfg.enabled:
+            if spec.kind != "builtin" or spec.id not in cfg.enabled or spec.id in ham.IDS:
                 continue
             if self.receiver(spec.id) not in (-1, receiver):
                 continue          # this add-on listens on another receiver
@@ -481,7 +571,7 @@ class AddonManager:
                 make = (lambda: None) if spec.id == "tetra" else (AcarsDecoder if spec.id == "acars" else AprsDecoder)
                 self._stats[spec.id]["slots"] += 1
                 return Claim(spec.id, spec.modulation, make)
-        return None
+        return self._claim_ham(freq_hz, receiver)
 
     def publish_decoded(self, addon_id: str, freq_hz: int, events: list[dict]) -> None:
         for event in events:

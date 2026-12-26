@@ -1,5 +1,5 @@
 // Adding, describing and editing bands - shared by Listen ("What to scan") and Schedule.
-import { carrierHz, fmtChannel, fmtMHz, formDialog, h, icon, mount, select, slider, t, toggle } from '../core.js';
+import { carrierHz, fmtChannel, fmtExact, formDialog, h, icon, mount, select, slider, t, toggle, typedAs833 } from '../core.js';
 import { S, cfg } from '../state.js';
 
 export const MODULATIONS = ['AM', 'NFM', 'FM', 'WFM', 'SSB', 'DMR', 'YSF', 'TETRA'];
@@ -51,8 +51,8 @@ export function newBand(fields) {
 }
 
 export function bandRange(b) {
-  if (b.start_hz === b.stop_hz) return `${fmtMHz(b.start_hz, 4)} MHz · ${modLabel(b.modulation)}`;
-  return `${fmtMHz(b.start_hz, 3)} – ${fmtMHz(b.stop_hz, 3)} MHz · ${(b.step_hz / 1000).toFixed(b.step_hz % 1000 ? 3 : 0)} kHz · ${modLabel(b.modulation)}${b.weight ? ` · W ${b.weight}` : ''}`;
+  if (b.start_hz === b.stop_hz) return `${fmtChannel(b.start_hz)} MHz · ${modLabel(b.modulation)}`;
+  return `${fmtExact(b.start_hz)} – ${fmtExact(b.stop_hz)} MHz · ${(b.step_hz / 1000).toFixed(b.step_hz % 1000 ? 3 : 0)} kHz · ${modLabel(b.modulation)}${b.weight ? ` · W ${b.weight}` : ''}`;
 }
 
 export function presetPicker(onAdd) {
@@ -83,7 +83,9 @@ export async function askSingleFrequency() {
   ], t('Add'));
   if (!v || !(v.freq > 0)) return null;
   const hz = carrierHz(v.freq);
-  return newBand({ label: v.label || `${fmtChannel(hz)} MHz`, start_hz: hz, stop_hz: hz, step_hz: 25000, modulation: v.mod });
+  // Named as typed: the carrier of "126.805" is 126.800, and 446.00625 has five decimals.
+  const ch833 = typedAs833(v.freq);
+  return newBand({ label: v.label || `${ch833 ? v.freq.toFixed(3) : fmtChannel(hz)} MHz`, start_hz: hz, stop_hz: hz, step_hz: 25000, modulation: v.mod, ch833 });
 }
 
 // Name/range/modulation/weight plus the per-band overrides of the global settings.
@@ -92,8 +94,10 @@ export function bandEditor(b, save, rerender) {
   const num = (label, value, onchange, attrs = {}) => h('label.field', label, h('input', { type: 'number', value, step: 'any', ...attrs, onchange: (e) => { onchange(+e.target.value); save(); } }));
   const fields = h('div.band-edit',
     h('label.field', t('Name'), h('input', { value: b.label, onchange: (e) => { b.label = e.target.value; save(); rerender(); } })),
-    num(single ? t('Frequency (MHz)') : t('Start (MHz)'), (b.start_hz / 1e6).toFixed(4), (v) => { b.start_hz = Math.round(v * 1e6); if (single) b.stop_hz = b.start_hz; }),
-    single ? null : num(t('Stop (MHz)'), (b.stop_hz / 1e6).toFixed(4), (v) => { b.stop_hz = Math.round(v * 1e6); }),
+    single
+      ? num(t('Frequency (MHz)'), fmtChannel(b.start_hz), (v) => { b.start_hz = b.stop_hz = carrierHz(v); b.ch833 = typedAs833(v); })
+      : num(t('Start (MHz)'), fmtExact(b.start_hz), (v) => { b.start_hz = Math.round(v * 1e6); }),
+    single ? null : num(t('Stop (MHz)'), fmtExact(b.stop_hz), (v) => { b.stop_hz = Math.round(v * 1e6); }),
     single ? null : num(t('Step (kHz)'), b.step_hz / 1000, (v) => { b.step_hz = Math.round(v * 1000); }),
     h('label.field', t('Modulation'), select(modOptions(), b.modulation, (v) => { b.modulation = v; syncAnalogOnly(); save(); })),
     num(t('Priority weight'), b.weight, (v) => { b.weight = v; }, { min: 0, max: 20, step: 0.5, title: t('0 = normal. Higher = visited more often than other weighted bands (1 vs 2 = twice as often).') }));

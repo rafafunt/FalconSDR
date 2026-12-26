@@ -22,4 +22,4 @@ docker run --rm -e FALCONSDR_REQUIRE_NATIVE_LIBS=1 -v "$PWD":/src -w /src python
     chmod +x /usr/local/bin/appimagetool
     export APPIMAGE_EXTRACT_AND_RUN=1
     packaging/appimage/build.sh
-    chown -R $(id -u):$(id -g) tetra-rs/target packaging/appimage"
+    chown -R $(id -u):$(id -g) tetra-rs/target ham-rs/target packaging/appimage"

@@ -41,7 +41,9 @@ headless receiver you listen to from any phone or PC on your network.
 
 **Add-ons** (all optional)
 - Decoders for what the scanner already receives: **ACARS**, **APRS** and
-  **TETRA** (clear-mode, experimental) built in, plus **VDL2** (dumpvdl2),
+  **TETRA** (clear-mode, experimental) built in, amateur-radio **SSTV** pictures
+  (with a live preview and a gallery), **CW**, **RTTY** and **PSK31/63** text
+  (experimental) built in too, plus **VDL2** (dumpvdl2),
   **rtl_433** sensors (weather stations, thermometers, tyre pressure, meters,
   door and alarm sensors…) and **wM-Bus meters** (water, heat, gas, electricity)
   as separate programs — all working on every supported SDR. Everything decoded
@@ -50,6 +52,8 @@ headless receiver you listen to from any phone or PC on your network.
   below 0 °C", "a receiver lost") to ntfy, Telegram, Discord, Slack, Microsoft Teams,
   PagerDuty, any webhook with your own JSON template (Gotify, Pushover, Signal...) or MQTT -
   with the recording attached, the transcript, a link to listen, quiet hours and summaries. Nothing is sent until you add a channel.
+- **Backup of the settings** (Settings → Backup): bands, Memory List, presets, schedule, add-ons
+  and notifications in one file, checked before it is restored; keys are left out unless you ask.
 - A **schedule** per receiver: scan some bands in some hours, run an add-on in
   others. Details: [docs/addons.md](docs/addons.md).
 
@@ -393,4 +397,5 @@ voice decoder ([dsd-fme](https://github.com/lwvmobile/dsd-fme) and
 speech codec (downloaded from etsi.org and built on the user's computer; its
 licence covers the code, not patents). The SDRplay API is installed by the
 user from sdrplay.com and only loaded by FalconSDR. FalconSDR's own TETRA
-decoder (`falconsdr-tetra`) is GPL-3.0-or-later and ships in every package.
+decoder (`falconsdr-tetra`) and its SSTV/CW/RTTY/PSK decoder (`falconsdr-ham`,
+written from the public mode specifications) are GPL-3.0-or-later and ship in every package.

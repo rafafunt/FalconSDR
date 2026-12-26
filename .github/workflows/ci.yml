@@ -29,6 +29,9 @@ jobs:
           cache: pip
       - run: python -m pip install -r requirements.txt
       - run: python -m compileall -q main.py falconsdr tests
+      # The SSTV/CW/RTTY/PSK decoder: its own tests, and a binary for HamTest below (skipped without one).
+      - run: cargo test --release --locked --manifest-path ham-rs/Cargo.toml
+      - run: cargo build --release --locked --manifest-path ham-rs/Cargo.toml
       - run: python -m unittest tests/test_core.py tests/test_addons.py
       - if: runner.os == 'Linux'
         run: |

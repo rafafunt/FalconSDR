@@ -5,9 +5,12 @@ the event hub and the external-program runner."""
 from __future__ import annotations
 
 import os
+import sys
 import tempfile
+import threading
 from pathlib import Path
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -1164,12 +1167,13 @@ class NotifyTest(unittest.TestCase):
         self.assertEqual((p3, b3["rule"], h3["X-Key"]), ("/hook", "r", "s3"))
 
     def test_rules_of_older_versions_and_typed_frequencies(self) -> None:
-        from falconsdr.notifier import matches, mhz, parse_freqs
+        from falconsdr.models import fmt_channel
+        from falconsdr.notifier import matches, parse_freqs
         old = self._rule(name="Odczyt czujnika przekracza wartość (ustaw ją poniżej)", freq_mhz=121.5)
         self.assertEqual((old["name"], old["freqs"], old["delivery"], old["importance"]), ("Odczyt czujnika przekracza wartość", [121.5], "now", "normal"))
         self.assertEqual(self._rule(name="Activity (set it below)")["name"], "Activity")
         self.assertEqual(parse_freqs("121,5; 126.8, 130.875"), [121.5, 126.8, 130.875])
-        self.assertEqual((mhz(121_500_000), mhz(118_008_300)), ("121.500", "118.0083"))
+        self.assertEqual((fmt_channel(121_500_000), fmt_channel(118_008_333), fmt_channel(446_006_250)), ("121.500", "118.010", "446.00625"))
         r = self._rule(source="recording", freqs=[121.5], folder="TWR")
         folders = {"TWR": [126_800_000]}
         self.assertTrue(matches(r, "recording", {"freq_hz": 126_801_000}, folders=folders))      # a folder's channel
@@ -2167,3 +2171,113 @@ class UniversalAddonsTest(unittest.TestCase):
         self.assertIn("--iq-file - --sample-format S16_LE", lines[0])
         self.assertIn(f"--centerfreq {runner._center_hz}", lines[0])
         self.assertAlmostEqual(backend.freq, runner._center_hz, delta=1.0)
+
+
+from falconsdr.models import Modulation  # noqa: E402
+
+
+class HamTest(unittest.TestCase):
+    """SSTV, CW, RTTY and PSK (addons/ham.py). The decoding itself is tested in ham-rs (cargo test)."""
+
+    def setUp(self) -> None:
+        import tempfile
+        from falconsdr.addons import ham
+        from falconsdr.addons.manager import AddonManager
+        from falconsdr.config import AppConfig
+        self.ham, self.cfg = ham, AppConfig()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.gallery = ham.Gallery(Path(tmp.name))
+        self.manager = AddonManager(self.cfg)
+        self.manager.gallery = self.gallery
+
+    def _info(self, ts: float) -> dict:
+        return {"ts": ts, "freq_hz": 14_230_000, "mode": "Robot 36", "width": 4, "height": 3, "rows": 3, "complete": True, "quality": 0.9}
+
+    def test_demodulation_and_arguments(self) -> None:
+        d, a = self.ham.demodulation, self.ham.arguments
+        self.assertEqual([d("sstv", 145_800_000), d("sstv", 14_230_000), d("sstv", 3_730_000), d("rtty", 14_085_000), d("cw", 7_030_000), d("psk", 144_138_000)],
+                         [Modulation.NFM, Modulation.USB, Modulation.LSB, Modulation.LSB, Modulation.USB, Modulation.USB])
+        self.assertEqual(d("sstv", 14_230_000, "NFM"), Modulation.NFM)
+        self.assertEqual(a("cw", {"wpm": 20, "tone": "", "threshold": 45}, Modulation.USB), ["--mode", "cw", "--wpm", "20", "--threshold", "0.45"])
+        self.assertEqual(a("psk", {"mode": "63", "tone": ""}, Modulation.USB), ["--mode", "psk", "--baud", "62.5"])
+        self.assertEqual(a("rtty", {"polarity": "normal"}, Modulation.USB)[-1], "no")
+        self.assertEqual(a("rtty", {"polarity": "normal"}, Modulation.LSB)[-1], "yes")
+
+    def test_options_are_checked(self) -> None:
+        self.manager.configure("cw", {"options": {"wpm": "18", "threshold": 60, "nonsense": 1}})
+        self.assertEqual(self.cfg.addons.options["cw"]["wpm"], 18)
+        self.assertNotIn("nonsense", self.cfg.addons.options["cw"])
+        for bad in ({"wpm": 900}, {"demod": "XYZ"}, {"tone": "; rm"}):
+            with self.assertRaises(ValueError):
+                self.manager.configure("cw", {"options": bad})
+
+    def test_claims_only_the_dial_frequency_on_ssb(self) -> None:
+        self.cfg.addons.enabled = ["sstv", "cw"]
+        with mock.patch.object(self.manager, "program", return_value="/bin/false"):
+            self.assertIsNone(self.manager.claim(14_231_000))
+            self.assertEqual(self.manager.claim(14_230_000).modulation, Modulation.USB)
+            self.assertEqual(self.manager.claim(145_802_000).addon_id, "sstv")
+        with mock.patch.object(self.manager, "program", return_value=None):       # not built: the channel is played as usual
+            self.assertIsNone(self.manager.claim(14_230_000))
+
+    def test_gallery_keeps_details_and_refuses_paths(self) -> None:
+        first = self.gallery.save(bytes(range(36)), self._info(1_790_000_000.0))
+        second = self.gallery.save(bytes(36), self._info(1_790_000_100.0))
+        self.assertEqual([p["id"] for p in self.gallery.list()], [second, first])
+        self.assertEqual(self.gallery.list()[1]["mode"], "Robot 36")
+        self.assertTrue(self.gallery.path(first).read_bytes().startswith(b"\x89PNG"))
+        for bad in ("../config", "a/b", "", "x" * 90, first + ".png"):
+            self.assertIsNone(self.gallery.path(bad))
+        self.assertEqual(self.gallery.delete([first, "../config"]), 1)
+        with mock.patch.object(self.ham, "MAX_PICTURES", 2):
+            for i in range(3):
+                self.gallery.save(bytes(36), self._info(1_790_001_000.0 + i))
+        self.assertEqual(len(self.gallery.list()), 2)
+
+    def test_png_holds_the_same_pixels(self) -> None:
+        import zlib
+        rgb = np.random.default_rng(3).integers(0, 256, 5 * 7 * 3, dtype=np.uint8)
+        data = self.ham.png(rgb.tobytes(), 7)
+        at = data.index(b"IDAT")
+        raw = np.frombuffer(zlib.decompress(data[at + 4:at + 4 + int.from_bytes(data[at - 4:at], "big")]), dtype=np.uint8).reshape(5, 22)
+        self.assertTrue((raw[:, 0] == 1).all())
+        pixels = np.cumsum(raw[:, 1:].reshape(5, 7, 3), axis=1, dtype=np.uint8)
+        self.assertTrue((pixels.reshape(-1) == rgb).all())
+
+    def _decode(self, addon_id: str, *generate: str) -> list[dict]:
+        import subprocess
+        exe = self.ham.ham_executable()
+        if exe is None:
+            self.skipTest("falconsdr-ham is not built (cargo build --release in ham-rs/)")
+        audio = np.frombuffer(subprocess.run([str(exe), "--generate", *generate], stdout=subprocess.PIPE, check=True).stdout, dtype="<f4")
+        got: list[dict] = []
+        dec = self.ham.HamSlotDecoder(addon_id, 14_070_000, exe, ["--mode", addon_id], got.append, self.gallery)
+        for i in range(0, audio.size, 12_500):
+            while dec._queue.qsize() > 32:       # faster than real time: do not overrun the queue
+                threading.Event().wait(0.002)
+            self.assertEqual(dec.feed(audio[i:i + 12_500]), [])
+        dec.note_level(-42.0)
+        dec.close()
+        dec.join(20)
+        self.assertTrue(dec.ended)
+        return got
+
+    def test_text_through_the_program(self) -> None:
+        got = self._decode("psk", "psk31", "CQ DE SP0ABC PSE K")
+        self.assertEqual((got[0]["kind"], got[0]["mode"], got[0]["sig_level"]), ("text", "PSK31", -42.0))
+        self.assertIn("CQ DE SP0ABC PSE K", " ".join(e["text"] for e in got))
+
+    def test_picture_through_the_program(self) -> None:
+        got = self._decode("sstv", "Robot 36")
+        self.assertEqual([(e["kind"], e["mode"], e["complete"]) for e in got], [("sstv", "Robot 36", True)])
+        self.assertIsNotNone(self.gallery.path(got[0]["image"]))
+
+    def test_a_program_that_dies_does_not_hurt(self) -> None:
+        ended: list = []
+        dec = self.ham.HamSlotDecoder("cw", 1, Path(sys.executable), ["-c", "print('not json')"], self.fail, self.gallery, ended.append)
+        for _ in range(100):
+            dec.feed(np.zeros(1000, dtype=np.float32))
+        dec.close()
+        dec.join(20)
+        self.assertEqual(ended, [dec])
