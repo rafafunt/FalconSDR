@@ -18,11 +18,12 @@ const TEXT = {
     title: 'FalconSDR demo',
     intro: 'The real FalconSDR interface on a virtual receiver in your browser. Signals, voices and music here are synthetic.',
     tips: [
-      'Press Start - the scanner stops only on transmissions.',
+      'Press Start - the scanner stops only on transmissions. Hover the spectrum/waterfall to inspect frequencies or click any spot to listen right away.',
       'Stuck on a steady whistle? That is a birdie - the demo shows how to get rid of it.',
       'Try other bands (FM radio, marine, military…), a lower Trigger level, or the 10 MHz / SpyServer receiver in “SDR device”.',
-      'Turn on “Auto-record transmissions”, then look at Recordings and Statistics.',
+      'Turn on “Auto-record transmissions”, then explore Recordings (from–to range, notes, CSV export) and Statistics (custom date range, drill-down, CSV export).',
       'Messages and Add-ons hold simulated ACARS, VDL2, APRS, rtl_433 sensors and wM-Bus meters - turn an add-on on or press Run for live messages and meter charts.',
+      'Schedule lets you plan bands, built-in decoders (APRS, ACARS, TETRA, SSTV, CW, RTTY, PSK) and external add-ons per time of day.',
       'Add-ons → Notifications: add a rule for speech on a frequency, record a few transmissions and see the notice with its transcript and a link to the recording.',
       'Settings → Receiver health shows how the receiver is doing; stop the scanner and try “Test the receiver”.',
     ],
@@ -53,11 +54,12 @@ const TEXT = {
     title: 'Demo FalconSDR',
     intro: 'Prawdziwy interfejs FalconSDR na wirtualnym odbiorniku w Twojej przeglądarce. Sygnały, głosy i muzyka są tu sztuczne.',
     tips: [
-      'Naciśnij Start - skaner zatrzymuje się tylko na transmisjach.',
+      'Naciśnij Start - skaner zatrzymuje się tylko na transmisjach. Najedź na widmo/wodospad, żeby podejrzeć częstotliwość, albo kliknij, żeby jej posłuchać.',
       'Utknął na stałym gwizdzie? To birdie - demo pokaże, jak się go pozbyć.',
       'Wypróbuj inne pasma (radio FM, morskie, wojskowe…), niższy próg wyzwalania albo odbiornik 10 MHz / SpyServer w „Urządzenie SDR”.',
-      'Włącz „Automatycznie nagrywaj transmisje”, a potem zajrzyj do Nagrań i Statystyk.',
+      'Włącz „Automatycznie nagrywaj transmisje”, a potem sprawdź Nagrania (zakres od–do, notatki, eksport CSV) i Statystyki (własny zakres dat, eksport CSV).',
       'Wiadomości i Dodatki mają symulowany ruch ACARS, VDL2, APRS, czujników rtl_433 i liczników wM-Bus - włącz dodatek lub naciśnij Uruchom, żeby zobaczyć wiadomości na żywo i wykresy zużycia.',
+      'Harmonogram pozwala planować pasma, wbudowane dekodery (APRS, ACARS, TETRA, SSTV, CW, RTTY, PSK) i zewnętrzne dodatki na wybrane godziny.',
       'Dodatki → Powiadomienia: dodaj regułę dla mowy na częstotliwości, nagraj kilka transmisji i zobacz powiadomienie z transkrypcją i linkiem do nagrania.',
       'Ustawienia → Stan odbiornika pokazują, jak radzi sobie odbiornik; zatrzymaj skaner i wypróbuj „Przetestuj odbiornik”.',
     ],
@@ -228,8 +230,13 @@ async function inPage() {
     const a = e.target.closest && e.target.closest('a[href^="/api/"]');
     if (!a) return;
     e.preventDefault();
+    const res = await window.fetch(a.href);
+    const disp = res.headers.get('Content-Disposition') || '';
+    const m = disp.match(/filename="([^"]+)"/);
     const u = new URL(a.href);
-    h('a', { href: await blobUrl(a.href), download: (u.searchParams.get('id') || 'recording.wav').split('/').pop() }).click();
+    const url = URL.createObjectURL(await res.blob());
+    h('a', { href: url, download: (m && m[1]) || (u.searchParams.get('id') || 'download').split('/').pop() }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }, true);
 }
 

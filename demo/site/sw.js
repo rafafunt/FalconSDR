@@ -705,11 +705,31 @@ const khz = (e) => Math.round(e.f / 1000);
 const iso = (ts) => new Date(ts).toISOString().replace('Z', '+00:00');
 const sizeOf = (e) => 44 + e.samples * 2;
 
+const csvSafe = (val) => {
+  const s = val === null || val === undefined ? '' : String(val);
+  return s && ['=', '+', '-', '@', '\t', '\r'].includes(s[0]) ? "'" + s : s;
+};
+const csvCell = (val) => {
+  const s = val === null || val === undefined ? '' : String(val);
+  return /[",\r\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s;
+};
+function csvResponse(rows, filename) {
+  const safe = String(filename).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'falconsdr.csv';
+  const text = '\ufeff' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+  return new Response(text, {
+    headers: {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${safe}"`,
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
 function item(e) {
   return {
     id: e.id, freq_khz: khz(e), freq_hz: e.f, name: lookupName(e.f), manual: e.f === 0, time: iso(e.ts), size: sizeOf(e),
     duration: Math.round((e.samples / RATE) * 100) / 100, quality: e.quality, snr: e.snr, clipping: 0,
-    transcript: e.transcript, queued: !!e.queuedAt, favorite: e.favorite, mirrored: false,
+    transcript: e.transcript, note: e.note || '', queued: !!e.queuedAt, favorite: e.favorite, mirrored: false,
   };
 }
 
@@ -730,9 +750,31 @@ function select(q) {
     if (since !== null && e.ts / 1000 < since) return false;
     if (until !== null && e.ts / 1000 > until) return false;
     if (minq > 0 && e.quality < minq) return false;
-    if (text && !`${e.id} ${(e.f / 1e6).toFixed(5)} ${(e.f / 1e6).toFixed(3)} ${lookupName(e.f)} ${(e.transcript && e.transcript.text) || ''}`.toLowerCase().includes(text)) return false;
+    if (text && !`${e.id} ${(e.f / 1e6).toFixed(5)} ${(e.f / 1e6).toFixed(3)} ${lookupName(e.f)} ${(e.transcript && e.transcript.text) || ''} ${e.note || ''}`.toLowerCase().includes(text)) return false;
     return true;
   });
+}
+
+const fmtCsvTs = (ms, utc) => {
+  if (!ms) return '';
+  const d = new Date(ms);
+  return utc
+    ? `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())} UTC`
+    : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+};
+
+function libraryCsv(q) {
+  const rows = select(q);
+  const sort = q.get('sort') || 'new';
+  const by = { quality: (a, b) => b.quality - a.quality, old: (a, b) => a.ts - b.ts, long: (a, b) => b.samples - a.samples }[sort] || ((a, b) => b.ts - a.ts);
+  rows.sort(by);
+  const utc = q.get('utc') === '1';
+  const out = [['time', 'frequency', 'channel_name', 'duration', 'transcript', 'note', 'file_name']];
+  for (const e of rows) {
+    const freqStr = e.f === 0 ? 'manual' : (e.f % 100 ? (e.f / 1e6).toFixed(5) : (e.f / 1e6).toFixed(4));
+    out.push([fmtCsvTs(e.ts, utc), freqStr, csvSafe(lookupName(e.f)), (e.samples / RATE).toFixed(1), csvSafe((e.transcript && e.transcript.text) || ''), csvSafe(e.note || ''), e.id.split('/').pop()]);
+  }
+  return csvResponse(out, 'falconsdr-demo-log.csv');
 }
 
 function query(q) {
@@ -773,20 +815,30 @@ function facets() {
 
 // The same figures as falconsdr/playback/stats.py.
 function stats(q) {
-  const all = new URLSearchParams(q); ['since', 'until', 'days', 'day'].forEach((k) => all.delete(k));
+  const all = new URLSearchParams(q); ['since', 'until', 'days', 'day', 'q', 'only_new'].forEach((k) => all.delete(k));
   const recs = select(all), utc = q.get('utc') === '1', days = +(q.get('days') || 0), day = q.get('day') || '';
+  const sinceDay = q.get('since') || '', untilDay = q.get('until') || '';
   const H = 3600e3, D = 24 * H, now = Date.now();
   // Times as UTC of a shifted clock, so that the getUTC... functions below give the wanted day and hour.
   const shift = (ts) => (utc ? ts : ts - new Date(ts).getTimezoneOffset() * 60e3);
   const real = (wall) => (utc ? wall : wall + new Date(wall).getTimezoneOffset() * 60e3);
   const dayOf = (wall) => Math.floor(wall / D), name = (d) => new Date(d * D).toISOString().slice(0, 10), weekday = (d) => (d + 3) % 7;
-  const today = dayOf(shift(now)), hourly = !!day || days === 1;
-  let since = null, until = now + 1000, length = null;
-  if (day) { const d = Date.parse(`${day}T00:00Z`); since = real(d); until = Math.min(until, real(d + D)); length = D; }
-  else if (days === 1) { since = Math.floor(now / H) * H - 23 * H; length = D; }
+  const parseDay = (s) => { const v = Date.parse(`${s}T00:00Z`); if (Number.isNaN(v)) throw new Error('Invalid date'); return v; };
+  const today = dayOf(shift(now));
+  let since = null, until = now + 1000, length = null, startD = null, endD = null;
+  if (day) { const d = parseDay(day); since = real(d); until = Math.min(until, real(d + D)); length = D; }
+  else if (sinceDay || untilDay) {
+    startD = sinceDay ? dayOf(parseDay(sinceDay)) : null;
+    endD = untilDay ? dayOf(parseDay(untilDay)) : today;
+    if (startD !== null && startD > endD) [startD, endD] = [endD, startD];
+    since = startD !== null ? real(startD * D) : null;
+    until = Math.min(until, real((endD + 1) * D));
+    length = since !== null ? Math.max(0, until - since) : null;
+  } else if (days === 1) { since = Math.floor(now / H) * H - 23 * H; length = D; }
   else if (days > 1) { since = real((today - days + 1) * D); length = days * D; }
+  const hourly = !!day || days === 1 || (startD !== null && endD !== null && startD === endD);
   const oldest = Math.min(...st.library.map((e) => e.ts));
-  const before = since !== null && oldest <= since - length ? [since - length, until - length] : null;
+  const before = since !== null && length && oldest <= since - length ? [since - length, until - length] : null;
   const dur = (g) => g.reduce((a, e) => a + e.samples / RATE, 0);
   const inside = recs.filter((e) => e.ts < until && (since === null || e.ts >= since));
   const prev = before ? recs.filter((e) => e.ts >= before[0] && e.ts < before[1]) : [];
@@ -801,17 +853,20 @@ function stats(q) {
   let unit = 'hour';
   if (hourly) {
     const by = groupBy(inside, (e) => Math.floor(e.ts / H));
-    for (let x = since; x < (day ? since + D : until); x += H) { const g = by.get(Math.floor(x / H)) || []; timeline.push([new Date(shift(x)).toISOString().slice(0, 13), g.length, dur(g)]); }
+    const endH = day || (startD !== null && endD !== null && startD === endD) ? since + D : until;
+    for (let x = since; x < endH; x += H) { const g = by.get(Math.floor(x / H)) || []; timeline.push([new Date(shift(x)).toISOString().slice(0, 13), g.length, dur(g)]); }
   } else if (ts.length) {
-    const from = since === null ? dayOf(shift(Math.min(...ts))) : today - days + 1, by = groupBy(inside, (e) => dayOf(shift(e.ts)));
-    unit = today - from < 100 ? 'day' : 'week';
+    const from = startD !== null ? startD : (since === null ? dayOf(shift(Math.min(...ts))) : today - days + 1);
+    const to = endD !== null ? Math.max(from, Math.min(today, endD)) : today;
+    const by = groupBy(inside, (e) => dayOf(shift(e.ts)));
+    unit = to - from < 100 ? 'day' : 'week';
     const step = unit === 'day' ? 1 : 7;
-    for (let d = unit === 'day' ? from : from - weekday(from); d <= today; d += step) {
+    for (let d = unit === 'day' ? from : from - weekday(from); d <= to; d += step) {
       const g = Array.from({ length: step }, (_, i) => by.get(d + i) || []).flat();
       timeline.push([name(d), g.length, dur(g)]);
     }
     for (const e of inside) heat[weekday(dayOf(shift(e.ts)))][new Date(shift(e.ts)).getUTCHours()][0] += 1;
-    for (let d = from; d <= today; d++) heat[weekday(d)].forEach((c, hr) => { if (d < today || hr <= new Date(shift(now)).getUTCHours()) c[1] += 1; });
+    for (let d = from; d <= to; d++) heat[weekday(d)].forEach((c, hr) => { if (d < today || hr <= new Date(shift(now)).getUTCHours()) c[1] += 1; });
   }
   return {
     summary: {
@@ -824,6 +879,29 @@ function stats(q) {
     bands: st.presets.map((p) => [p, inside.filter((e) => p.start_hz <= e.f && e.f <= p.stop_hz)]).filter(([, g]) => g.length)
       .map(([p, g]) => ({ key: `band:${p.start_hz}-${p.stop_hz}`, label: p.label, count: g.length, duration: dur(g) })).sort((a, b) => b.count - a.count),
   };
+}
+
+function statsCsv(q) {
+  const s = stats(q);
+  const sum = s.summary, prev = sum.prev;
+  const pct = (cur, bef) => (bef ? String(Math.round((cur / bef - 1) * 100)) : '');
+  const day = q.get('day') || '', days = +(q.get('days') || 0);
+  let since = q.get('since') || '', until = q.get('until') || '';
+  if (since && until && since > until) [since, until] = [until, since];
+  const periodKey = day || (since || until ? `${since}..${until}` : (days ? `${days}d` : 'all'));
+  const periodLabel = sum.from || sum.to ? `${sum.from || ''}..${sum.to || ''}` : '';
+  const needle = (q.get('q') || '').trim().toLowerCase(), onlyNew = q.get('only_new') === '1';
+  const rows = [['section', 'key', 'label', 'count', 'previous_count', 'change_pct', 'new', 'duration_s', 'quality', 'last_heard']];
+  rows.push(['summary', periodKey, csvSafe(periodLabel), sum.count, prev ? prev.count : '', prev ? pct(sum.count, prev.count) : '', sum.new, sum.duration.toFixed(1), sum.quality.toFixed(1), sum.to || '']);
+  if (!needle && !onlyNew) for (const b of s.bands) rows.push(['band', b.key, csvSafe(b.label), b.count, '', '', '', b.duration.toFixed(1), '', '']);
+  for (const f of s.frequencies) {
+    if (onlyNew && !f.new) continue;
+    const fl = f.freq_hz === 0 ? 'manual' : (f.freq_hz % 100 ? (f.freq_hz / 1e6).toFixed(5) : (f.freq_hz / 1e6).toFixed(4));
+    if (needle && !`${fl} ${f.name || ''}`.toLowerCase().includes(needle)) continue;
+    rows.push(['frequency', fl, csvSafe(f.name || ''), f.count, f.prev !== null ? f.prev : '', f.prev !== null ? pct(f.count, f.prev) : '', f.new ? '1' : '0', f.duration.toFixed(1), f.quality.toFixed(1), f.last]);
+  }
+  if (!needle && !onlyNew) for (const [k, n, d] of s.timeline) rows.push(['timeline', k, s.unit, n, '', '', '', d.toFixed(1), '', '']);
+  return csvResponse(rows, 'falconsdr-demo-stats.csv');
 }
 
 // The recording's audio, rebuilt from its clips (nothing is stored).
@@ -925,14 +1003,27 @@ function live(since = Infinity) {
   if (primary) lvl = onAir(primary.src) ? primary.lvl : lvl;  // the hold after a transmission shows the noise
   else if (w) for (const { src, ch } of w.matches) if (onAir(src)) lvl = Math.max(lvl, level(src, ch));
   const d = new Date();
+  const holdInfo = (x) => {
+    if (!x) return { window_count: 0, paused_windows: 0, paused_labels: [] };
+    const total = x.windows.length;
+    if (!x.hold || total <= 1) return { window_count: total, paused_windows: 0, paused_labels: [] };
+    const cur = x.windows[x.win];
+    const skipped = x.windows.filter((W) => W !== cur);
+    const labels = [...new Set(skipped.map((W) => (W.band && W.band.label) || tr('Memory List')))];
+    return { window_count: total, paused_windows: skipped.length, paused_labels: labels };
+  };
+  const hi = holdInfo(T);
   return {
     state: simState(), level: Math.round(lvl * 10) / 10,
     frequencies: sim.running ? (slots.length ? slots.map((s) => [s.f, nameOf(s.f)]) : w ? placeholder(w) : []) : [],
     recording: slots.some((s) => s.rec), manual_recording: !!sim.manual, raw_iq: sim.rawIq, hold: sim.tuners.some((x) => x.hold),
+    spectrum_receiver: sim.running && T ? sim.tuners.indexOf(T) : 0,
+    window_count: hi.window_count, paused_windows: hi.paused_windows, paused_labels: hi.paused_labels,
+    nothing_to_scan: sim.running && !sim.tuners.some((x) => x.windows.length) ? (st.config.bands.some((b) => b.enabled) || st.channels.some((c) => c.enabled) ? 'blacklist' : 'empty') : '',
     ...(sim.running && sim.tuners.length > 1 ? { dongles: sim.tuners.map((x) => {
       const own = slots.filter((s) => s.tuner === x);
       const W = x.windows[x.win];
-      return { state: x.state, frequencies: own.length ? own.map((s) => [s.f, nameOf(s.f)]) : W ? placeholder(W) : [] };
+      return { state: x.state, frequencies: own.length ? own.map((s) => [s.f, nameOf(s.f)]) : W ? placeholder(W) : [], hold: !!x.hold, ...holdInfo(x) };
     }) } : {}),
     cycle_time: sim.running && T ? T.cycle : null, gain_range: (DEVICES.find((d) => d.driver === st.config.device.driver) || DEVICES[0]).gain, running: sim.running, stopping: false,
     solo_band: sim.solo, schedule_active: activeIndices(st.config), uncovered: uncovered(), clock: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
@@ -1201,14 +1292,16 @@ function axRecord(e) {
     if (batt !== undefined && batt !== null) s.batt = batt ? 1 : 0;
   }
 }
-function axSnapshot(days) {
-  const now = Date.now() / 1000, since = days ? now - days * 86400 : 0;
+function axSnapshot(days, sinceOpt = null, untilOpt = null) {
+  const now = Date.now() / 1000;
+  const lo = sinceOpt !== null ? sinceOpt : (days ? now - days * 86400 : 0);
+  const hi = untilOpt !== null ? untilOpt : Infinity;
   const out = {};
   const dayOf = (h) => new Date(h * 1000).toISOString().slice(0, 10);
   const available = new Set();
   for (const hour of [...ax.hours.keys()].sort((a, b) => a - b)) {
     available.add(dayOf(hour));
-    if (hour + 3600 <= since) continue;
+    if (hour + 3600 <= lo || hour >= hi) continue;
     for (const [addon, b] of Object.entries(ax.hours.get(hour))) {
       const a = (out[addon] ||= { n: 0, link: 0, last: 0, timeline: [], who: {}, freq: {}, lvl: {}, labels: {}, types: {}, pos: 0, farthest: null, sensors: {} });
       a.n += b.n; a.link += b.link; a.last = Math.max(a.last, b.last); a.pos += b.pos;
@@ -1668,16 +1761,50 @@ function axPreview(raw) {
   return { available: true, hours: 24, events: hist.length, matched, sent: rule.delivery === 'now' ? sent : 0, examples: examples.slice(-5).reverse() };
 }
 
+function axStatsCsv(q) {
+  const days = +(q.get('days') || 7);
+  const since = q.get('since') ? +q.get('since') : null;
+  const until = q.get('until') ? +q.get('until') : null;
+  const addon = q.get('addon') || '';
+  const utc = q.get('utc') === '1';
+  const snap = axSnapshot(days, since, until);
+  const chosen = addon ? (snap.addons[addon] ? { [addon]: snap.addons[addon] } : {}) : snap.addons;
+  const hourly = (since !== null && until !== null && Math.abs(until - since) <= 2 * 86400) || (since === null && until === null && days > 0 && days <= 2);
+  const fmtTs = (ts) => fmtCsvTs(ts ? ts * 1000 : 0, utc);
+  const slotKey = (hr) => {
+    const full = fmtCsvTs(hr * 1000, utc);
+    return hourly ? `${full.slice(0, 10)}T${full.slice(11, 13)}` : full.slice(0, 10);
+  };
+  const rows = [['addon', 'section', 'key', 'label', 'count', 'unit', 'min', 'avg', 'max', 'delta', 'changes', 'last_heard']];
+  for (const aid of Object.keys(chosen).sort()) {
+    const a = chosen[aid];
+    rows.push([aid, 'summary', 'total', '', a.n, '', '', '', '', '', '', fmtTs(a.last)]);
+    if (a.link) rows.push([aid, 'summary', 'link', '', a.link, '', '', '', '', '', '', '']);
+    if (a.distinct) rows.push([aid, 'summary', 'distinct', '', a.distinct, '', '', '', '', '', '', '']);
+    const buckets = new Map();
+    for (const [hr, n] of a.timeline) { const k = slotKey(hr); buckets.set(k, (buckets.get(k) || 0) + n); }
+    for (const k of [...buckets.keys()].sort()) rows.push([aid, 'timeline', k, hourly ? 'hour' : 'day', buckets.get(k), '', '', '', '', '', '', '']);
+    for (const [hz, n, lvl] of a.freq) rows.push([aid, 'frequency', (hz / 1e6).toFixed(4), lvl !== null ? `${lvl} dB` : '', n, 'MHz', '', '', '', '', '', '']);
+    for (const [nm, c, last] of a.who) rows.push([aid, 'who', csvSafe(nm), '', c, '', '', '', '', '', '', fmtTs(last)]);
+    for (const s of a.sensors) rows.push([aid, 'sensor', csvSafe(s.device), csvSafe(s.label || s.category), s.n, csvSafe(s.unit), s.vmin ?? '', s.vavg ?? '', s.vmax ?? '', s.vdelta ?? '', s.changes, fmtTs(s.last)]);
+  }
+  return csvResponse(rows, addon ? `falconsdr-demo-addon-stats-${addon}.csv` : 'falconsdr-demo-addon-stats.csv');
+}
+
 // What every receiver does now, for the Schedule page.
 function axScheduleNow() {
   const c = st.config;
   if (!c.schedule.enabled) return [];
   const devs = 1 + (c.device.extra_devices || []).length;
   const idx = activeIndices(c);
-  const names = idx.map((i) => c.schedule.entries[i].name || `${c.schedule.entries[i].start}–${c.schedule.entries[i].end}`);
+  const entries = idx.map((i) => c.schedule.entries[i]).filter(Boolean);
+  const names = entries.map((e) => e.name || `${e.start}–${e.end}`);
+  const decoders = [...new Set(entries.flatMap((e) => e.decoders || []))];
+  const bands = c.bands.filter((b) => b.enabled).map((b) => b.label);
   return Array.from({ length: devs }, (_, k) => {
     const addon = ax.running && k === 0 ? ax.running : '';
-    return { receiver: k, addon, by_schedule: !!(addon && ax.byTimer), scanning: !addon, memory: !addon && !!c.memory_list_enabled, bands: addon ? [] : c.bands.filter((b) => b.enabled).map((b) => b.label), entries: names };
+    const memory = !addon && !!c.memory_list_enabled;
+    return { receiver: k, addon, by_schedule: !!(addon && ax.byTimer), scanning: !addon && !!(bands.length || memory || decoders.length), memory, decoders: addon ? [] : decoders, bands: addon ? [] : bands, entries: names };
   });
 }
 
@@ -1759,8 +1886,19 @@ const ROUTES = {
   'POST /api/scanner/blacklist': () => { skip(true); return live(); },
   'POST /api/scanner/hold': async (req) => {
     if (!sim.running) throw new Error(tr('Scanner is not running'));
-    const on = !!(await body(req)).enabled;
-    if (on) { const T = shownTuner(); if (T) T.hold = true; } else sim.tuners.forEach((T) => { T.hold = false; });  // like the app
+    const b = await body(req), on = !!b.enabled, auto = !!b.auto;
+    const target = b.receiver !== undefined && b.receiver !== null ? sim.tuners[+b.receiver] : shownTuner();
+    if (on) {
+      if (target) {
+        if (!target.hold) target.holdAuto = auto;
+        else if (!auto) target.holdAuto = false;
+        target.hold = true;
+      }
+    } else if (b.receiver !== undefined && b.receiver !== null) {
+      if (target && (!auto || target.holdAuto)) { target.hold = false; target.holdAuto = false; }
+    } else {
+      sim.tuners.forEach((T) => { T.hold = false; T.holdAuto = false; });
+    }
     return live();
   },
   'POST /api/scanner/manual_record': async (req) => {
@@ -1787,7 +1925,8 @@ const ROUTES = {
   },
   'GET /api/addons': () => axResponse(),
   'GET /api/addons/events': (req, q) => ({ events: axSince(+(q.get('since') || 0), q.get('addon') || '') }),
-  'GET /api/addons/stats': (req, q) => axSnapshot(+(q.get('days') || 7)),
+  'GET /api/addons/stats': (req, q) => axSnapshot(+(q.get('days') || 7), q.get('since') ? +q.get('since') : null, q.get('until') ? +q.get('until') : null),
+  'GET /api/addons/stats/csv': (req, q) => axStatsCsv(q),
   'GET /api/addons/protocols': () => ({ protocols: AX_PROTOCOLS }),
   'GET /api/addons/wmbus-drivers': () => ({ drivers: [{ name: 'auto', type: 'AutoMeter' }, { name: 'apator162', type: 'WaterMeter' }, { name: 'izar', type: 'WaterMeter' }] }),
   'GET /api/addons/metrics': () => ({ metrics: FX.addons.metrics }),
@@ -1869,7 +2008,16 @@ const ROUTES = {
   'GET /api/library/ids': (req, q) => select(q).map((e) => e.id),
   'GET /api/library/item': (req, q) => { const e = st.library.find((x) => x.id === q.get('id')); if (!e) throw new Error('No such recording'); return item(e, names()); },
   'GET /api/library/facets': () => facets(),
+  'GET /api/library/csv': (req, q) => libraryCsv(q),
   'GET /api/library/stats': (req, q) => stats(q),
+  'GET /api/library/stats/csv': (req, q) => statsCsv(q),
+  'POST /api/library/note': async (req) => {
+    const b = await body(req), e = st.library.find((x) => x.id === b.id);
+    if (!e) throw new Error('No such recording');
+    e.note = String(b.note || '').slice(0, 500);
+    save();
+    return { ok: true, note: e.note };
+  },
   'GET /api/library/storage': () => {
     const lib = st.library;
     return {
