@@ -80,7 +80,13 @@ export function listenView(root) {
   const blBtn = h('button', { onclick: () => command('blacklist'), title: t('Leave it and never stop on it again (adds it to the blacklist)') }, icon('ban'), t('Skip + blacklist'));
   const holdBtn = h('button', { onclick: () => {
     const next = !(S.live && S.live.hold);
-    if (!next && S.tapHeldReceiver !== null) S.tapHeldReceiver = null;
+    if (!next) {
+      if (liveAudio.tap) liveAudio.setTap(null);
+      S.tapHeldReceiver = null;
+      lastSpectrumBarKey = '';
+      renderSpectrumBar();
+      spectrum.redraw();
+    }
     command('hold', { enabled: next });
   }, title: t('Stay on this frequency - the scanner stops moving on') }, icon('pause'), t('Hold'));
   const recBtn = h('button.recbtn', { onclick: () => toggleManualRecord(), title: t('Continuous recording of what you hear, including silence') }, icon('record'), t('Record'));
@@ -241,6 +247,7 @@ export function listenView(root) {
     } else {
       S.tapHeldReceiver = null;
     }
+    lastSpectrumBarKey = '';
     renderSpectrumBar();
     spectrum.redraw();
   }
@@ -325,9 +332,7 @@ export function listenView(root) {
         ? t('Holding this window — not scanning: {what} ({n} other windows)', { what, n: pausedWin })
         : t('Holding this window — not scanning {n} other windows', { n: pausedWin });
       parts.push(h('div.row.wrap.small', { style: { width: '100%' } },
-        h('span.muted', msg),
-        !tap ? h('span.spacer') : null,
-        !tap ? h('button.ghost.small', { onclick: () => command('hold', { enabled: false, receiver: viewed }) }, t('Resume scanning')) : null));
+        h('span.muted', msg)));
     }
     mount(spectrumBar, h('div.col', { style: { gap: '6px', width: '100%' } }, ...parts));
   }
@@ -986,6 +991,18 @@ function spectrumPainter(canvas, axis, tip, { lookup, onClick, getTapFreq }) {
     ctx.strokeStyle = 'rgba(120,140,180,.12)';
     ctx.lineWidth = 1;
     for (let g = Math.ceil(lo / 10) * 10; g < hi; g += 10) { ctx.beginPath(); ctx.moveTo(0, y(g)); ctx.lineTo(W, y(g)); ctx.stroke(); }
+    // clicked/monitored frequency guide behind the spectrum so narrow AM peaks stay unobstructed
+    const tapFreq = getTapFreq ? getTapFreq() : null;
+    const tx = (tapFreq !== null && sp.f1 > sp.f0 && tapFreq >= sp.f0 && tapFreq <= sp.f1)
+      ? ((tapFreq - sp.f0) / (sp.f1 - sp.f0)) * W : null;
+    if (tx !== null) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(52,211,153,.35)';
+      ctx.lineWidth = 1.2 * dpr;
+      ctx.setLineDash([3 * dpr, 3 * dpr]);
+      ctx.beginPath(); ctx.moveTo(tx, 0); ctx.lineTo(tx, SH); ctx.stroke();
+      ctx.restore();
+    }
     // spectrum fill + line
     const accent = sp.custom ? '#c084fc' : '#38bdf8';
     const grad = ctx.createLinearGradient(0, 0, 0, SH);
@@ -1020,13 +1037,18 @@ function spectrumPainter(canvas, axis, tip, { lookup, onClick, getTapFreq }) {
       for (let k = 0; k < Math.max(1, Math.round(dpr)); k++) wctx.putImageData(row, 0, k);
     }
     ctx.drawImage(water, 0, SH);
-    // clicked/monitored frequency marker
-    const tapFreq = getTapFreq ? getTapFreq() : null;
-    if (tapFreq !== null && sp.f1 > sp.f0 && tapFreq >= sp.f0 && tapFreq <= sp.f1) {
-      const tx = ((tapFreq - sp.f0) / (sp.f1 - sp.f0)) * W;
-      ctx.strokeStyle = '#34d399';
-      ctx.lineWidth = 1.8 * dpr;
-      ctx.beginPath(); ctx.moveTo(tx, 0); ctx.lineTo(tx, canvas.height); ctx.stroke();
+    // clicked/monitored frequency edge ticks + faint waterfall guide (signal curve stays clear above)
+    if (tx !== null) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(52,211,153,.28)';
+      ctx.lineWidth = 1 * dpr;
+      ctx.setLineDash([3 * dpr, 4 * dpr]);
+      ctx.beginPath(); ctx.moveTo(tx, SH); ctx.lineTo(tx, canvas.height); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#34d399';
+      ctx.beginPath(); ctx.moveTo(tx - 4.5 * dpr, 0); ctx.lineTo(tx + 4.5 * dpr, 0); ctx.lineTo(tx, 6.5 * dpr); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(tx - 4.5 * dpr, canvas.height); ctx.lineTo(tx + 4.5 * dpr, canvas.height); ctx.lineTo(tx, canvas.height - 6.5 * dpr); ctx.closePath(); ctx.fill();
+      ctx.restore();
     }
     // hover crosshair
     if (hoverFrac !== null) {
