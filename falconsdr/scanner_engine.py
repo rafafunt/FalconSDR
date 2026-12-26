@@ -214,24 +214,29 @@ class _WeightedScheduler:
         return best
 
 
-def _raster(band_lo: int, start: float, end: float, step_hz: int) -> list[int]:
+def _raster(band_lo: int, start: float, end: float, step_hz: int, limit: int = 0) -> tuple[list[int], int]:
     """The band's channel raster (band_lo + k * step) inside [start, end].
     Always anchored at the band's own start, never at a window edge (that
     once put channels at arbitrary offsets - e.g. 131.3996 instead of
     131.400), and step 8333/8334 means the airband's 8.33 kHz raster,
-    i.e. exactly 25000/3 Hz (an integer 8333 drifted 416 Hz by 131.4 MHz)."""
+    i.e. exactly 25000/3 Hz (an integer 8333 drifted 416 Hz by 131.4 MHz).
+    With a ``limit`` only every n-th channel is listed (never all of them first: 118-137 MHz at 1 Hz took 1.2 GB).
+    Returns the channels and how many there are in all."""
     step = 25000 / 3 if step_hz in (8333, 8334) else float(max(1, step_hz))
     k0 = max(0, math.ceil((start - band_lo) / step - 1e-9))
     k1 = math.floor((end - band_lo) / step + 1e-9)
-    return [int(round(band_lo + k * step)) for k in range(k0, k1 + 1)]
+    total = max(0, k1 + 1 - k0)
+    every = -(-total // limit) if limit and total > limit else 1
+    return [int(round(band_lo + k * step)) for k in range(k0, k1 + 1, every)], total
 
 
-def _band_grid(vr: VfoRangeConfig) -> tuple[list[int], Modulation]:
-    """The full list of channel frequencies a band/range sweeps at its own
-    step, plus the single modulation it demodulates all of them with."""
+def _band_grid(vr: VfoRangeConfig) -> tuple[list[int], Modulation, int]:
+    """The channel frequencies a band/range sweeps at its own step (thinned to MAX_VFO_CHANNELS), the single
+    modulation it demodulates all of them with, and how many channels there would be without the thinning."""
     lo, hi = min(vr.start_hz, vr.stop_hz), max(vr.start_hz, vr.stop_hz)
     band_mod = Modulation(vr.modulation) if vr.modulation in Modulation._value2member_map_ else Modulation.AM
-    return _raster(lo, lo, hi, vr.step_hz) or [lo], band_mod
+    freqs, total = _raster(lo, lo, hi, vr.step_hz, limit=MAX_VFO_CHANNELS)
+    return freqs or [lo], band_mod, total
 
 
 def _overlapping_band(freqs: list[int], bands: list[VfoRangeConfig]) -> VfoRangeConfig | None:
@@ -271,7 +276,7 @@ def _wide_anchor_windows(freqs: list[int], band: VfoRangeConfig, sample_rate: fl
             win_end = min(hi_band, anchor_hi + capture_bw * 0.1)
             win_start = max(lo_band, win_end - capture_bw)
             win_end = min(hi_band, win_start + capture_bw)
-        grid = _raster(lo_band, win_start, win_end, band.step_hz)
+        grid = _raster(lo_band, win_start, win_end, band.step_hz, limit=MAX_VFO_CHANNELS)[0]
         for f in freqs:
             if f not in grid:
                 grid.append(f)
@@ -1363,13 +1368,11 @@ class ScannerEngine(threading.Thread):
         # -- priority range-lanes: weighted bands, each sweeping its own
         # grid in its own internal rotation across turns. -------------------
         for vr in weighted_bands:
-            freqs, band_mod = _band_grid(vr)
-            if len(freqs) > MAX_VFO_CHANNELS:
-                keep_every = -(-len(freqs) // MAX_VFO_CHANNELS)
-                freqs = freqs[::keep_every]
+            freqs, band_mod, total = _band_grid(vr)
+            if total > len(freqs):
                 self.signals.log.emit(
                     tr("Too many channels in band \"{label}\" ({count}) - thinned every {every}.").format(
-                        label=vr.label, count=len(freqs) * keep_every, every=keep_every,
+                        label=vr.label, count=total, every=-(-total // MAX_VFO_CHANNELS),
                     )
                 )
             for f in freqs:
@@ -1397,13 +1400,11 @@ class ScannerEngine(threading.Thread):
                 _claim(c.freq_hz, float(c.bandwidth_hz) if c.bandwidth_hz else mem_bw, c.modulation, c.name, c.weight)
             default_freqs.append(c.freq_hz)
         for vr in plain_bands:
-            freqs, band_mod = _band_grid(vr)
-            if len(freqs) > MAX_VFO_CHANNELS:
-                keep_every = -(-len(freqs) // MAX_VFO_CHANNELS)
-                freqs = freqs[::keep_every]
+            freqs, band_mod, total = _band_grid(vr)
+            if total > len(freqs):
                 self.signals.log.emit(
                     tr("Too many channels in band \"{label}\" ({count}) - thinned every {every}.").format(
-                        label=vr.label, count=len(freqs) * keep_every, every=keep_every,
+                        label=vr.label, count=total, every=-(-total // MAX_VFO_CHANNELS),
                     )
                 )
             for f in freqs:

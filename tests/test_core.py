@@ -3024,6 +3024,19 @@ class MergePatchTest(unittest.TestCase):
             ctl.patch_config({"trigger_level_dbfs": -10.0, "default_blacklist_margin_hz": "abc"})
         self.assertEqual((ctl.config.trigger_level_dbfs, ctl.config.default_blacklist_margin_hz), before)
 
+    def test_a_band_without_a_step_is_refused_and_a_tiny_one_is_thinned(self) -> None:
+        from falconsdr.scanner_engine import MAX_VFO_CHANNELS, _band_grid
+        ctl = self._ctl()
+        band = {"start_hz": 118_000_000, "stop_hz": 137_000_000, "step_hz": 0}
+        with self.assertRaises(ValueError):
+            ctl.patch_config({"bands": [band]})
+        ctl.patch_config({"bands": [{**band, "stop_hz": band["start_hz"]}]})      # a single frequency has no step
+        began = time.monotonic()
+        freqs, _mod, total = _band_grid(VfoRangeConfig(**{**band, "step_hz": 1}))
+        self.assertLess(time.monotonic() - began, 0.5)
+        self.assertEqual((total, freqs[0]), (19_000_001, 118_000_000))
+        self.assertLessEqual(len(freqs), MAX_VFO_CHANNELS)
+
     def test_solo_of_a_band_that_does_not_exist_is_refused(self) -> None:
         ctl = self._ctl()
         with self.assertRaises(ValueError):

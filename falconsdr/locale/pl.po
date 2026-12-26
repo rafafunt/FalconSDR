@@ -5522,3 +5522,6 @@ msgstr "Plik ustawień był uszkodzony (zachowany jako config.json.bad) i nie ma
 
 msgid "The settings of this receiver were lost, and its password with them. Open this page on the receiver itself (http://127.0.0.1:{port}) and set the password again in Settings → Access."
 msgstr "Ustawienia tego odbiornika przepadły, a z nimi hasło. Otwórz tę stronę na samym odbiorniku (http://127.0.0.1:{port}) i ustaw hasło ponownie w Ustawienia → Dostęp."
+
+msgid "The step must be greater than 0."
+msgstr "Krok musi być większy od 0."

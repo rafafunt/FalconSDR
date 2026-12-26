@@ -91,7 +91,17 @@ export async function askSingleFrequency() {
 // Name/range/modulation/weight plus the per-band overrides of the global settings.
 export function bandEditor(b, save, rerender) {
   const single = b.start_hz === b.stop_hz;
-  const num = (label, value, onchange, attrs = {}) => h('label.field', label, h('input', { type: 'number', value, step: 'any', ...attrs, onchange: (e) => { onchange(+e.target.value); save(); } }));
+  // An emptied field is not a zero: put the last value back (a step of 0 made the server list millions of channels).
+  const num = (label, value, onchange, attrs = {}) => {
+    let last = value;
+    return h('label.field', label, h('input', { type: 'number', value, step: 'any', ...attrs, onchange: (e) => {
+      const v = +e.target.value;
+      if (e.target.value === '' || !(attrs.min === undefined ? v > 0 : v >= attrs.min)) { e.target.value = last; return; }
+      last = e.target.value;
+      onchange(v);
+      save();
+    } }));
+  };
   const fields = h('div.band-edit',
     h('label.field', t('Name'), h('input', { value: b.label, onchange: (e) => { b.label = e.target.value; save(); rerender(); } })),
     single

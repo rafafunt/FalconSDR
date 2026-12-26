@@ -998,7 +998,10 @@ class Controller:
         if isinstance(patch.get("addons"), dict):
             for locked in ("paths", "extra_args", "options"):    # validated / masked only via /api/addons/configure
                 patch["addons"].pop(locked, None)
-        merge_patch(copy.deepcopy(self.config), patch)  # rejects a bad value before anything is applied
+        trial = copy.deepcopy(self.config)
+        merge_patch(trial, patch)  # rejects a bad value before anything is applied
+        if "bands" in patch and any(b.step_hz <= 0 and b.start_hz != b.stop_hz for b in trial.bands):
+            raise ValueError(i18n.tr("The step must be greater than 0."))
         merge_patch(self.config, patch)
         # An emptied folder field would otherwise mean "the current directory".
         self.config.recording.output_dir = self.config.recording.output_dir.strip() or DEFAULT_RECORDINGS_DIR
