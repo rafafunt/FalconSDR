@@ -284,8 +284,8 @@ Gotchas 1, 2 and 26 are retired (Qt UI, PortAudio playback) and their numbers ar
 27. **Three gain modes (`DeviceConfig.gain_mode`): `"manual"`, `"auto"` (tuner hardware AGC) and `"sw_auto"` = `SoftwareAgc`
     (`agc.py`, the default).** Hardware AGC can overdrive the ADC, so `sw_auto` sends explicit manual values from the IQ
     peak (target ~-6 dBFS, +-3 dB dead zone, >=1 s between steps) using a peak smoothed over ~1 s (`SMOOTH_TAU_S`). During a
-    transmission the dead zone is 12 dB; a peak >= 0.97 of full scale is acted on unsmoothed, every 0.25 s. Each step
-    calls `Demodulator.notify_rf_gain_change` and clears `level_history` (else `_detect_reflections()` reads the common dB
+    transmission the dead zone is 12 dB; a peak >= 0.97 of full scale is acted on unsmoothed, every 0.25 s. Each step, once it
+    reaches the IQ (1-2 blocks later, `_gain_step_landed`), calls `Demodulator.notify_rf_gain_change` and clears `level_history` (else `_detect_reflections()` reads the common dB
     shift as correlation and discards a real signal; rejected files are renamed `*.rejected`, never deleted). Full text: `docs/gotchas/27.md`.
 28. **`_service_active_slots()` processes the primary slot (the only one
     that reaches the live speaker) synchronously, first** — before any

@@ -356,6 +356,7 @@ class _MonitorTap:
 
 _SQUELCH_HANG_S = 0.3        # 9 of 10 dips measured in recordings were shorter
 _SQUELCH_FM_DROP_DB = 6.0
+_GAIN_STEP_MAX_BLOCKS = 4
 
 
 class _Slot:
@@ -613,6 +614,8 @@ class ScannerEngine(threading.Thread):
         self._failed_antennas: set[str] = set()
         # Only while the effective gain mode is "sw_auto" (agc.py).
         self._software_agc: SoftwareAgc | None = None
+        # A gain step on its way: [linear factor, its dB, level before it, blocks to wait at most] (_gain_step_landed()).
+        self._gain_step: list[float] | None = None
         self._plans: list = []
         self.addons = None   # the Controller's AddonManager (decoders for claimed channels); None in tests
         self._had_real_hardware = False
@@ -1587,7 +1590,12 @@ class ScannerEngine(threading.Thread):
         """Steps the SoftwareAgc from this tick's IQ peak; no-op unless "sw_auto"."""
         if self._software_agc is None or iq.size == 0:
             return
-        peak = float(np.max(np.abs(iq)))
+        mag = np.abs(iq)
+        level_db = 20.0 * math.log10(float(np.sqrt(np.mean(mag * mag))) + 1e-9)
+        if self._gain_step is not None:
+            if not self._gain_step_landed(level_db):
+                return
+        peak = float(np.max(mag))
         old_gain_db = self._software_agc.gain_db
         # Somebody is talking: only clipping or a really wrong level is worth a step now, the rest waits for the pause.
         busy = bool(self._taps) or any(s.linger_deadline is None for s in self._slots.values())
@@ -1595,19 +1603,30 @@ class ScannerEngine(threading.Thread):
         if new_gain is not None:
             self._backend.set_gain("manual", new_gain)
             self._applied_gain_db = new_gain
-            # Pre-scale each slot's output AGC so the step isn't heard.
-            factor = 10.0 ** ((new_gain - old_gain_db) / 20.0)
-            for slot in self._slots.values():
-                slot.demod.notify_rf_gain_change(factor)
-                # A gain step moves every channel's dB level together -
-                # left in the history it reads as "correlated" to
-                # _detect_reflections() and got real signals discarded.
-                slot.level_history.clear()
-            if self._taps:
-                with self._tap_lock:
-                    tap_list = list(self._taps.values())
-                for tap in tap_list:
-                    tap.demod.notify_rf_gain_change(factor)
+            step_db = new_gain - old_gain_db
+            self._gain_step = [10.0 ** (step_db / 20.0), step_db, level_db, _GAIN_STEP_MAX_BLOCKS]
+
+    def _gain_step_landed(self, level_db: float) -> bool:
+        """The stream runs on through a gain step, so one or two more blocks at the old gain come first (measured: 30-60 ms).
+        Once the level has moved, pre-scales each slot's output AGC so the step isn't heard."""
+        factor, step_db, before_db, left = self._gain_step
+        moved = level_db - before_db
+        if abs(moved - step_db) >= abs(moved) and left > 1:
+            self._gain_step[3] -= 1
+            return False
+        self._gain_step = None
+        for slot in self._slots.values():
+            slot.demod.notify_rf_gain_change(factor)
+            # A gain step moves every channel's dB level together -
+            # left in the history it reads as "correlated" to
+            # _detect_reflections() and got real signals discarded.
+            slot.level_history.clear()
+        if self._taps:
+            with self._tap_lock:
+                tap_list = list(self._taps.values())
+            for tap in tap_list:
+                tap.demod.notify_rf_gain_change(factor)
+        return True
 
     def _schedule_plan(self) -> "schedule.Plan":
         """This receiver's plan now (schedule.assignments): what it scans, who it splits that with, or the add-on

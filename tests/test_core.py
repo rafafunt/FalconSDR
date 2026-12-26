@@ -1523,6 +1523,31 @@ class SoftwareAgcTest(unittest.TestCase):
         self.assertLess(steps[2], 0.7)
 
 
+class GainStepLandingTest(unittest.TestCase):
+    def test_the_audio_is_rescaled_when_the_new_gain_arrives_not_before(self) -> None:
+        from types import SimpleNamespace
+        import numpy as np
+        from falconsdr.scanner_engine import ScannerEngine
+        for old_blocks, told_after in ((0, 1), (2, 3), (9, 4)):       # 9: the level never moves - told anyway
+            with self.subTest(old_blocks=old_blocks):
+                told, steps = [], iter([24.0])
+                slot = SimpleNamespace(linger_deadline=None, level_history=[1], demod=SimpleNamespace(notify_rf_gain_change=told.append))
+                engine = SimpleNamespace(_software_agc=SimpleNamespace(gain_db=30.0, step=lambda *a: next(steps, None)), _slots={1: slot}, _taps={}, _gain_step=None,
+                                         _backend=SimpleNamespace(gain_range_db=(0, 50), set_gain=lambda *a: None), _applied_gain_db=30.0)
+                engine._gain_step_landed = lambda level: ScannerEngine._gain_step_landed(engine, level)
+                block = lambda amp: np.full(100, amp, np.complex64)
+                ScannerEngine._maybe_run_software_agc(engine, block(0.9))
+                self.assertEqual(told, [])
+                when = []
+                for i in range(6):
+                    ScannerEngine._maybe_run_software_agc(engine, block(0.9 if i < old_blocks else 0.45))
+                    when.append(len(told))
+                self.assertEqual(when.index(1) + 1, told_after)
+                self.assertEqual(len(told), 1)
+                self.assertAlmostEqual(told[0], 0.501, places=3)
+                self.assertEqual(slot.level_history, [])
+
+
 class SquelchHangTest(unittest.TestCase):
     def _muted(self, modulation, levels):
         from types import SimpleNamespace
