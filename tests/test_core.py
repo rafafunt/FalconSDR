@@ -2859,6 +2859,22 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(status, 401)
         self.assertGreaterEqual(elapsed, 0.3)  # asked for 0.4; Windows timers are coarse and sleep() can return early
 
+    def test_the_settings_page_never_gets_another_servers_password(self) -> None:
+        from falconsdr.controller import Controller
+        from falconsdr.web.server import App, serve
+        cfg = AppConfig()
+        cfg.recording.output_dir = tempfile.mkdtemp(dir=_HOME)
+        cfg.access_token, cfg.remote_receiver.token = "own-password", "other-password"
+        ctl = Controller(cfg)
+        self.addCleanup(ctl.shutdown)
+        httpd = serve(App(cfg, ctl, "", "server"), "127.0.0.1", 0)
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        with urlopen(f"http://127.0.0.1:{httpd.server_address[1]}/api/settings", timeout=10) as r:
+            text = r.read().decode()
+        self.assertNotIn("other-password", text)
+        self.assertNotIn("own-password", text)
+
     def test_after_lost_settings_only_this_computer_gets_in(self) -> None:
         cfg = AppConfig(local_only=True)
         url = self._serve("server", "", cfg)

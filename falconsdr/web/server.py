@@ -367,6 +367,7 @@ def make_handler(app: App):
             }
             data["mode"] = app.mode
             data["config"].pop("access_token", None)
+            data["config"].pop("remote_receiver", None)   # the password of the server this computer once worked for
             data["config"].pop("notify", None)       # secrets: /api/notify serves it masked
             wmb_opts = ((data["config"].get("addons") or {}).get("options") or {}).get("wmbusmeters")
             if isinstance(wmb_opts, dict):
