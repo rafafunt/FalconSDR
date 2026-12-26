@@ -169,7 +169,8 @@ export function listenView(root) {
       h('div.chan-bar', h('div', { style: { width: `${Math.max(3, 100 * c.n / top)}%` } })),
       h('span.small.muted', { style: { minWidth: '90px', textAlign: 'right' } }, c.levels ? `${c.n} · ${(c.sum / c.levels).toFixed(0)} dB` : String(c.n)))));
     const running = (live.addons || []).map((a) => names[a.id] || a.id);
-    mount(addonTitle, h('span.chip.good.live', h('span.dot'), running.length > 1 ? t('{name} are using receivers', { name: running.join(', ') }) : t('{name} is using the receiver', { name: names[live.addon] || live.addon })),
+    const lost = (live.addons || []).filter((a) => a.waiting).map((a) => names[a.id] || a.id);
+    mount(addonTitle, lost.length ? h('span.chip.warn', t('{name}: receiver disconnected - it goes on when it is back', { name: lost.join(', ') })) : h('span.chip.good.live', h('span.dot'), running.length > 1 ? t('{name} are using receivers', { name: running.join(', ') }) : t('{name} is using the receiver', { name: names[live.addon] || live.addon })),
       h('span.faint.small', t('running for {time}', { time: clock })), h('span.spacer'),
       h('span.faint.small', t('{n} messages decoded', { n: addonSeen.length })));
     const tun = live.addon_tuning;

@@ -349,7 +349,7 @@ export function decodersCard(box) {
     const status = [
       external ? h('span.chip', t('separate program')) : h('span.chip', t('built in')),
       a.experimental ? h('span.chip.warn', t('experimental')) : null,
-      a.running ? h('span.chip.good.live', h('span.dot'), t('running')) : null,
+      a.waiting ? h('span.chip.warn', t('receiver disconnected - waiting')) : a.running ? h('span.chip.good.live', h('span.dot'), t('running')) : null,
       !a.installed ? h('span.chip.bad', t('not installed')) : null,
     ];
     // The switch sits with the name: it is what turns this add-on on (external programs are started with Start).

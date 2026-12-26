@@ -400,6 +400,97 @@ def _script(folder, body: str) -> str:
 
 
 @unittest.skipIf(os.name == "nt", "the stand-in program is a shebang script")
+class LostReceiverTest(unittest.TestCase):
+    """A stand-in program that ends like the real one when `here` (the "receiver") disappears."""
+
+    def _run(self, addon="rtl_433", code=3, driver="auto"):
+        from unittest import mock
+        from falconsdr.addons import manager as mgr
+        from falconsdr.config import AppConfig
+        folder = tempfile.mkdtemp(dir=_HOME)
+        here, runs = Path(folder) / "here", Path(folder) / "runs"
+        here.touch()
+        program = _script(folder, f"""import json, os, sys, time
+open({str(runs)!r}, 'a').write('x')
+print(json.dumps({{'model': 'Test', 'id': 1, 'temperature_C': 20.0}}), flush=True)
+while os.path.exists({str(here)!r}): time.sleep(0.02)
+sys.exit({code})
+""")
+        ended, events = [], []
+        m = mgr.AddonManager(AppConfig(), on_stopped=ended.append)
+        m.on_receiver = lambda event, _text, _id: events.append(event)
+        m.on_failed = lambda _id, _why: events.append("failed")
+        for name, value in (("_ESTABLISHED_S", 0.3), ("_LOST_RETRY_S", 0.05)):
+            self.enterContext(mock.patch.object(mgr, name, value))
+        self.enterContext(mock.patch.object(mgr.SoapyBackend, "_wait_for_reopen_cooldown", lambda: None))
+        self.enterContext(mock.patch.object(mgr.AddonManager, "_receiver_present", staticmethod(lambda _d: here.exists() if driver == "auto" else None)))
+        self.enterContext(mock.patch.object(m, "_runner_spec", lambda *_a: ([program], mgr.parse_rtl_433)))
+        self.enterContext(mock.patch.object(m, "program", lambda _id: program))
+        self.addCleanup(m.stop_external)
+        m.start_external(addon, {"driver": driver, "device_args": ""})
+        return m, here, (lambda: len(runs.read_text()) if runs.exists() else 0), ended, events
+
+    def _until(self, check) -> None:
+        import time
+        until = time.monotonic() + 10
+        while not check() and time.monotonic() < until:
+            time.sleep(0.02)
+        self.assertTrue(check())
+
+    def test_the_add_on_goes_on_when_its_receiver_is_plugged_in_again(self) -> None:
+        import time
+        for addon, code, driver in (("rtl_433", 3, "auto"), ("wmbusmeters", 0, "auto"), ("vdl2", 0, "auto"), ("rtl_433", 1, "hackrf_native")):
+            with self.subTest(addon=addon, driver=driver):
+                m, here, runs, ended, events = self._run(addon, code, driver)
+                self._until(lambda: runs() == 1)
+                time.sleep(0.4)
+                here.unlink()
+                self._until(lambda: m.waiting(addon))
+                time.sleep(0.3)
+                self.assertEqual((m.running_ids, ended, events), ([addon], [], ["receiver_lost"]))      # the scanner does not take the receiver
+                here.touch()
+                self._until(lambda: not m.waiting(addon))
+                self.assertEqual((m.running_ids, events), ([addon], ["receiver_lost", "receiver_back"]))
+                m.stop_external(addon)
+                self.assertEqual(m.running_ids, [])
+
+    def test_stopping_it_while_it_waits_ends_the_waiting(self) -> None:
+        import time
+        m, here, runs, _ended, _events = self._run()
+        self._until(lambda: runs() == 1)
+        time.sleep(0.4)
+        here.unlink()
+        self._until(lambda: m.waiting("rtl_433"))
+        m.stop_external("rtl_433")
+        here.touch()
+        time.sleep(0.3)
+        self.assertEqual((m.running_ids, runs()), ([], 1))
+
+    def test_a_program_that_keeps_ending_with_its_receiver_in_place_is_given_up(self) -> None:
+        import time
+        from falconsdr.addons import manager as mgr
+        m, here, runs, ended, events = self._run()
+        self._until(lambda: runs() == 1)
+        time.sleep(0.4)
+        here.unlink()
+        self._until(lambda: m.waiting("rtl_433"))
+        m._receiver_present = lambda _d: True               # plugged in, and still it ends at once
+        self._until(lambda: ended == ["rtl_433"])
+        self.assertEqual(events, ["receiver_lost", "failed"])
+        self.assertLessEqual(runs(), mgr._MAX_RESTARTS + 1)
+
+    def test_a_program_told_to_stop_after_a_while_is_finished(self) -> None:
+        import time
+        m, here, runs, ended, events = self._run(code=0)
+        m._receiver_present = lambda _d: True
+        self._until(lambda: runs() == 1)
+        time.sleep(0.4)
+        here.unlink()
+        self._until(lambda: ended == ["rtl_433"])
+        self.assertEqual((m.running_ids, events), ([], []))
+
+
+@unittest.skipIf(os.name == "nt", "the stand-in program is a shebang script")
 class BusyReceiverTest(unittest.TestCase):
     def test_a_receiver_that_is_still_busy_is_retried_and_then_works(self) -> None:
         import time

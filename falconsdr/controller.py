@@ -181,6 +181,7 @@ class Controller:
                                  probe=self._notify_probe, state_file=CONFIG_DIR / "notify_state.json")
         self.addons.hub.on_event = self.notifier.on_message
         self.addons.on_failed = lambda _id, why: self.notifier.on_system("addon_failed", why, _id)
+        self.addons.on_receiver = lambda event, text, _id: self.notifier.on_system(event, text, _id)
         self.library.on_transcript = lambda freq_hz, text, rel, status: self.notifier.on_transcript(
             freq_hz, text, str(self.library.root / rel), rel, status, lookup_freq_name(self.freq_names(), freq_hz))
         self._held: set[int] = set()            # receivers an external add-on holds (antenna_range.device_ranges reads it)
@@ -746,7 +747,7 @@ class Controller:
                 "log": [e for e in self._log if e["id"] > since_log],
                 "audio_rate": AUDIO_RATE,
                 "addon": self.addons.running_external,
-                "addons": [{"id": a, "receiver": d} for a, d in self._addon_dongles.items()],
+                "addons": [{"id": a, "receiver": d, "waiting": self.addons.waiting(a)} for a, d in self._addon_dongles.items()],
                 "addon_tuning": self.addons.live_tuning(),
                 "notify_seq": self.notifier.seq,
                 "addon_since": self.addons.started_at,

@@ -21,7 +21,7 @@ from .aprs import AprsDecoder
 from . import ham, tetra as tetra_addon
 from .events import EventHub
 from .stats import StatsStore
-from ..sdr_backend import SoapyBackend
+from ..sdr_backend import HAVE_RTLSDR_NATIVE, RtlSdrBackend, SoapyBackend
 from . import install as installer
 from .external import BIN_DIR, ExternalRunner, find_program, list_rtl433_protocols, parse_rtl_433, parse_vdl2, parse_wmbusmeters
 from .rtl433_mux import Rtl433MuxRunner, Vdl2PipeRunner, should_use_mux
@@ -29,6 +29,10 @@ from .rtl433_mux import Rtl433MuxRunner, Vdl2PipeRunner, should_use_mux
 _LOCAL_RTLSDR_DRIVERS = ("", "auto", "rtlsdr", "rtlsdr_native")
 
 _BUSY_RETRY_S = 3.0               # pause before starting a program again after "receiver busy"
+_ESTABLISHED_S = 10.0             # a program that ran this long did work: when it ends by itself, its receiver was lost
+_LOST_RETRY_S = 5.0               # how often to look whether the receiver is back
+_MAX_RESTARTS = 5                 # ...but a program that keeps ending with its receiver in place is given up
+_RESTARTS_FORGOTTEN_S = 600.0
 CLAIM_TOLERANCE_HZ = 4200          # half the 8.333 kHz airband grid: one grid point per claimed channel
 METER_KEY_MASK = "••••••••"        # AES-128 keys are secrets: stored in config.json, masked towards the browser
 
@@ -336,6 +340,7 @@ class AddonManager:
         self._config = config
         self._log = log
         self.on_failed: Callable[[str, str], None] = lambda _id, _why: None      # an external program died by itself (the Notifier)
+        self.on_receiver: Callable[[str, str, str], None] = lambda _event, _text, _id: None      # its receiver was lost / is back
         self._on_stopped = on_stopped     # an external program ended (by itself or stopped): the Controller gives its receiver back
         home = lambda: (float(config.location.home_lat or 0), float(config.location.home_lon or 0))   # noqa: E731
         self.stats = StatsStore(CONFIG_DIR / "addons" / "stats", home)
@@ -452,7 +457,7 @@ class AddonManager:
                 "id": spec.id, "name": spec.name, "kind": spec.kind, "summary": tr(spec.summary), "license": tr(spec.license),
                 "homepage": spec.homepage, "enabled": self.enabled(spec.id), "experimental": spec.experimental,
                 "installed": installed, "program": program or "",
-                "running": spec.id in self.running_ids,
+                "running": spec.id in self.running_ids, "waiting": self.waiting(spec.id),
                 "frequencies": list(getattr(cfg, spec.frequencies)) if spec.frequencies else [],
                 "receiver": self.receiver(spec.id, 0 if spec.kind == "external" else -1),
                 "options": mask_options(spec.id, clean_options(spec.id, cfg.options.get(spec.id, {}), {})) if spec.id in OPTION_DEFAULTS else {},
@@ -746,7 +751,7 @@ class AddonManager:
             if addon_id in self._runs:
                 raise RuntimeError(tr("{name} is already running.").format(name=spec.name))
             self.last_error = ""
-            self._runs[addon_id] = {"runner": None, "since": time.time(), "cancelled": False, "timer": None, **run_meta}
+            self._runs[addon_id] = {"runner": None, "since": time.time(), "cancelled": False, "timer": None, "device": device, **run_meta}
         # The dongle that the scanner just closed is not free for a moment (usb_claim_interface -6): the same
         # cooldown the backends keep between a close and the next open.
         SoapyBackend._wait_for_reopen_cooldown()
@@ -796,6 +801,8 @@ class AddonManager:
                         cur["timer"] = retry_timer
                         retry_timer.start()
                         return
+            if not cancelled and self._wait_for_receiver(addon_id, argv, parse, code, time.monotonic() - started):
+                return
             log_msg = ""
             with self._lock:
                 self._runs.pop(addon_id, None)
@@ -817,8 +824,89 @@ class AddonManager:
             if run is None or run["cancelled"]:
                 return False
             run["runner"] = runner
+            waiting = run.get("waiting")
         runner.start()
+        if waiting:
+            confirm = threading.Timer(_ESTABLISHED_S, self._receiver_is_back, [addon_id, runner])
+            confirm.daemon = True
+            confirm.start()
         return True
+
+    # -- the receiver was unplugged while a program had it ------------------------------------------
+    @staticmethod
+    def _receiver_present(device: dict) -> bool | None:
+        """Is the program's receiver plugged in? None = cannot tell (not an RTL-SDR on this computer)."""
+        if str(device.get("driver", "auto")) not in _LOCAL_RTLSDR_DRIVERS or not HAVE_RTLSDR_NATIVE:
+            return None
+        found = RtlSdrBackend.enumerate_devices()
+        args = dict(kv.split("=", 1) for kv in str(device.get("device_args") or "").split(",") if "=" in kv)
+        if args.get("serial"):
+            if any(d.get("serial") == args["serial"] for d in found):
+                return True
+            return None if any("serial" not in d for d in found) else False      # one whose serial cannot be read may be it
+        return len(found) > (int(args["index"]) if args.get("index", "").isdigit() else 0)
+
+    def _wait_for_receiver(self, addon_id: str, argv, parse, code: int, lasted: float) -> bool:
+        """The program ended by itself. When it had been working its receiver was lost: the add-on keeps the receiver and
+        goes on when it is back, like the scanner does. False = really over (never worked, finished, keeps failing)."""
+        with self._lock:
+            run = self._runs.get(addon_id)
+            if run is None or run["cancelled"]:
+                return False
+            waiting = bool(run.get("waiting"))
+        if not waiting and lasted < _ESTABLISHED_S:
+            return False
+        present = self._receiver_present(run.get("device") or {})
+        # rtl_433 ends with an error then, wmbusmeters and dumpvdl2 with 0 - which is also how one told to stop after a while ends.
+        if not code and not waiting and present is not False and addon_id != "wmbusmeters":
+            return False
+        with self._lock:
+            if run["cancelled"]:
+                return False
+            if lasted >= _RESTARTS_FORGOTTEN_S:
+                run["restarts"] = 0
+            if present or not waiting:
+                run["restarts"] = run.get("restarts", 0) + 1
+                if run["restarts"] > _MAX_RESTARTS:
+                    return False
+            run["waiting"] = True
+            self._look_again(addon_id, run, argv, parse)
+        if not waiting:
+            text = tr("{name} lost the receiver - it goes on when the receiver is back.").format(name=SPECS[addon_id].name)
+            self._log(text)
+            self.on_receiver("receiver_lost", text, addon_id)
+        return True
+
+    def _look_again(self, addon_id: str, run: dict, argv, parse) -> None:
+        """Arms the next look for the receiver (call with the lock held)."""
+        run["timer"] = threading.Timer(_LOST_RETRY_S, self._look_for_receiver, [addon_id, run, argv, parse])
+        run["timer"].daemon = True
+        run["timer"].start()
+
+    def _look_for_receiver(self, addon_id: str, run: dict, argv, parse) -> None:
+        present = self._receiver_present(run.get("device") or {})
+        with self._lock:
+            if self._runs.get(addon_id) is not run or run["cancelled"]:
+                return
+            if present is False:
+                self._look_again(addon_id, run, argv, parse)
+                return
+        self._retry(addon_id, argv, parse, 0)
+
+    def _receiver_is_back(self, addon_id: str, runner) -> None:
+        with self._lock:
+            run = self._runs.get(addon_id)
+            if run is None or run["cancelled"] or run["runner"] is not runner or not runner.alive:
+                return
+            run["waiting"] = False
+        text = tr("{name} has its receiver again.").format(name=SPECS[addon_id].name)
+        self._log(text)
+        self.on_receiver("receiver_back", text, addon_id)
+
+    def waiting(self, addon_id: str) -> bool:
+        """Running, but its receiver is gone."""
+        with self._lock:
+            return bool(self._runs.get(addon_id, {}).get("waiting"))
 
     def _retry(self, addon_id: str, argv: list[str], parse, tries: int) -> None:
         with self._lock:

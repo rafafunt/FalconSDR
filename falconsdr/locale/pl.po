@@ -5534,3 +5534,15 @@ msgstr "nie wysłano, będzie ponowna próba"
 
 msgid "Manual recording: the file reached 4 GB - continuing in a new one."
 msgstr "Nagrywanie ręczne: plik osiągnął 4 GB - dalej nagrywam do nowego."
+
+msgid "{name} lost the receiver - it goes on when the receiver is back."
+msgstr "{name}: odbiornik został odłączony - dodatek ruszy dalej, gdy odbiornik wróci."
+
+msgid "{name} has its receiver again."
+msgstr "{name}: odbiornik wrócił, dodatek działa dalej."
+
+msgid "{name}: receiver disconnected - it goes on when it is back"
+msgstr "{name}: odbiornik odłączony - ruszy dalej, gdy wróci"
+
+msgid "receiver disconnected - waiting"
+msgstr "odbiornik odłączony - czeka"
