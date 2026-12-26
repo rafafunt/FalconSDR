@@ -151,5 +151,6 @@ export async function confirmRecording() {
 // add-on statistics are only offered then; the Add-ons page is always there to show what exists.
 export function addonsInUse() {
   const live = S.live;
-  return S.settings.config.addons.enabled.length > 0 || !!(live && live.addon) || !!S.settings.capabilities.addon_messages;
+  const scheduled = (S.settings.config.schedule.entries || []).some((e) => e.addon || (e.decoders && e.decoders.length));
+  return S.settings.config.addons.enabled.length > 0 || scheduled || !!(live && live.addon) || !!S.settings.capabilities.addon_messages;
 }

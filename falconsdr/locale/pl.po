@@ -5753,3 +5753,50 @@ msgstr "średnio {n}"
 
 msgid "{n}% vs the period before"
 msgstr "{n}% wobec poprzedniego okresu"
+
+# --- Schedule: built-in decoders ---
+
+msgid "Decoders: {names}."
+msgstr "Dekodery: {names}."
+
+msgid "When on, the time ranges below decide what is scanned and which add-ons run instead of the switches in Listen → What to scan."
+msgstr "Gdy włączony, poniższe przedziały czasowe decydują, co jest skanowane i które dodatki działają, zamiast przełączników w Słuchaj → Co skanować."
+
+msgid "Built-in decoders"
+msgstr "Wbudowane dekodery"
+
+msgid "External add-on"
+msgstr "Zewnętrzny dodatek"
+
+msgid "Add a decoder time range"
+msgstr "Dodaj przedział dla dekoderów"
+
+msgid "Add an external add-on time range"
+msgstr "Dodaj przedział dla zewnętrznego dodatku"
+
+msgid "No frequencies set in Add-ons"
+msgstr "Brak częstotliwości w Dodatkach"
+
+msgid "Run on scanner slots alongside voice scanning"
+msgstr "Działają w slotach skanera równolegle ze skanowaniem głosu"
+
+msgid "Configure frequencies →"
+msgstr "Ustaw częstotliwości →"
+
+msgid "Not installed yet: {names}. These decoders are skipped until installed in Add-ons."
+msgstr "Jeszcze niezainstalowane: {names}. Te dekodery są pomijane do czasu instalacji w Dodatkach."
+
+msgid "No frequencies configured for: {names}. Add them in Add-ons so this time range knows what to scan."
+msgstr "Brak skonfigurowanych częstotliwości dla: {names}. Dodaj je w Dodatkach, aby ten przedział wiedział, co skanować."
+
+msgid "Configured channels of checked decoders are scanned automatically during this time range, even if the decoder is switched off globally in Add-ons."
+msgstr "Skonfigurowane kanały zaznaczonych dekoderów są skanowane automatycznie w tym przedziale czasu, nawet jeśli dekoder jest wyłączony globalnie w Dodatkach."
+
+msgid "Scan & decoders"
+msgstr "Skan i dekodery"
+
+msgid "Nothing to scan yet - add a band preset, a frequency, or pick a decoder below."
+msgstr "Nie ma jeszcze czego skanować - dodaj preset pasma, częstotliwość albo wybierz dekoder poniżej."
+
+msgid "Decoders"
+msgstr "Dekodery"

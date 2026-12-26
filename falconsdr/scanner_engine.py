@@ -579,6 +579,7 @@ class ScannerEngine(threading.Thread):
         self._schedule_sig: tuple | None = None
         self._schedule_logged: tuple | None = None  # last state told to the Activity feed
         self._schedule_check_at = 0.0
+        self._scheduled_decoders: tuple[str, ...] = ()
         self._priority_lanes: list[_Lane] = []
         self._default_lane = _Lane(weight=0.0, windows=[], is_range=False)
         self._scheduler: _WeightedScheduler | None = None
@@ -1326,13 +1327,23 @@ class ScannerEngine(threading.Thread):
             weighted_channels: list[Channel] = []
             plain_channels: list[Channel] = []
             enabled_bands = [self._solo_band] if self._solo_band.enabled else []
+            self._scheduled_decoders = ()
         else:
             plan = self._schedule_plan()
-            enabled_bands, memory_on = plan.bands, plan.memory
+            enabled_bands, memory_on = list(plan.bands), plan.memory
+            self._scheduled_decoders = plan.decoders
             channels = list(self.channels) if memory_on else []
             enabled_channels = [c for c in channels if c.enabled]
             weighted_channels = [c for c in enabled_channels if c.weight > 0]
             plain_channels = [c for c in enabled_channels if c.weight <= 0]
+            if self.addons is not None and plan.decoders:
+                for dec_id in plan.decoders:
+                    for dband in self.addons.decoder_bands(dec_id):
+                        if any(b.start_hz <= dband.start_hz <= b.stop_hz for b in enabled_bands):
+                            continue
+                        if any(abs(c.freq_hz - dband.start_hz) <= 100 for c in enabled_channels):
+                            continue
+                        enabled_bands.append(dband)
         self._schedule_sig = schedule.plan_signature(self._plans)
         if self._solo_band is not None or self._share[0] >= len(self._plans):
             group = tuple(range(self._share[1]))                 # solo band: nothing from the schedule; all receivers share it
@@ -1636,7 +1647,8 @@ class ScannerEngine(threading.Thread):
         self._plans = schedule.assignments(
             self.config, self._share[1], getattr(self.config, "_held_dongles", ()),
             addon_receiver=(lambda a: addons.receiver(a, 0)) if addons is not None else (lambda a: 0),
-            addon_ok=addons.can_run if addons is not None else (lambda a: True))
+            addon_ok=addons.can_run if addons is not None else (lambda a: True),
+            decoder_ok=addons.can_decode if addons is not None else (lambda a: True))
         return self._plans[self._share[0]]
 
     def _maybe_follow_schedule(self) -> None:
@@ -1654,6 +1666,8 @@ class ScannerEngine(threading.Thread):
                 text = tr("Schedule: {addon} has this receiver now.").format(addon=plan.addon)
             elif names:
                 text = tr("Schedule: now {names}.").format(names=", ".join(names))
+                if plan.decoders:
+                    text += " " + tr("Decoders: {names}.").format(names=", ".join(plan.decoders))
             elif self.config.schedule.outside == "normal":
                 text = tr("Schedule: outside the time ranges - scanning as usual.")
             else:
@@ -2301,7 +2315,7 @@ class ScannerEngine(threading.Thread):
         recorder = Recorder(self.config.recording, AUDIO_RATE)
         name = self._channel_name_map.get(freq_hz) or self._channel_name_by_khz.get(round(freq_hz / 1000), "")
         modulation = self._channel_mod_map.get(freq_hz, Modulation.AM)
-        claim = self.addons.claim(freq_hz, self._share[0]) if self.addons is not None else None
+        claim = self.addons.claim(freq_hz, self._share[0], extra_enabled=self._scheduled_decoders) if self.addons is not None else None
         if claim is not None:
             modulation = claim.modulation      # the decoder needs this demodulation whatever the band says
         offset_hz = float(freq_hz - window.center_hz)

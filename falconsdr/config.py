@@ -274,6 +274,9 @@ class ScheduleEntry:
     # "" = scan the bands / Memory List above; else the id of an external add-on (rtl_433, vdl2) to run in this range
     # on the receiver(s) above (empty = the one chosen for the add-on).
     addon: str = ""
+    # Built-in decoders (acars, aprs, tetra, sstv, cw, rtty, psk) active during this scanning range; their configured
+    # frequencies are scanned automatically without turning their global Add-ons switches on.
+    decoders: list[str] = field(default_factory=list)
 
 
 @dataclass

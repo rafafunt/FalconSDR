@@ -58,13 +58,15 @@ class Plan:
     addon: str = ""                                   # an external add-on holds it (it scans nothing)
     bands: list[VfoRangeConfig] = field(default_factory=list)
     memory: bool = False
+    decoders: tuple[str, ...] = ()                    # built-in decoders active via the schedule on this receiver
     group: tuple[int, ...] = ()                       # the receivers that share this plan (this one among them)
     entries: tuple[int, ...] = ()                     # the active schedule entries behind it
     held: bool = False                                # held by an add-on someone started by hand
 
 
 def assignments(config: AppConfig, count: int, held: Iterable[int] = (), now: dt.datetime | None = None,
-                addon_receiver: Callable[[str], int] = lambda _a: 0, addon_ok: Callable[[str], bool] = lambda _a: True) -> list[Plan]:
+                addon_receiver: Callable[[str], int] = lambda _a: 0, addon_ok: Callable[[str], bool] = lambda _a: True,
+                decoder_ok: Callable[[str], bool] = lambda _a: True) -> list[Plan]:
     """The plan of every receiver ``0..count-1`` at ``now``.
 
     * An add-on entry (``entry.addon``) holds its receivers - the ones it names, else ``addon_receiver(addon)`` - and the
@@ -96,7 +98,8 @@ def assignments(config: AppConfig, count: int, held: Iterable[int] = (), now: dt
     def selection(indices: Iterable[int]):
         chosen = [sched.entries[i] for i in indices]
         ids = {b for e in chosen for b in e.band_ids}
-        return [b for b in config.bands if b.id in ids], any(e.memory_list for e in chosen)
+        decoders = tuple(dict.fromkeys(d for e in chosen for d in e.decoders if decoder_ok(d)))
+        return [b for b in config.bands if b.id in ids], any(e.memory_list for e in chosen), decoders
 
     if not sched.enabled:
         for k in free:
@@ -109,23 +112,24 @@ def assignments(config: AppConfig, count: int, held: Iterable[int] = (), now: dt
     for k in free:                                    # receivers with entries of their own
         if own[k]:
             same = tuple(j for j in free if own[j] == own[k])
-            plans[k].bands, plans[k].memory = selection(own[k])
+            plans[k].bands, plans[k].memory, plans[k].decoders = selection(own[k])
             plans[k].group, plans[k].entries = same, own[k]
     rest = [k for k in free if not own[k]]            # the others follow the shared entries, or "outside"
     if shared:
-        bands, memory = selection(shared)
+        bands, memory, decoders = selection(shared)
     elif sched.outside == "normal":
-        bands, memory = usual
+        bands, memory, decoders = usual[0], usual[1], ()
     else:
-        bands, memory = [], False
+        bands, memory, decoders = [], False, ()
     for k in rest:
-        plans[k].bands, plans[k].memory, plans[k].group, plans[k].entries = bands, memory, tuple(rest), tuple(shared)
+        plans[k].bands, plans[k].memory, plans[k].decoders = bands, memory, decoders
+        plans[k].group, plans[k].entries = tuple(rest), tuple(shared)
     return plans
 
 
 def plan_signature(plans: list[Plan]) -> tuple:
     """Changes exactly when a plan can change by itself (time passing, an add-on starting)."""
-    return tuple((p.addon, p.entries, p.group, p.held) for p in plans)
+    return tuple((p.addon, p.decoders, p.entries, p.group, p.held) for p in plans)
 
 
 def union_selection(plans: list[Plan]) -> tuple[list[VfoRangeConfig], bool]:

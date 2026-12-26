@@ -1019,6 +1019,71 @@ class ScheduleTest(unittest.TestCase):
         self.assertTrue(freqs[0] and all(117_500_000 <= f <= 118_700_000 for f in freqs[0]))   # A on the first receiver only
         self.assertTrue(freqs[1] and all(129_500_000 <= f <= 130_700_000 for f in freqs[1]))   # B on the second only
 
+    def test_scheduled_builtin_decoders_scan_and_claim_without_global_toggle(self) -> None:
+        import datetime as dt
+        from unittest import mock
+        from falconsdr import schedule
+        from falconsdr.addons.manager import AddonManager
+        from falconsdr.config import AppConfig, ScheduleEntry
+        from falconsdr.controller import Controller
+        from falconsdr.models import Modulation
+        from falconsdr.scanner_engine import ScannerEngine
+
+        cfg = AppConfig()
+        cfg.bands = []
+        cfg.memory_list_enabled = False
+        cfg.addons.enabled = []
+        cfg.addons.receivers = {"aprs": 0}
+        cfg.addons.aprs_frequencies_hz = [144_800_000]
+        cfg.addons.sstv_frequencies_hz = [144_500_000, 14_230_000]
+        cfg.device.extra_devices = [{"driver": "simulated"}]
+        cfg.schedule.enabled = True
+        cfg.schedule.entries = [
+            ScheduleEntry(start="00:00", end="00:00", receivers=[1], decoders=["aprs", "sstv", "cw"], name="ham"),
+        ]
+
+        # schedule.assignments filters decoders through decoder_ok and includes them in plan_signature.
+        plans = schedule.assignments(cfg, 2, now=dt.datetime(2026, 11, 16, 12, 0), decoder_ok=lambda d: d != "cw")
+        self.assertEqual(plans[0].decoders, ())
+        self.assertEqual(plans[1].decoders, ("aprs", "sstv"))
+        sig_with = schedule.plan_signature(plans)
+        cfg.schedule.entries[0].decoders = ["aprs"]
+        self.assertNotEqual(sig_with, schedule.plan_signature(schedule.assignments(cfg, 2, decoder_ok=lambda d: d != "cw")))
+        cfg.schedule.entries[0].decoders = ["aprs", "sstv", "cw"]
+
+        # AddonManager.decoder_bands gives single-frequency entries with the right modulation.
+        addons = AddonManager(cfg, lambda _m: None)
+        self.assertTrue(addons.can_decode("aprs"))
+        sstv_bands = addons.decoder_bands("sstv")
+        self.assertEqual([(b.start_hz, b.stop_hz, b.modulation) for b in sstv_bands],
+                         [(144_500_000, 144_500_000, Modulation.NFM), (14_230_000, 14_230_000, Modulation.USB)])
+
+        # claim() activates a scheduled decoder even while globally off and assigned to another receiver.
+        self.assertIsNone(addons.claim(144_800_000, 1))
+        claim = addons.claim(144_800_000, 1, extra_enabled=("aprs",))
+        self.assertIsNotNone(claim)
+        self.assertEqual((claim.addon_id, claim.modulation), ("aprs", Modulation.NFM))
+
+        # Engine rebuilds windows with scheduled decoder frequencies when it has no bands of its own.
+        eng = ScannerEngine(cfg, [], [], share=(1, 2))
+        eng.addons = addons
+        with mock.patch.object(addons, "can_decode", side_effect=lambda d: d == "aprs"):
+            eng._rebuild_windows()
+        freqs = sorted(f for w in eng._default_lane.windows for f in w.freqs)
+        self.assertEqual(freqs, [144_800_000])
+        self.assertEqual(eng._scheduled_decoders, ("aprs",))
+
+        # Controller.schedule_now reports active decoders and marks the receiver as scanning.
+        ctl = Controller(cfg)
+        try:
+            with mock.patch.object(ctl.addons, "can_decode", side_effect=lambda d: d == "aprs"):
+                now = {r["receiver"]: r for r in ctl.schedule_now()}
+            self.assertFalse(now[0]["scanning"])
+            self.assertTrue(now[1]["scanning"])
+            self.assertEqual(now[1]["decoders"], ["aprs"])
+        finally:
+            ctl.shutdown()
+
     @unittest.skipIf(os.name == "nt", "the stand-in program is a shebang script")
     def test_the_controller_starts_and_stops_a_scheduled_add_on_and_respects_a_manual_stop(self) -> None:
         import time

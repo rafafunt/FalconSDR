@@ -214,11 +214,21 @@ label.field > span.hint { color: var(--secondary); font-weight: 400; }
 .tl-lane { position: relative; background: var(--fill); border-radius: 8px; background-image: repeating-linear-gradient(90deg, transparent 0 calc(12.5% - 1px), var(--separator) calc(12.5% - 1px) 12.5%); }
 .tl-block { position: absolute; height: 28px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 600; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--label); }
 .tl-block.scan { background: var(--accent-tint); border: 1px solid var(--accent); }
+.tl-block.decoder { background: color-mix(in srgb, var(--s3) 20%, transparent); border: 1px solid var(--s3); }
 .tl-block.addon { background: color-mix(in srgb, var(--purple) 22%, transparent); border: 1px solid var(--purple); }
 .tl-block:hover { filter: brightness(1.08); }
 .tl-now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--red-fill); }
 .tl-axis { display: flex; justify-content: space-between; font: 11px var(--mono); color: var(--secondary); }
 .chip.addon { color: var(--purple); background: color-mix(in srgb, var(--purple) 15%, transparent); }
+.chip.decoder { color: color-mix(in srgb, var(--s3) 75%, var(--label)); background: color-mix(in srgb, var(--s3) 16%, transparent); }
+.sched-group-title { font-weight: 600; margin-top: 2px; }
+.sched-decoders { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.sched-decoder { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--separator); border-radius: var(--radius-s); background: var(--surface); cursor: pointer; }
+.sched-decoder:hover { background: color-mix(in srgb, var(--fill) 55%, var(--surface)); }
+.sched-decoder.on { border-color: var(--s3); background: color-mix(in srgb, var(--s3) 10%, var(--surface)); }
+.sched-decoder.unavailable { opacity: .75; }
+.sched-decoder input[type="checkbox"] { margin: 2px 0 0; accent-color: var(--s3); flex: none; }
+.sched-decoder-name { font-weight: 600; font-size: 14px; }
 @media (max-width: 640px) { .tl { grid-template-columns: 70px 1fr; } .tl-label { font-size: 11px; } }
 
 /* Page-level tabs (Memory List / Blacklist, Voice / Add-ons): large, so nobody has to know they are there */

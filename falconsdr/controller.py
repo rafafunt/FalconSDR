@@ -428,7 +428,8 @@ class Controller:
         n = len(self._devices())
         return schedule.assignments(
             self.config, n, self._held if held is None else held,
-            addon_receiver=lambda a: self.addons.receiver(a, 0), addon_ok=self.addons.can_run)
+            addon_receiver=lambda a: self.addons.receiver(a, 0),
+            addon_ok=self.addons.can_run, decoder_ok=self.addons.can_decode)
 
     def _scheduled_receiver(self, addon_id: str) -> Optional[int]:
         """The receiver the schedule wants this add-on on right now, or None."""
@@ -460,7 +461,8 @@ class Controller:
         for a in [a for a in self._sched_suppressed if a not in wanted]:
             del self._sched_suppressed[a]
         plans = schedule.assignments(self.config, len(self._devices()), manual,
-                                     addon_receiver=lambda a: addons.receiver(a, 0), addon_ok=addons.can_run)
+                                     addon_receiver=lambda a: addons.receiver(a, 0),
+                                     addon_ok=addons.can_run, decoder_ok=addons.can_decode)
         want = {p.addon: (k, p.entries) for k, p in enumerate(plans) if p.addon}
         for a, k in list(self._sched_started.items()):
             if a not in want or want[a][0] != k:
@@ -492,8 +494,11 @@ class Controller:
             running = next((a for a, d in self._addon_dongles.items() if d == k), "")
             p = plans[k]
             out.append({"receiver": k, "addon": running, "by_schedule": running in self._sched_started,
-                        "scanning": not running and bool(p.bands or p.memory), "memory": p.memory and not running,
-                        "bands": [b.label for b in p.bands] if not running else [], "entries": [names[i] for i in p.entries if i < len(names)]})
+                        "scanning": not running and bool(p.bands or p.memory or p.decoders),
+                        "memory": p.memory and not running,
+                        "decoders": list(p.decoders) if not running else [],
+                        "bands": [b.label for b in p.bands] if not running else [],
+                        "entries": [names[i] for i in p.entries if i < len(names)]})
         return out
 
     def _on_finished(self, k: int, engine: ScannerEngine) -> None:

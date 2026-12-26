@@ -1,10 +1,11 @@
 // Amateur-radio decoders on the Messages page (addons/ham.py): what is being received right now (text as it comes,
 // a picture line by line) and the gallery of SSTV pictures.
 import { api, confirmDialog, copyText, errorToast, fmtBytes, fmtChannel, fmtDate, fmtTime, h, icon, modal, mount, t, toast } from '../core.js';
-import { cfg } from '../state.js';
+import { S, cfg } from '../state.js';
 
 export const HAM = ['sstv', 'cw', 'rtty', 'psk'];
-export const hamOn = () => cfg().addons.enabled.some((id) => HAM.includes(id));
+export const hamOn = () => cfg().addons.enabled.some((id) => HAM.includes(id))
+  || ((S.live && S.live.schedule_now) || []).some((r) => (r.decoders || []).some((id) => HAM.includes(id)));
 const iso = (ts) => new Date(ts * 1000).toISOString();
 const pictureUrl = (id) => `/api/addons/picture?id=${encodeURIComponent(id)}`;
 

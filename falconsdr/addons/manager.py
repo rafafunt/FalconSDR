@@ -11,9 +11,9 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterable
 
-from ..config import CONFIG_DIR, AppConfig
+from ..config import CONFIG_DIR, AppConfig, VfoRangeConfig
 from ..i18n import tr
 from ..models import Modulation
 from .acars import AcarsDecoder
@@ -429,6 +429,27 @@ class AddonManager:
         spec = SPECS.get(addon_id)
         return bool(spec and spec.kind == "external" and self.program(addon_id) and addon_id not in self.schedule_failed)
 
+    def can_decode(self, addon_id: str) -> bool:
+        """Could the schedule activate this built-in decoder? (Installed if it uses an external binary.)"""
+        spec = SPECS.get(addon_id)
+        return bool(spec and spec.kind == "builtin" and (not spec.exe or self.program(addon_id) is not None))
+
+    def decoder_bands(self, addon_id: str) -> list[VfoRangeConfig]:
+        """Single-frequency scan entries for a scheduled built-in decoder's configured channels."""
+        spec = SPECS.get(addon_id)
+        if spec is None or spec.kind != "builtin" or not spec.frequencies:
+            return []
+        out: list[VfoRangeConfig] = []
+        for raw_f in getattr(self._config.addons, spec.frequencies):
+            freq = int(raw_f)
+            if freq <= 0:
+                continue
+            mod = self._ham_demod(addon_id, freq) if addon_id in ham.IDS else (spec.modulation or Modulation.NFM)
+            step = 25000 if addon_id == "tetra" else (12500 if mod in (Modulation.NFM, Modulation.AM) else 3000)
+            out.append(VfoRangeConfig(id=f"addon:{addon_id}:{freq}", start_hz=freq, stop_hz=freq,
+                                      step_hz=step, modulation=mod, label=spec.name, enabled=True))
+        return out
+
     # -- state ----------------------------------------------------------------------------------
     def enabled(self, addon_id: str) -> bool:
         return addon_id in self._config.addons.enabled
@@ -520,12 +541,13 @@ class AddonManager:
         options = clean_options(addon_id, self._config.addons.options.get(addon_id, {}), {})
         return ham.demodulation(addon_id, freq_hz, options["demod"])
 
-    def _claim_ham(self, freq_hz: int, receiver: int) -> Claim | None:
+    def _claim_ham(self, freq_hz: int, receiver: int, extra_enabled: Iterable[str] = ()) -> Claim | None:
         """The nearest channel of the amateur decoders. On SSB the frequency decides where the tones land, so there only
         the very channel counts; on FM the scanner's grid may be a little off, as for ACARS and APRS."""
-        cfg, best = self._config.addons, None
+        cfg, extra, best = self._config.addons, set(extra_enabled), None
         for addon_id in ham.IDS:
-            if addon_id not in cfg.enabled or self.receiver(addon_id) not in (-1, receiver):
+            scheduled = addon_id in extra
+            if not scheduled and (addon_id not in cfg.enabled or self.receiver(addon_id) not in (-1, receiver)):
                 continue
             for f in getattr(cfg, SPECS[addon_id].frequencies):
                 modulation = self._ham_demod(addon_id, int(f))
@@ -563,20 +585,21 @@ class AddonManager:
             decoder = next((d for d in self._decoders if d.addon_id == "sstv" and d.freq_hz == freq_hz), None)
         return decoder.live_png() if decoder else None
 
-    def claim(self, freq_hz: int, receiver: int = 0) -> Claim | None:
-        cfg = self._config.addons
+    def claim(self, freq_hz: int, receiver: int = 0, extra_enabled: Iterable[str] = ()) -> Claim | None:
+        cfg, extra = self._config.addons, set(extra_enabled)
         for spec in CATALOG:
-            if spec.kind != "builtin" or spec.id not in cfg.enabled or spec.id in ham.IDS:
+            if spec.kind != "builtin" or spec.id in ham.IDS:
                 continue
-            if self.receiver(spec.id) not in (-1, receiver):
-                continue          # this add-on listens on another receiver
+            scheduled = spec.id in extra
+            if not scheduled and (spec.id not in cfg.enabled or self.receiver(spec.id) not in (-1, receiver)):
+                continue          # off globally and not scheduled on this receiver
             if spec.id == "tetra" and self.program("tetra") is None:
                 continue
             if any(abs(freq_hz - int(f)) <= CLAIM_TOLERANCE_HZ for f in getattr(cfg, spec.frequencies)):
                 make = (lambda: None) if spec.id == "tetra" else (AcarsDecoder if spec.id == "acars" else AprsDecoder)
                 self._stats[spec.id]["slots"] += 1
                 return Claim(spec.id, spec.modulation, make)
-        return self._claim_ham(freq_hz, receiver)
+        return self._claim_ham(freq_hz, receiver, extra)
 
     def publish_decoded(self, addon_id: str, freq_hz: int, events: list[dict]) -> None:
         for event in events:
