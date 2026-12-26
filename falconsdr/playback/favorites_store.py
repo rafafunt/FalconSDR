@@ -67,11 +67,15 @@ class FavoritesStore:
     def save(self) -> None:
         with self._save_lock:
             with self._lock:
+                if not self._changed:
+                    return
                 snapshot = sorted(self._keys)
                 self._changed = False
             try:
                 atomic_write_text(self.favorites_file, json.dumps(snapshot))
             except OSError as exc:
+                with self._lock:
+                    self._changed = True
                 logger.warning("Failed to save the favorites list: %s", exc)
 
     def is_favorite(self, key: str) -> bool:

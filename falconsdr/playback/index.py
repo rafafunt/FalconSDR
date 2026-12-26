@@ -51,6 +51,7 @@ _SAVE_INTERVAL_S = 5.0
 # entries are simply measured again). Transcripts and
 # favorites are the user's work and are written as soon as they change.
 _DERIVED_SAVE_INTERVAL_S = 300.0
+_SAVE_RETRY_S = 60.0        # after a failed write (a full disk)
 
 
 def _from_fields(cls, raw: dict):
@@ -121,9 +122,11 @@ class Library:
         self._stop.set()
         self.save(force=True)
 
+    _retry_at = 0.0
+
     def save(self, force: bool = False) -> None:
         with self._lock:
-            if not self._dirty:
+            if not self._dirty or (not force and time.monotonic() < self._retry_at):
                 return
             quality_due = force or time.monotonic() - self._quality_saved_at >= _DERIVED_SAVE_INTERVAL_S
             # Stays dirty until the quality cache has been written too.
@@ -139,8 +142,15 @@ class Library:
         self.notes.save()
         try:
             atomic_write_text(MIRRORED_FILE, json.dumps(mirrored))
+            failed = False
         except OSError as exc:  # like the two caches' own save(): a full disk must not stop the library
+            failed = True
             logger.warning("Failed to save the mirrored list: %s", exc)
+        # What could not be written is tried again later - else a star set on a full disk is gone after a restart.
+        if failed or self.transcripts.changed or self.favorites.changed or self.notes.changed:
+            with self._lock:
+                self._dirty = True
+                self._retry_at = time.monotonic() + _SAVE_RETRY_S
 
     def _load_mirrored(self) -> set[str]:
         try:
@@ -200,6 +210,7 @@ class Library:
         if old_favorites:
             self.favorites._keys = {relative(k) if k in old_favorites else k for k in self.favorites._keys}
             self.favorites._rebuild_index()
+            self.favorites._changed = True
             changed = True
         old_notes = [k for k in self.notes._notes if k.startswith(prefixes)]
         if old_notes:
@@ -709,6 +720,7 @@ class Library:
                 if rec is not None:
                     rec.is_favorite = favorite
                     self.favorites.set_favorite(rec.key, favorite)
+            self._dirty = True
             self._version += 1
             self._stats_version += 1
         self.favorites.save()  # once, and not while holding the lock the scan thread waits on

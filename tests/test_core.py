@@ -2278,8 +2278,8 @@ class CacheSavingTest(unittest.TestCase):
         lib._dirty = True
         lib._mirrored = set()
         lib.quality, lib.transcripts = quality, transcripts
-        lib.favorites = mock.Mock()
-        lib.notes = mock.Mock()
+        lib.favorites = mock.Mock(changed=False)
+        lib.notes = mock.Mock(changed=False)
         lib._quality_saved_at = time.monotonic()                                  # saved a moment ago
         writes.clear()
         with mock.patch.object(index, "atomic_write_text", lambda *a, **k: None):
@@ -3115,6 +3115,7 @@ class CacheKeyTest(_LibCase):
         self.lib._migrate_keys()
         new = "2026-03-03/2026-03-03_10-00-00_131400.wav|100|1700000000"
         self.assertIn(new, self.lib.favorites._keys)
+        self.assertIn(new, json.loads(self.lib.favorites.favorites_file.read_text()))
         self.assertNotIn(old, self.lib.favorites._keys)
         self.assertIn(new, self.lib.quality._data)
 
@@ -3191,6 +3192,26 @@ class FavoritesBatchTest(_LibCase):
             self.lib.set_favorite(rels, True)
         self.assertEqual(save.call_count, 1)
         self.assertTrue(all(self.lib.get(r).is_favorite for r in rels))
+
+
+    def test_a_star_that_could_not_be_saved_is_saved_later(self) -> None:
+        from falconsdr.playback import index
+        rel = "2026-01-01/" + NAME.format(khz=131000)
+        _wav(self.root, rel)
+        self.lib.rescan()
+        full = OSError(28, "No space left on device")
+        with mock.patch("falconsdr.playback.favorites_store.atomic_write_text", side_effect=full) as write:
+            self.lib.set_favorite([rel], True)
+            self.lib.save()
+            self.assertEqual(write.call_count, 2)
+            self.lib.save()                                          # not on every round of the maintenance thread
+            self.assertEqual(write.call_count, 2)
+        with mock.patch.object(index.time, "monotonic", return_value=time.monotonic() + index._SAVE_RETRY_S + 1):
+            self.lib.save()                                          # there is room again
+        self.assertFalse(self.lib.favorites.changed)
+        fresh = Library(self.cfg, lambda: set(), lambda: {})
+        fresh.rescan()
+        self.assertTrue(fresh.get(rel).is_favorite)
 
 
 class LibraryLockTest(_LibCase):
@@ -3850,6 +3871,7 @@ class Discussion16FeaturesTest(unittest.TestCase):
         store = FavoritesStore(fav_file)
         store._keys = {legacy_key, other_key}
         store._rebuild_index()
+        store._changed = True
         store.save()
 
         cfg = AppConfig()
