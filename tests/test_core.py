@@ -3043,6 +3043,17 @@ class MergePatchTest(unittest.TestCase):
             ctl.command("solo", {"band": 99})
         self.assertIsNone(ctl._solo_band)
 
+    def test_solo_follows_its_band_when_the_list_changes(self) -> None:
+        from dataclasses import asdict
+        ctl = self._ctl()
+        ctl.config.bands = [VfoRangeConfig(start_hz=f, stop_hz=f + 100_000, step_hz=25_000, label=n) for n, f in (("A", 118_000_000), ("B", 124_000_000), ("C", 130_000_000))]
+        bands = [asdict(b) for b in ctl.config.bands]
+        ctl.command("solo", {"band": 1})
+        ctl.patch_config({"bands": bands[1:]})
+        self.assertEqual(ctl.config.bands[ctl._solo_band].label, "B")
+        ctl.patch_config({"bands": bands[2:]})                       # B itself deleted
+        self.assertIsNone(ctl._solo_band)
+
     def test_null_clears_only_fields_that_may_be_empty(self) -> None:
         ctl = self._ctl()
         ctl.patch_config({"location": {"home_lat": 49.5}})

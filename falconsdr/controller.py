@@ -1002,7 +1002,10 @@ class Controller:
         merge_patch(trial, patch)  # rejects a bad value before anything is applied
         if "bands" in patch and any(b.step_hz <= 0 and b.start_hz != b.stop_hz for b in trial.bands):
             raise ValueError(i18n.tr("The step must be greater than 0."))
+        solo = self.config.bands[self._solo_band].id if self._solo_band is not None and self._solo_band < len(self.config.bands) else None
         merge_patch(self.config, patch)
+        if solo is not None:      # the same band, wherever it is in the list now; deleted = everything again
+            self._solo_band = next((i for i, b in enumerate(self.config.bands) if b.id == solo), None)
         # An emptied folder field would otherwise mean "the current directory".
         self.config.recording.output_dir = self.config.recording.output_dir.strip() or DEFAULT_RECORDINGS_DIR
         self.config.save()
@@ -1063,6 +1066,7 @@ class Controller:
         and connected computers are kept - a reset must never lock anyone out
         or orphan a library."""
         self.stop()
+        self._solo_band = None
         fresh = AppConfig()
         fresh.recording.output_dir = self.config.recording.output_dir
         fresh.access_token = self.config.access_token
