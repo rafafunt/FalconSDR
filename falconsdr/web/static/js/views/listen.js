@@ -284,6 +284,7 @@ export function listenView(root) {
     },
   });
 
+  let lastSpectrumBarKey = '';
   function renderSpectrumBar() {
     const live = S.live;
     const tap = liveAudio.tap;
@@ -295,13 +296,18 @@ export function listenView(root) {
     const multi = (live?.dongles?.length || 0) > 1;
 
     if (!tap && !(isHeld && pausedWin > 0)) {
+      lastSpectrumBarKey = '';
       spectrumBar.classList.add('hidden');
       return;
     }
+    const info = tap ? lookupFreqInfo(tap.freq) : null;
+    // Rebuild only on state change so 4 Hz live polls don't destroy the open modulation <select> or flicker buttons.
+    const barKey = JSON.stringify([tap ? [tap.receiver, tap.freq, tap.mod, info.name] : null, multi, viewed, isHeld, pausedWin, pausedLabels]);
+    if (barKey === lastSpectrumBarKey) return;
+    lastSpectrumBarKey = barKey;
     spectrumBar.classList.remove('hidden');
     const parts = [];
     if (tap) {
-      const info = lookupFreqInfo(tap.freq);
       const who = `${fmtChannel(tap.freq, 4)} MHz${info.name ? ` · ${info.name}` : ''}${multi ? ` (SDR ${tap.receiver + 1})` : ''}`;
       parts.push(h('div.row.wrap', { style: { width: '100%' } },
         h('span.chip.accent', t('Listening')),
