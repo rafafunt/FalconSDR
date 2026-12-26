@@ -637,6 +637,7 @@ class RtlSdrBackend(SdrBackend):
     """
     label = RTLSDR_NATIVE_DRIVER
     _stream_fault: BaseException | None = None   # an exception that ended the stream thread
+    _manual_gain = False                         # the tuner is in manual gain mode
     _faulted = False                             # the native stream code crashed: close() must not trust it
     async_disabled_reason = ""                   # set when the stream was switched off at open (engine tells the user)
 
@@ -708,14 +709,26 @@ class RtlSdrBackend(SdrBackend):
     def set_gain(self, gain_mode: str, gain_db: float) -> None:
         was_streaming = self._stream_thread is not None
         try:
-            self._stop_stream()  # a gain step stalls the dongle anyway
+            if was_streaming and gain_mode != "auto" and self._manual_gain:
+                self._step_gain(gain_db)
+                return
+            self._stop_stream()
             # pyrtlsdr's set_gain() already picks the nearest supported step.
             self.device.set_gain("auto" if gain_mode == "auto" else gain_db)
+            self._manual_gain = gain_mode != "auto"
         except OSError as exc:
             if not (self._async and was_streaming and type(exc) is OSError):
                 raise
             self._faulted = True
             raise StreamFault(str(exc)) from exc
+
+    def _step_gain(self, gain_db: float) -> None:
+        """Another manual gain while the stream runs on, as rtl_tcp does it: stopping the stream for it cut ~100 ms out of
+        the voice. Not pyrtlsdr's set_gain(): it switches to manual mode again, which drops the gain to 0 dB for a moment."""
+        from rtlsdr.librtlsdr import librtlsdr
+        tenths = min(self.device.get_gains(), key=lambda g: abs(g - 10 * gain_db))
+        if librtlsdr.rtlsdr_set_tuner_gain(self.device.dev_p, int(tenths)) < 0:
+            raise RuntimeError("RTL-SDR did not take the gain - device disconnected or not responding")
 
     def read(self, num_samples: int) -> np.ndarray:
         return self.to_iq(self.read_raw(num_samples))
@@ -1532,7 +1545,7 @@ class AcquisitionThread:
         self._settle_lost_s = 0.0
         self._iq_lost_s = 0.0
         self._iq_streamed_s = 0.0
-        # Bumped on every applied retune/gain change - see _run().
+        # Bumped on every applied retune - see _run().
         self._generation = 0
         # Only this thread touches the backend: set_frequency()/set_gain()
         # hand it a command. A lock shared with this SCHED_FIFO thread starved
@@ -1662,10 +1675,11 @@ class AcquisitionThread:
                     self._command_done.set()
                     return
                 with self._cond:
-                    self._queue.clear()
+                    if kind != "gain":      # what was read before a gain step is still the same frequency, seamless
+                        self._queue.clear()
+                        self._generation += 1
+                        my_generation = self._generation
                     self._prev_read_start = None  # the retune/gain step itself is no loss to report
-                    self._generation += 1
-                    my_generation = self._generation
                 self._command_done.set()
             try:
                 read_start = time.monotonic()

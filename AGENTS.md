@@ -140,7 +140,7 @@ Gotchas 1, 2 and 26 are retired (Qt UI, PortAudio playback) and their numbers ar
    *silence* to the recording (`Recorder.write_audio(audio, real=False)`,
    held in `_pending_silence`) rather than being skipped — flushed if real
    audio follows (genuine mid-transmission pause), discarded on close if not
-   (trailing tail trimmed). `analyze_wav()` excludes exact-zero-RMS windows
+   (trailing tail trimmed). It closes only after 0.3 s (`_Slot.squelched`): muting every dip chopped weak voices. `analyze_wav()` excludes exact-zero-RMS windows
    from its noise-floor/SNR calc for this reason. Quality scoring is
    versioned: change `analyze_wav`'s logic -> bump `audio_analysis.ANALYSIS_VERSION` and the library re-measures older results in the
    background (newest first; they show until replaced). `TranscriptionCache` has no version: invalidate it by hand. The score is
@@ -282,8 +282,8 @@ Gotchas 1, 2 and 26 are retired (Qt UI, PortAudio playback) and their numbers ar
     SNR before `analyze_wav()` ever measured it.
 27. **Three gain modes (`DeviceConfig.gain_mode`): `"manual"`, `"auto"` (tuner hardware AGC) and `"sw_auto"` = `SoftwareAgc`
     (`agc.py`, the default).** Hardware AGC can overdrive the ADC, so `sw_auto` sends explicit manual values from the IQ
-    peak (target ~-6 dBFS, +-3 dB dead zone, >=1 s between steps) using a peak smoothed over ~1 s (`SMOOTH_TAU_S`): every
-    step stalls the dongle ~100 ms = an audible gap. Only a peak >= 0.97 of full scale is acted on unsmoothed. Each step
+    peak (target ~-6 dBFS, +-3 dB dead zone, >=1 s between steps) using a peak smoothed over ~1 s (`SMOOTH_TAU_S`). During a
+    transmission the dead zone is 12 dB; a peak >= 0.97 of full scale is acted on unsmoothed, every 0.25 s. Each step
     calls `Demodulator.notify_rf_gain_change` and clears `level_history` (else `_detect_reflections()` reads the common dB
     shift as correlation and discards a real signal; rejected files are renamed `*.rejected`, never deleted). Full text: `docs/gotchas/27.md`.
 28. **`_service_active_slots()` processes the primary slot (the only one
@@ -495,7 +495,7 @@ Gotchas 1, 2 and 26 are retired (Qt UI, PortAudio playback) and their numbers ar
 54. **`RtlSdrBackend` (librtlsdr: Windows, macOS, the .deb, the receiver) switches from blocking reads to an async stream
     after 8 reads on one frequency** (`_ASYNC_AFTER_READS`; `DeviceConfig.async_read`, default on, Settings -> Advanced).
     Blocking reads leave no transfer pending and the dongle drops samples (measured 0.78-2.16 %: a splice every 30 ms = the
-    buzz of issue #6, voice pitched up); the stream lost 0.00 %. It is stopped at every retune and gain step.
+    buzz of issue #6, voice pitched up); the stream lost 0.00 %. It is stopped at every retune, not at a manual gain step.
     `AcquisitionThread._note_read_start` is blind while `backend.streaming`; `stream_stats()` is the loss figure then.
     `SoapyBackend` asks for 3.4 ms transfers x 64 and flushes after every `set_frequency` (stale blocks read as ghost
     peaks). A stream that ends before delivering a byte makes `read_raw` fall back to blocking reads for good; `close()`

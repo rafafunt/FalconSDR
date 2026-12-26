@@ -792,6 +792,24 @@ class AsyncStreamTest(unittest.TestCase):
             self.assertEqual(len(backend._stream_chunks), 0)
             self.assertEqual(int(backend.read_raw(1000)[0]), 5)         # hopping again: blocking reads
 
+    def test_a_gain_step_does_not_interrupt_the_stream(self) -> None:
+        import sys
+        from unittest import mock
+        lib, gains = self._lib(), []
+        lib.rtlsdr_set_tuner_gain = lambda dev, tenths: gains.append(tenths) or 0
+        backend, modules = self._backend(lib)
+        backend.device.get_gains = lambda: [0, 87, 197, 297, 496]
+        with mock.patch.dict(sys.modules, modules):
+            backend.set_gain("manual", 49.6)                            # while hopping: as always
+            for _ in range(9):
+                backend.read_raw(1000)
+            stream = backend._stream_thread
+            backend.set_gain("manual", 20.0)
+            self.assertEqual((gains, backend._stream_thread is stream, lib.started), ([197], True, 1))
+            self.assertEqual(int(backend.read_raw(1000)[0]), 7)         # still the stream
+            backend.set_gain("auto", 0.0)                               # another gain mode: a fresh start
+            self.assertIsNone(backend._stream_thread)
+
     def _crashing(self, **where):
         """A librtlsdr whose calls raise what ctypes raises for an access violation (issue #14)."""
         lib = self._lib()
