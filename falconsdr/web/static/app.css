@@ -506,6 +506,22 @@ details summary { cursor: pointer; color: var(--accent); font-size: 14px; }
 .msg { padding: 8px 4px; border-top: 1px solid var(--separator); cursor: pointer; }
 .msg:hover { background: var(--accent-tint); }
 .msg .grow { min-width: 0; overflow-wrap: anywhere; }
+.msg-last { margin-top: 2px; gap: 4px 10px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.msg-page > :empty, .msg-controls > :empty { display: none; }
+.msg-chips { gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.msg-chips button { flex: none; }
+.msg-controls input[type="search"] { flex: 1 1 200px; max-width: 420px; }
+.msg-filter-btn { display: none; }
+.msg-more { cursor: auto; margin: 8px 0 4px; }
+.msg-more summary { cursor: pointer; color: var(--accent); font-size: 13px; padding: 4px 0; }
+.msg-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0 0 6px; font-size: 14px; }
+.msg-facts dt { color: var(--secondary); }
+.msg-facts dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
+@media (max-width: 680px) {
+  .msg-filter-btn { display: inline-flex; }
+  .msg-filters:not(.open) { display: none; }
+  .msg-controls input[type="search"] { flex: 1 1 100%; max-width: none; }
+}
 .spinner { display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
@@ -513,8 +529,13 @@ details summary { cursor: pointer; color: var(--accent); font-size: 14px; }
 .chan-bar > div { height: 100%; background: var(--accent); border-radius: 4px; }
 .msg-line b.pick { cursor: pointer; border-bottom: 1px dotted var(--secondary); }
 .msg-line b.pick:hover { color: var(--accent); }
-/* Add-ons: every add-on is a card of its own, its switch next to its name */
-.addon-card { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; padding: 16px 18px; border: 1px solid var(--separator); border-radius: var(--radius); background: color-mix(in srgb, var(--fill) 45%, transparent); }
+/* Add-ons: every add-on is a card of its own, its switch next to its name, the rest behind "Settings" */
+.addon-group { margin: 14px 0 -8px; font-size: 13px; font-weight: 600; color: var(--secondary); }
+.addon-more { align-self: flex-start; margin: -2px 0 -4px -10px; }
+.addon-more svg { transition: transform .15s; }
+.addon-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.addon-settings { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; border-top: 1px solid var(--separator); }
+.addon-card { display: flex; flex-direction: column; gap: 8px; margin-top: 0; padding: 14px 18px; border: 1px solid var(--separator); border-radius: var(--radius); background: color-mix(in srgb, var(--fill) 45%, transparent); }
 .addon-head { gap: 10px; align-items: center; }
 .addon-name { font-size: 17px; font-weight: 650; }
 .addon-sub { margin: 6px 0 0; font-size: 13px; font-weight: 600; color: var(--secondary); text-transform: uppercase; letter-spacing: .04em; }

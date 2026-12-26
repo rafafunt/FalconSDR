@@ -62,8 +62,14 @@ const statusText = (x) => {
   if (x.key === 'meter_type' || x.key === 'manufacturer') return t(String(x.value));
   if (x.key === 'meter_status' || x.key === 'billing_date' || x.key === 'serial_no') return String(x.value);
   if (x.key === 'encryption') return x.value === 'encrypted' ? t('Encrypted') : t('Manufacturer format (encrypted)');
+  if (x.key === 'state' || x.key === 'event') return STATE()[String(x.value)] || String(x.value);
+  if (ALARM()[x.key]) return ALARM()[x.key];
   return `${x.key} ${x.value}`;
 };
+const STATE = () => ({ open: t('open'), closed: t('closed'), motion: t('motion'), heartbeat: t('check-in') });
+const ALARM = () => ({ alarm: t('alarm'), tamper: t('tampering'), leak: t('leak'), leaking: t('leak'), water: t('water'), flood: t('flood'), smoke: t('smoke'), fire: t('fire'), motion: t('motion') });
+// "alarm 0" is no news: such a chip appears only when it says something.
+const newsworthy = (x) => !(ALARM()[x.key] && [0, '0', false].includes(x.value));
 const statusChip = (x) => {
   let cls = '';
   if (x.key === 'meter_status') cls = String(x.value).toUpperCase() === 'OK' ? 'good' : 'warn';
@@ -80,10 +86,12 @@ const deviceName = (e) => `${e.model}${e.device_id !== undefined && e.device_id 
 const mapLink = (e) => (e.lat !== undefined && e.lon !== undefined
   ? h('a', { href: `https://www.openstreetmap.org/?mlat=${e.lat}&mlon=${e.lon}#map=12/${e.lat}/${e.lon}`, target: '_blank', rel: 'noopener', onclick: (ev) => ev.stopPropagation() }, t('Map')) : null);
 
+const APRS_TYPE = () => ({ position: t('position'), 'position (Mic-E)': t('position'), status: t('status'), message: t('message'), weather: t('weather'), object: t('object') });
+
 function body(e) {
   if (e.kind === 'sensor') {
     return [h('b', deviceName(e)), ...readingsOf(e).slice(0, 4).map((r) => h('span', isPlain(r) ? readingText(r) : `${t(r.label)} ${readingText(r)}`)),
-      ...(e.status || []).slice(0, 3).map(statusChip), batteryChip(e)];
+      ...(e.status || []).filter(newsworthy).slice(0, 3).map(statusChip), batteryChip(e)];
   }
   if ((e.kind === 'acars' || e.kind === 'vdl2') && (e.registration || e.text)) {
     return [h('b', e.registration || ''), e.flight ? h('span.muted', e.flight) : null, e.label ? h('span.chip', e.label) : null,
@@ -92,7 +100,7 @@ function body(e) {
   if (e.kind === 'vdl2') return [h('span.muted', `${e.src || '?'} → ${e.dst || '?'}`), h('span.chip', e.frame_type || '?')];
   if (e.kind === 'aprs') {
     const where = e.lat !== undefined ? `${(+e.lat).toFixed(4)}, ${(+e.lon).toFixed(4)}` : '';
-    return [h('b', e.source), h('span.muted', e.type || ''), where ? h('span', where) : null, e.comment || e.text ? h('span', e.comment || e.text) : null, mapLink(e)];
+    return [h('b', e.source), h('span.muted', APRS_TYPE()[e.type] || e.type || ''), where ? h('span', where) : null, e.comment || e.text ? h('span', e.comment || e.text) : null, mapLink(e)];
   }
   if (e.kind === 'text') return [h('span.chip', e.mode), h('span.mono.msg-text', e.text)];
   if (e.kind === 'sstv') {
@@ -137,7 +145,27 @@ export function whoOf(e) {
   return e.registration || e.source || e.src || e.model || '';
 }
 
-// onPick(text): clicking the aircraft / station / sensor name filters by it (Messages page).
+// What a message says, as a table a person can read. Everything else the decoder reported is in the raw data.
+function facts(e, count, times) {
+  const time = (ts) => new Date(ts * 1000).toLocaleString();
+  const rows = [
+    [t('Received'), count > 1 ? t('{n} times: {list}', { n: count, list: times.map((x) => fmtTime(new Date(x * 1000).toISOString())).join(', ') }) : time(e.ts)],
+    [t('Decoder'), NAMES()[e.addon] || e.addon],
+    [t('Frequency'), e.freq_hz ? `${fmtChannel(e.freq_hz)} MHz` : ''],
+    [t('Sender'), e.kind === 'sensor' ? deviceName(e) : whoOf(e)],
+    [t('Recipient'), e.to || (e.kind === 'vdl2' || e.kind === 'tetra' ? e.dst : '')],
+    [t('Flight'), e.flight],
+    [t('Message label'), e.kind === 'acars' || e.kind === 'vdl2' ? e.label : ''],
+    [t('Text'), e.text],
+    [t('Comment'), e.comment],
+    [t('Position'), e.lat !== undefined && e.lon !== undefined ? [`${(+e.lat).toFixed(5)}, ${(+e.lon).toFixed(5)} `, mapLink(e)] : ''],
+    ...(e.kind === 'sensor' ? readingsOf(e).map((r) => [t(r.label), readingText(r)]) : []),
+    [t('Signal level'), typeof e.sig_level === 'number' ? `${e.sig_level.toFixed(1)} dB` : ''],
+  ];
+  return h('dl.msg-facts', ...rows.filter(([, v]) => v !== undefined && v !== null && v !== '').flatMap(([k, v]) => [h('dt', k), h('dd', v)]));
+}
+
+// onPick(text): clicking the sender's or the sensor's name filters by it (Messages page).
 export function eventLine(e, count = 1, onPick = null) {
   const names = NAMES();
   const parts = body(e);
@@ -188,7 +216,7 @@ export function messagesView(root) {
   const open = new Set();
 
   const list = h('div.msg-list');
-  const chips = h('div.row.wrap');
+  const chips = h('div.row.msg-chips');
   const levelRow = h('div.row.wrap');
   const hidden = h('div');
   const search = h('input', { type: 'search', placeholder: t('Search…'), oninput: (e) => { query = e.target.value.toLowerCase(); draw(); } });
@@ -199,20 +227,23 @@ export function messagesView(root) {
     (v) => { range = +v; setPrefS('msgRange', v); draw(); }, { style: { width: 'auto' }, 'aria-label': t('Time range') });
   const sortSel = select([['new', t('Newest first')], ['old', t('Oldest first')], ['count', t('Most messages first')]], sort,
     (v) => { sort = v; setPrefS('msgSort', v); draw(); }, { style: { width: 'auto' }, 'aria-label': t('Sort') });
-  const viewSeg = seg([['items', t('Messages')], ['who', t('By aircraft / station')]], view, (v) => { view = v; setPrefS('msgView', v); draw(); });
+  const viewSeg = seg([['items', t('Messages')], ['who', t('By sender')]], view, (v) => { view = v; setPrefS('msgView', v); draw(); });
   let freqSel = h('span');
   const foldBox = h('label.switch.small', h('input', { type: 'checkbox', checked: fold_, onchange: (e) => { fold_ = e.target.checked; setPref('msgFold', fold_); draw(); } }),
     h('span.label', t('Fold repeats')));
   const banner = h('div');
-  const toolbar = h('div.row.wrap', { style: { gap: '10px' } }, viewSeg, rangeSel, sortSel, freqSel, foldBox, levelRow);
-  const controls = h('div.col', { style: { gap: '12px' } }, h('div.row.wrap', chips, h('span.spacer'), search, pauseBtn, clearBtn), toolbar, hidden);
+  const toolbar = h('div.row.wrap.msg-filters', { style: { gap: '10px' } }, rangeSel, sortSel, freqSel, foldBox, levelRow);
+  // On a phone the filters are behind a button: they took more room than the messages.
+  const filterBtn = h('button.ghost.msg-filter-btn', { 'aria-expanded': 'false', onclick: () => filterBtn.setAttribute('aria-expanded', String(toolbar.classList.toggle('open'))) }, t('Filters'));
+  const controls = h('div.col.msg-controls', { style: { gap: '12px' } }, chips,
+    h('div.row.wrap', { style: { gap: '10px' } }, viewSeg, search, h('span.spacer'), filterBtn, pauseBtn, clearBtn), toolbar, hidden);
   const intro = h('div.msg-intro');
   const live = h('div.col.hidden', { style: { gap: '8px', margin: '0 0 12px' } });
   const exportRow = h('div');
   const pictures = h('div');
   let stopGallery = null;
   mount(root, h('div.page', h('div.page-head', h('h1', t('Messages'))),
-    h('section.card', banner, live, controls, exportRow, pictures, intro, list)));
+    h('section.card.msg-page', banner, live, controls, exportRow, pictures, intro, list)));
   const stopLive = livePanel(live, NAMES);
 
   // Nothing received yet: say what this page is and where to switch the decoders on.
@@ -221,7 +252,7 @@ export function messagesView(root) {
     const on_ = cfg().addons.enabled.map((id) => names[id] || id);
     mount(intro,
       h('h2', { style: { margin: '0 0 6px' } }, t('What is this page?')),
-      h('p', { style: { margin: '0 0 8px' } }, t('Whatever the add-on decoders read appears here: aircraft text messages (ACARS and VDL2), amateur radio position reports and messages (APRS), pictures and text (SSTV, CW, RTTY, PSK31) and readings of weather stations and sensors (rtl_433).')),
+      h('p', { style: { margin: '0 0 8px' } }, t('Whatever the add-on decoders read appears here: readings of weather stations, sensors and meters, text messages, positions and pictures.')),
       h('p.muted', { style: { margin: '0 0 12px' } }, on_.length
         ? t('Switched on: {list}. Waiting for the first message - the scanner has to visit their channels.', { list: on_.join(', ') })
         : t('No add-on is switched on yet.')),
@@ -229,7 +260,7 @@ export function messagesView(root) {
   }
 
   const pick = (who) => { query = who.toLowerCase(); search.value = who; draw(); };
-  const handed = sessionStorage.getItem('msgQuery');       // from the statistics: "show me this aircraft"
+  const handed = sessionStorage.getItem('msgQuery');       // from the statistics: "show me this one"
   if (handed) { sessionStorage.removeItem('msgQuery'); range = 0; rangeSel.value = '0'; query = handed.toLowerCase(); search.value = handed; }
 
   // -- what is shown ---------------------------------------------------------------------------------------
@@ -304,9 +335,9 @@ export function messagesView(root) {
         onkeydown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggleSensor(); } } },
         h('div.row', h('b', deviceName(e)), h('span.spacer'), deltaLabel ? h('span.chip.accent', deltaLabel) : null, batteryChip(e)),
         h('div.faint.small', CATEGORY()[e.category || 'other'] || ''),
-        main ? h('div.big', `${isPlain(main) ? '' : t(main.label) + ' '}${readingText(main)}`) : h('div.row.wrap', { style: { gap: '4px', minHeight: '34px' } }, ...(e.status || []).map(statusChip)),
+        main ? h('div.big', `${isPlain(main) ? '' : t(main.label) + ' '}${readingText(main)}`) : h('div.row.wrap', { style: { gap: '4px', minHeight: '34px' } }, ...(e.status || []).filter(newsworthy).map(statusChip)),
         h('div.small.muted', rest.map((r) => `${isPlain(r) ? '' : t(r.label) + ' '}${readingText(r)}`).join(' · ')),
-        main && (e.status || []).length ? h('div.row.wrap', { style: { gap: '4px' } }, ...e.status.map(statusChip)) : null,
+        main && (e.status || []).some(newsworthy) ? h('div.row.wrap', { style: { gap: '4px' } }, ...e.status.filter(newsworthy).map(statusChip)) : null,
         h('div.faint.small', footer),
         open.has(id) ? h('div.sensor-history', { onclick: (ev) => ev.stopPropagation() }, ...shownRuns.map((run, idx) => {
           const prevRun = idx > 0 ? shownRuns[idx - 1] : null;
@@ -324,7 +355,7 @@ export function messagesView(root) {
     return h('div.sensor-grid', ...cards);
   }
 
-  // One row per aircraft / station: how many messages, the latest one, and the whole thread on a click.
+  // One row per sender: how many messages, the latest one, and the whole thread on a click.
   function whoRows(events) {
     const people = new Map();
     for (const e of events) {
@@ -336,13 +367,16 @@ export function messagesView(root) {
     const order = { new: (a, b) => b.events[b.events.length - 1].ts - a.events[a.events.length - 1].ts, old: (a, b) => a.events[0].ts - b.events[0].ts, count: (a, b) => b.events.length - a.events.length };
     return [...people.values()].sort(order[sort]).map((g) => {
       const last = g.events[g.events.length - 1];
+      const said = body(last).slice(1).filter(Boolean);      // the last message, without the name that stands above it
       const id = `w${g.who}`;
       const toggleOpen = () => { if (open.has(id)) open.delete(id); else open.add(id); draw(); };
       return h('div.msg', { class: open.has(id) ? 'open' : '', tabindex: 0, role: 'button', onclick: toggleOpen,
         onkeydown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggleOpen(); } } },
       h('div.row', { style: { gap: '10px', alignItems: 'baseline', flexWrap: 'wrap' } },
-        h('b', g.who), last.flight ? h('span.muted', last.flight) : null, h('span.chip.accent', String(g.events.length)),
-        h('span.mono.small.muted', fmtTime(new Date(last.ts * 1000).toISOString())), h('span.grow.muted.small', last.summary)),
+        h('b', g.who), ...[...g.addons].map((x) => h('span.chip', NAMES()[x] || x)),
+        h('span.chip.accent', { title: t('{n} messages', { n: g.events.length }) }, `×${g.events.length}`), h('span.spacer'),
+        h('span.mono.small.muted', fmtTime(new Date(last.ts * 1000).toISOString()))),
+      h('div.row.muted.small.msg-last', ...(said.length ? said : [t('no text')])),
       open.has(id) ? h('div.col', { style: { gap: '2px', marginTop: '6px' }, onclick: (ev) => ev.stopPropagation() }, ...fold(g.events).slice(-30).reverse().map((x) => eventLine(x.last, x.count))) : null);
     });
   }
@@ -370,7 +404,7 @@ export function messagesView(root) {
     if (view === 'who') { mount(list, ...whoRows(base)); return; }
     let groups = fold_ ? fold(base) : base.map((e) => ({ last: e, count: 1, times: [e.ts], ids: [e.id] }));
     if (sort === 'count') groups = [...groups].sort((a, b) => b.count - a.count || b.last.ts - a.last.ts);
-    else if (sort === 'new') groups = [...groups].reverse();
+    else if (sort === 'new') groups = [...groups].sort((a, b) => b.last.id - a.last.id);      // a repeat brings its row back to the top
     groups = groups.slice(0, MAX_ROWS);
     mount(list, ...groups.map((g) => {
       const e = g.last;
@@ -385,9 +419,9 @@ export function messagesView(root) {
         else open.add(e.id);
         draw();
       };
-      const detail = isOpen ? h('pre.msg-detail', { onclick: (ev) => ev.stopPropagation() },
-        (g.count > 1 ? `${t('Received {n} times:', { n: g.count })} ${g.times.map((x) => fmtTime(new Date(x * 1000).toISOString())).join(', ')}\n\n` : '')
-        + JSON.stringify(Object.fromEntries(Object.entries(e).filter(([k]) => !['id', 'summary'].includes(k))), null, 2)) : null;
+      const raw = `raw${[...g.ids][0]}`;
+      const detail = isOpen ? h('div.msg-more', { onclick: (ev) => ev.stopPropagation() }, facts(e, g.count, g.times), h('details', { open: open.has(raw), ontoggle: (ev) => { if (ev.target.open) open.add(raw); else open.delete(raw); } },
+        h('summary', t('Raw data')), h('pre.msg-detail', JSON.stringify(Object.fromEntries(Object.entries(e).filter(([k]) => !['id', 'summary'].includes(k))), null, 2)))) : null;
       return h('div.msg', { class: isOpen ? 'open' : '', tabindex: 0, role: 'button', onclick: toggleOpen,
         onkeydown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggleOpen(); } } },
       eventLine(e, g.count, pick), detail);

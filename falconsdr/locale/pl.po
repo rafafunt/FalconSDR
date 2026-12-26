@@ -2891,8 +2891,8 @@ msgstr "Uruchom (wstrzymuje skaner)"
 msgid "It needs the receiver for itself: the scanner stops while it runs."
 msgstr "Potrzebuje odbiornika tylko dla siebie: skaner zatrzymuje się na czas jego pracy."
 
-msgid "Optional decoders. The built-in ones read the channels your scanner stops on; the separate programs are installed by you and use the receiver on their own - FalconSDR only starts and stops them and shows what they decode in Messages."
-msgstr "Opcjonalne dekodery. Wbudowane czytają kanały, na których zatrzymuje się skaner; osobne programy instalujesz sam i używają odbiornika na własną rękę - FalconSDR tylko je uruchamia i zatrzymuje oraz pokazuje w Wiadomościach, co zdekodowały."
+msgid "Decoders turn signals into text, readings and pictures; what they find appears in Messages. Those with a switch work while the scanner scans."
+msgstr "Dekodery zamieniają sygnały na tekst, odczyty i obrazy; wyniki pojawiają się w Wiadomościach. Te z przełącznikiem działają podczas skanowania."
 
 msgid "Hear and record data channels too"
 msgstr "Słuchaj i nagrywaj też kanały danych"
@@ -3125,8 +3125,8 @@ msgstr "Najwięcej wiadomości na górze"
 msgid "Sort"
 msgstr "Sortuj"
 
-msgid "By aircraft / station"
-msgstr "Wg samolotu / stacji"
+msgid "By sender"
+msgstr "Wg nadawcy"
 
 msgid "All frequencies"
 msgstr "Wszystkie częstotliwości"
@@ -3230,8 +3230,8 @@ msgstr "Na przykład: model Whisper i komputery, które transkrybują · głos c
 msgid "What is this page?"
 msgstr "Co to za strona?"
 
-msgid "Whatever the add-on decoders read appears here: aircraft text messages (ACARS and VDL2), amateur radio position reports and messages (APRS), pictures and text (SSTV, CW, RTTY, PSK31) and readings of weather stations and sensors (rtl_433)."
-msgstr "Tu pojawia się wszystko, co odczytają dekodery z dodatków: wiadomości tekstowe samolotów (ACARS i VDL2), pozycje i wiadomości krótkofalowców (APRS), ich obrazy i teksty (SSTV, CW, RTTY, PSK31) oraz odczyty stacji pogodowych i czujników (rtl_433)."
+msgid "Whatever the add-on decoders read appears here: readings of weather stations, sensors and meters, text messages, positions and pictures."
+msgstr "Tu pojawia się wszystko, co odczytają dodatki: odczyty stacji pogodowych, czujników i liczników, wiadomości tekstowe, pozycje i obrazy."
 
 msgid "Switched on: {list}. Waiting for the first message - the scanner has to visit their channels."
 msgstr "Włączone: {list}. Czekam na pierwszą wiadomość - skaner musi odwiedzać ich kanały."
@@ -5567,3 +5567,126 @@ msgstr "Wybierz pasmo na początek - kolejne dodasz w każdej chwili."
 
 msgid "What do you want to listen to?"
 msgstr "Czego chcesz słuchać?"
+
+msgid "Those with a Start button take one receiver for themselves while they run; the others keep scanning."
+msgstr "Te z przyciskiem Start zajmują na czas pracy jeden odbiornik; pozostałe dalej skanują."
+
+msgid "Those with a Start button take the receiver for themselves: the scanner pauses until you stop them."
+msgstr "Te z przyciskiem Start zajmują odbiornik dla siebie: skaner czeka, aż je zatrzymasz."
+
+msgid "Amateur radio"
+msgstr "Krótkofalarstwo"
+
+msgid "Comment"
+msgstr "Komentarz"
+
+msgid "Filters"
+msgstr "Filtry"
+
+msgid "Flight"
+msgstr "Lot"
+
+msgid "For all decoders"
+msgstr "Dla wszystkich dekoderów"
+
+msgid "Message label"
+msgstr "Etykieta wiadomości"
+
+msgid "Other"
+msgstr "Inne"
+
+msgid "Position"
+msgstr "Pozycja"
+
+msgid "Radio networks"
+msgstr "Sieci radiowe"
+
+msgid "Raw data"
+msgstr "Surowe dane"
+
+msgid "Received"
+msgstr "Odebrano"
+
+msgid "Recipient"
+msgstr "Odbiorca"
+
+msgid "Sender"
+msgstr "Nadawca"
+
+msgid "Sensors and meters"
+msgstr "Czujniki i liczniki"
+
+msgid "Signal level"
+msgstr "Poziom sygnału"
+
+msgid "Text"
+msgstr "Treść"
+
+msgid "alarm"
+msgstr "alarm"
+
+msgid "check-in"
+msgstr "sygnał kontrolny"
+
+msgid "closed"
+msgstr "zamknięte"
+
+msgid "fire"
+msgstr "pożar"
+
+msgid "flood"
+msgstr "zalanie"
+
+msgid "leak"
+msgstr "wyciek"
+
+msgid "message"
+msgstr "wiadomość"
+
+msgid "motion"
+msgstr "ruch"
+
+msgid "no text"
+msgstr "bez treści"
+
+msgid "object"
+msgstr "obiekt"
+
+msgid "open"
+msgstr "otwarte"
+
+msgid "position"
+msgstr "pozycja"
+
+msgid "smoke"
+msgstr "dym"
+
+msgid "status"
+msgstr "status"
+
+msgid "tampering"
+msgstr "próba manipulacji"
+
+msgid "water"
+msgstr "woda"
+
+msgid "weather"
+msgstr "pogoda"
+
+msgid "{n} messages"
+msgstr "wiadomości: {n}"
+
+msgid "{n} times: {list}"
+msgstr "{n} razy: {list}"
+
+msgid "rtl_433 sensors"
+msgstr "Czujniki (rtl_433)"
+
+msgid "SSTV pictures"
+msgstr "Obrazy SSTV"
+
+msgid "Morse code (CW)"
+msgstr "Alfabet Morse’a (CW)"
+
+msgid "TETRA (clear-mode)"
+msgstr "TETRA (tylko jawna)"

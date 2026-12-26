@@ -59,6 +59,7 @@ export function decodersCard(box) {
   let timer = null;
   let dead = false;
   let wmbusDrivers = null;   // lazy-loaded from /api/addons/wmbus-drivers when wmbusmeters is installed
+  const opened = new Set();  // cards and folds the user opened: the page is drawn anew every few seconds
   let editingMeter = null;   // { idx, name, id, driver, keySet } while editing a saved meter
 
   async function act(path, body) {
@@ -80,6 +81,9 @@ export function decodersCard(box) {
     if (!dead) render();
     return ok;
   }
+
+  const fold = (key, title, ...content) => h('details.addon-advanced', { open: opened.has(key), ontoggle: (e) => { if (e.target.open) opened.add(key); else opened.delete(key); } },
+    h('summary', title), ...content);
 
   // The TETRA speech codec: ETSI's own code, fetched from etsi.org and compiled here - never shipped by FalconSDR.
   function codecInstall(a) {
@@ -341,131 +345,141 @@ export function decodersCard(box) {
     }
     if (a.id === 'psk') out.push(setting(t('Mode'), '', choice('mode', [['auto', t('Automatic')], ['31', 'PSK31'], ['63', 'PSK63']])));
     if (a.id !== 'sstv') out.push(setting(t('Tone (Hz)'), a.id === 'rtty' ? t('The middle between the two tones. Empty: the strongest signal in the channel.') : t('Empty: the strongest signal in the channel.'), auto('tone', { min: 300, max: 2800 })));
-    return h('details.addon-advanced', h('summary', t('Decoder settings')), h('p.faint.small', { style: { margin: '6px 0' } }, t('Changes work from the next transmission.')), ...out);
+    return fold(`${a.id}-decoder`, t('Decoder settings'), h('p.faint.small', { style: { margin: '6px 0' } }, t('Changes work from the next transmission.')), ...out);
   }
 
+  // The button or switch that turns an add-on on, always in the same place: next to its name.
+  function mainControl(a, external) {
+    const st = a.install || {};
+    if (!a.installed) {
+      if (!a.can_install) return null;
+      return st.running ? h('span.chip.accent.live', h('span.dot'), t('Installing…'))
+        : h('button', { onclick: () => act('/api/addons/install', { id: a.id }) }, icon('download'), external ? t('Install') : t('Build decoder'));
+    }
+    if (!external) {
+      return toggle(a.enabled ? t('On') : t('Off'), a.enabled, (v) => {
+        if (v) opened.add(a.id);       // what it needs to be set up is in there
+        act('/api/addons/configure', { id: a.id, enabled: v });
+      });
+    }
+    if (starting === a.id) return h('button.primary', { disabled: true }, h('span.spinner'), t('Starting…'));
+    if (a.running) return h('button', { onclick: () => act('/api/addons/stop', { id: a.id }) }, icon('stop'), t('Stop'));
+    return h('button.primary', { disabled: !!starting, onclick: () => act('/api/addons/run', { id: a.id }) }, icon('play'), t('Start'));
+  }
+
+  function installProblems(a) {
+    const st = a.install || {};
+    return [st.log && st.log.length ? h('pre.msg-detail', st.log.join('\n')) : null,
+      st.error ? h('span', { style: { color: 'var(--red)' } }, t('Installation failed: {error}', { error: st.error })) : null,
+      st.hint ? h('div.col', { style: { gap: '4px' } },
+        h('span.small', t('Install what the build needs first (this needs administrator rights, so FalconSDR does not run it):')), h('code', st.hint)) : null];
+  }
+
+  function pathSetting(a) {
+    const input = h('input', { placeholder: t('Path of the program'), value: a.path, style: { width: 'min(320px, 100%)' }, 'aria-label': t('Path of the program') });
+    return setting(t('Program'), t('Where it is installed, if FalconSDR does not find it by itself.'),
+      h('div.row.wrap', input, h('button', { onclick: () => act('/api/addons/configure', { id: a.id, path: input.value }) }, t('Save'))));
+  }
+
+  const uninstall = (a, label) => h('div.row', h('button.ghost.danger', { onclick: () => act('/api/addons/uninstall', { id: a.id }) }, icon('trash'), label));
+
+  // One add-on: name, state, what it does and its switch; everything else is behind "Settings".
   function card(a) {
     const external = a.kind === 'external';
     const status = [
-      external ? h('span.chip', t('separate program')) : h('span.chip', t('built in')),
       a.experimental ? h('span.chip.warn', t('experimental')) : null,
       a.waiting ? h('span.chip.warn', t('receiver disconnected - waiting')) : a.running ? h('span.chip.good.live', h('span.dot'), t('running')) : null,
       !a.installed ? h('span.chip.bad', t('not installed')) : null,
     ];
-    // The switch sits with the name: it is what turns this add-on on (external programs are started with Start).
-    const parts = [
-      h('div.row.wrap.addon-head', h('b.addon-name', a.name), ...status, h('span.spacer'),
-        external || !a.installed ? null : toggle(a.enabled ? t('On') : t('Off'), a.enabled, (v) => act('/api/addons/configure', { id: a.id, enabled: v }))),
+    const top = [
+      h('div.row.wrap.addon-head', h('b.addon-name', t(a.name)), ...status, h('span.spacer'), mainControl(a, external)),
       h('p.muted', { style: { margin: 0 } }, t(a.summary)),
-      a.id === 'wmbusmeters' ? h('p.faint.small', { style: { margin: 0 } },
-        t('Once installed, you do not need to run this separately: your saved meters are also decoded automatically inside rtl_433 whenever 868.95 MHz is selected (alongside 868.3 or 433 MHz sensors).')) : null,
-      h('p.faint.small', { style: { margin: 0 } }, t('Licence: {license}', { license: t(a.license) })),
     ];
-    if (!external && !a.installed) {
-      parts.push(h('p', { style: { margin: '4px 0' } }, t(a.install_hint)));
-      if (a.can_install) {
-        const st = a.install || {};
-        parts.push(h('div.row.wrap',
-          st.running ? h('span.chip.accent.live', h('span.dot'), t('Installing…'))
-            : h('button.primary', { onclick: () => act('/api/addons/install', { id: a.id }) }, icon('download'), t('Build decoder'))));
-        if (st.log && st.log.length) parts.push(h('pre.msg-detail', st.log.join('\n')));
-        if (st.error) parts.push(h('span', { style: { color: 'var(--red)' } }, t('Installation failed: {error}', { error: st.error })));
-        if (st.hint) parts.push(h('div.col', { style: { gap: '4px' } },
-          h('span.small', t('Install what the build needs first (this needs administrator rights, so FalconSDR does not run it):')), h('code', st.hint)));
+    const more = [];
+    if (!a.installed) {
+      top.push(h('p.faint.small', { style: { margin: 0 } }, t(a.install_hint)), ...installProblems(a));
+      more.push(pathSetting(a));
+    } else if (external) {
+      if (a.error) top.push(h('span', { style: { color: 'var(--red)' } }, a.error));
+      if (a.running) more.push(h('p.faint.small', { style: { margin: 0 } }, t('Changes apply the next time it starts.')));
+      if (a.id === 'wmbusmeters') {
+        more.push(h('p.faint.small', { style: { margin: 0 } },
+          t('Once installed, you do not need to run this separately: your saved meters are also decoded automatically inside rtl_433 whenever 868.95 MHz is selected (alongside 868.3 or 433 MHz sensors).')));
       }
-      const input = h('input', { placeholder: t('Path of the program'), value: a.path, style: { width: '320px' } });
-      parts.push(setting(t('Program'), t('Where it is installed, if FalconSDR does not find it by itself.'),
-        h('div.row.wrap', input, h('button', { onclick: () => act('/api/addons/configure', { id: a.id, path: input.value }) }, t('Save')))));
-    } else if (!external) {
-      if (a.id === 'tetra') {
-        parts.push(h('p.faint.small', { style: { margin: 0 } }, t('Clear-mode only: encrypted networks and calls are detected and muted, never decrypted. You can also choose TETRA directly as the modulation of any band or Memory List channel.')));
-        parts.push(codecInstall(a));
-      }
-      if (a.enabled || a.id === 'tetra') {
-        if (a.id !== 'tetra') {
-          parts.push(h('p.faint.small', { style: { margin: 0 } }, t('While scanning, a transmission on one of these channels is decoded instead of being played or recorded.')));
-        }
-        const missing = a.frequencies.filter((f) => !(HAM.includes(a.id) ? hamScanned(a, f) : scanned(f)));
-        if (missing.length && a.enabled) {
-          parts.push(h('div.notice', { role: 'status' }, icon('ban'),
-            h('span', { style: { flex: '1 1 260px' } }, t('The scanner does not visit {list} MHz yet, so nothing can be decoded.', { list: missing.map(mhz).join(', ') })),
-            h('button', { onclick: async () => { await addToScan(a); await loadSettings(); render(); } }, t('Add to scanned bands'))));
-        }
-        if (a.enabled) {
-          parts.push(setting(t('Channels (MHz)'), a.id === 'tetra' ? t('Optional: automatically decode these carriers as TETRA even inside an NFM band.')
-            : HAM.includes(a.id) ? t('Below 30 MHz: the dial frequency of an SSB receiver. Your receiver must cover it.') : '', frequencyEditor(a)));
-          if (HAM.includes(a.id)) parts.push(hamOptions(a));
-          const picker = receiverPicker(a);
-          if (picker) parts.push(picker);
-        }
-        parts.push(h('div.row.wrap', h('span.faint.small', t('Channels heard: {slots} · messages decoded: {events}', { slots: a.stats.slots, events: a.stats.events })),
-          h('a', { href: '#/messages' }, t('Open Messages'))));
-        if (a.experimental) parts.push(h('p.faint.small', { style: { margin: 0 } }, t('Experimental, tested on few real signals so far. If channels are heard but nothing is decoded, please report it.')));
-        if (HAM.includes(a.id) && a.managed) parts.push(h('div.row', h('button.ghost.danger', { onclick: () => act('/api/addons/uninstall', { id: a.id }) }, icon('trash'), t('Uninstall (all four amateur decoders)'))));
-        if (a.id === 'tetra') {
-          const codecInput = h('input', { value: a.codec_path || '', placeholder: t('Optional path to external ACELP speech codec helper'), style: { width: '320px' } });
-          parts.push(h('details.addon-advanced', h('summary', t('Advanced')),
-            h('p.faint.small', { style: { margin: '6px 0' } }, t('Found: {path}', { path: a.program })),
-            setting(t('External ACELP voice codec (optional)'), t('FalconSDR does not ship a TETRA speech codec. Without one, control channels, SDS text and LIP GPS still decode.'),
-              h('div.row.wrap', codecInput, h('button', { onclick: () => act('/api/addons/configure', { id: a.id, codec_path: codecInput.value }) }, t('Save')))),
-            a.managed ? h('div.row', h('button.ghost.danger', { onclick: () => act('/api/addons/uninstall', { id: a.id }) }, icon('trash'), t('Uninstall'))) : null));
-        }
-      }
-    } else if (!a.installed) {
-      parts.push(h('p', { style: { margin: '4px 0' } }, t(a.install_hint)));
-      if (a.can_install) {
-        const st = a.install || {};
-        parts.push(h('div.row.wrap',
-          st.running ? h('span.chip.accent.live', h('span.dot'), t('Installing…'))
-            : h('button.primary', { onclick: () => act('/api/addons/install', { id: a.id }) }, icon('download'), t('Install')),
-          h('span.faint.small', t('It is downloaded or built from the author\'s own release; FalconSDR does not ship it.'))));
-        if (st.log && st.log.length) parts.push(h('pre.msg-detail', st.log.join('\n')));
-        if (st.error) parts.push(h('span', { style: { color: 'var(--red)' } }, t('Installation failed: {error}', { error: st.error })));
-        if (st.hint) parts.push(h('div.col', { style: { gap: '4px' } },
-          h('span.small', t('Install what the build needs first (this needs administrator rights, so FalconSDR does not run it):')), h('code', st.hint)));
-      }
-      const input = h('input', { placeholder: t('Path of the program'), value: a.path, style: { width: '320px' } });
-      parts.push(setting(t('Program'), t('Where it is installed, if FalconSDR does not find it by itself.'),
-        h('div.row.wrap', input, h('button', { onclick: () => act('/api/addons/configure', { id: a.id, path: input.value }) }, t('Save')))));
-      if (a.homepage) parts.push(h('a', { href: a.homepage, target: '_blank', rel: 'noopener' }, t('Project page')));
-    } else {
-      const several = (cfg().device.extra_devices || []).length > 0;
-      parts.push(h('div.row.wrap',
-        starting === a.id
-          ? h('button.primary', { disabled: true }, h('span.spinner'), t('Starting…'))
-          : a.running
-            ? h('button.primary', { onclick: () => act('/api/addons/stop', { id: a.id }) }, icon('stop'), t('Stop and resume scanning'))
-            : h('button.primary', { disabled: !!starting, onclick: () => act('/api/addons/run', { id: a.id }) }, icon('play'),
-              several ? t('Start') : t('Start (pauses the scanner)')),
-        h('span.faint.small', several ? t('It needs its receiver for itself: that receiver stops scanning while it runs.')
-          : t('It needs the receiver for itself: the scanner stops while it runs.'))));
-      if (a.error) parts.push(h('span', { style: { color: 'var(--red)' } }, a.error));
-      parts.push(h('h4.addon-sub', t('Settings')));
-      if (a.running) parts.push(h('p.faint.small', { style: { margin: 0 } }, t('Changes apply the next time it starts.')));
-      if (a.frequencies.length) parts.push(setting(t('Channels (MHz)'), '', frequencyEditor(a)));
-      parts.push(...optionRows(a));
-      const picker = receiverPicker(a);
-      if (picker) parts.push(picker);
-      const args = h('input', { value: a.extra_args, placeholder: t('Extra options, for example -g 40'), style: { width: '320px' } });
-      parts.push(h('details.addon-advanced', h('summary', t('Advanced')),
+      if (a.frequencies.length) more.push(setting(t('Channels (MHz)'), '', frequencyEditor(a)));
+      more.push(...optionRows(a), receiverPicker(a));
+      const args = h('input', { value: a.extra_args, placeholder: t('Extra options, for example -g 40'), style: { width: 'min(320px, 100%)' }, 'aria-label': t('Extra options') });
+      more.push(fold(`${a.id}-advanced`, t('Advanced'),
         h('p.faint.small', { style: { margin: '6px 0' } }, t('Found: {path}', { path: a.program })),
         setting(t('Extra options'), t('Added to the command line.'),
           h('div.row.wrap', args, h('button', { onclick: () => act('/api/addons/configure', { id: a.id, extra_args: args.value }) }, t('Save')))),
-        a.managed && !a.running ? h('div.row', h('button.ghost.danger', { onclick: () => act('/api/addons/uninstall', { id: a.id }) }, icon('trash'), t('Uninstall'))) : null));
+        a.managed && !a.running ? uninstall(a, t('Uninstall')) : null));
+    } else {
+      const amateur = HAM.includes(a.id);
+      const missing = a.enabled ? a.frequencies.filter((f) => !(amateur ? hamScanned(a, f) : scanned(f))) : [];
+      if (missing.length) {
+        top.push(h('div.notice', { role: 'status' }, icon('ban'),
+          h('span', { style: { flex: '1 1 260px' } }, t('The scanner does not visit {list} MHz yet, so nothing can be decoded.', { list: missing.map(mhz).join(', ') })),
+          h('button', { onclick: async () => { await addToScan(a); await loadSettings(); render(); } }, t('Add to scanned bands'))));
+      }
+      if (a.enabled) {
+        top.push(h('div.row.wrap', h('span.faint.small', t('Channels heard: {slots} · messages decoded: {events}', { slots: a.stats.slots, events: a.stats.events })),
+          h('a.small', { href: '#/messages' }, t('Open Messages'))));
+      }
+      if (a.id === 'tetra') {
+        more.push(h('p.faint.small', { style: { margin: 0 } }, t('Clear-mode only: encrypted networks and calls are detected and muted, never decrypted. You can also choose TETRA directly as the modulation of any band or Memory List channel.')),
+          codecInstall(a));
+      } else more.push(h('p.faint.small', { style: { margin: 0 } }, t('While scanning, a transmission on one of these channels is decoded instead of being played or recorded.')));
+      if (a.experimental) more.push(h('p.faint.small', { style: { margin: 0 } }, t('Experimental, tested on few real signals so far. If channels are heard but nothing is decoded, please report it.')));
+      more.push(setting(t('Channels (MHz)'), a.id === 'tetra' ? t('Optional: automatically decode these carriers as TETRA even inside an NFM band.')
+        : amateur ? t('Below 30 MHz: the dial frequency of an SSB receiver. Your receiver must cover it.') : '', frequencyEditor(a)));
+      if (amateur) more.push(hamOptions(a));
+      more.push(receiverPicker(a));
+      if (amateur && a.managed) more.push(uninstall(a, t('Uninstall (all four amateur decoders)')));
+      if (a.id === 'tetra') {
+        const codecInput = h('input', { value: a.codec_path || '', placeholder: t('Optional path to external ACELP speech codec helper'), style: { width: 'min(320px, 100%)' }, 'aria-label': t('External ACELP voice codec (optional)') });
+        more.push(fold('tetra-advanced', t('Advanced'),
+          h('p.faint.small', { style: { margin: '6px 0' } }, t('Found: {path}', { path: a.program })),
+          setting(t('External ACELP voice codec (optional)'), t('FalconSDR does not ship a TETRA speech codec. Without one, control channels, SDS text and LIP GPS still decode.'),
+            h('div.row.wrap', codecInput, h('button', { onclick: () => act('/api/addons/configure', { id: a.id, codec_path: codecInput.value }) }, t('Save')))),
+          a.managed ? uninstall(a, t('Uninstall')) : null));
+      }
     }
-    return h('section.addon-card', ...parts);
+    more.push(h('p.faint.small', { style: { margin: 0 } }, t('Licence: {license}', { license: t(a.license) }),
+      a.homepage ? [' · ', h('a', { href: a.homepage, target: '_blank', rel: 'noopener' }, t('Project page'))] : null));
+    const isOpen = opened.has(a.id);
+    top.push(h('button.ghost.small.addon-more', { 'aria-expanded': String(isOpen), onclick: () => { if (isOpen) { opened.delete(a.id); editingMeter = null; } else opened.add(a.id); render(); } },
+      icon('chevron'), t('Settings')));
+    return h('section.addon-card', { id: `addon-${a.id}` }, ...top, isOpen ? h('div.addon-settings', ...more) : null);
   }
+
+  // By what one wants to receive, not by how the decoder is built.
+  const GROUPS = () => [
+    [t('Sensors and meters'), ['rtl_433', 'wmbusmeters']],
+    [t('Amateur radio'), ['aprs', 'sstv', 'cw', 'rtty', 'psk']],
+    [t('Aircraft'), ['acars', 'vdl2']],
+    [t('Radio networks'), ['tetra']],
+  ];
 
   function render() {
     const listen = cfg().addons.listen_to_data;
+    const several = (cfg().device.extra_devices || []).length > 0;
+    const groups = GROUPS();
+    const known = groups.flatMap(([, ids]) => ids);
+    groups.push([t('Other'), rows.map((a) => a.id).filter((id) => !known.includes(id))]);
     box.replaceChildren(
-      h('p.muted', { style: { margin: 0 } }, t('Optional decoders. The built-in ones read the channels your scanner stops on; the separate programs are installed by you and use the receiver on their own - FalconSDR only starts and stops them and shows what they decode in Messages.')),
-      ...rows.filter((a) => a.kind === 'builtin').map(card),
+      h('p.muted', { style: { margin: 0 } }, t('Decoders turn signals into text, readings and pictures; what they find appears in Messages. Those with a switch work while the scanner scans.'), ' ',
+        several ? t('Those with a Start button take one receiver for themselves while they run; the others keep scanning.')
+          : t('Those with a Start button take the receiver for themselves: the scanner pauses until you stop them.')),
+      ...groups.flatMap(([title, ids]) => {
+        const cards = ids.map((id) => rows.find((a) => a.id === id)).filter(Boolean).map(card);
+        return cards.length ? [h('h3.addon-group', title), ...cards] : [];
+      }),
+      h('h3.addon-group', t('For all decoders')),
       h('section.addon-card',
         h('div.row.wrap.addon-head', h('b.addon-name', t('Hear and record data channels too')), h('span.spacer'),
           toggle(listen ? t('On') : t('Off'), listen, async (v) => { await act('/api/addons/configure', { id: 'acars', listen_to_data: v }); })),
-        h('p.faint.small', { style: { margin: 0 } }, t('Normally the channels of these decoders are only decoded - their buzz is not played or recorded.'))),
-      ...rows.filter((a) => a.kind === 'external').map(card));
+        h('p.faint.small', { style: { margin: 0 } }, t('Normally the channels of these decoders are only decoded - their buzz is not played or recorded.'))));
   }
 
   load();
