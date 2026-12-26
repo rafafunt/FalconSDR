@@ -4457,6 +4457,45 @@ class RadioLogAndWaterfallTest(_LibCase):
         self.assertIsNone(extra_qs[0].get_nowait())
         self.assertEqual(len(eng._taps), 0)
 
+    def test_auto_hold_releases_after_last_tap_listener_leaves(self) -> None:
+        from falconsdr.models import Modulation
+        from falconsdr.scanner_engine import ScannerEngine
+
+        eng = ScannerEngine(AppConfig(), [], [])
+        eng._tap_release_grace_s = 0.05
+
+        # Auto-hold starts with click-to-listen; switching modulation cancels the timer.
+        q1 = eng.subscribe_tap(121_500_000, Modulation.AM)
+        eng.set_hold(True, auto=True)
+        eng.unsubscribe_tap(q1)
+        q2 = eng.subscribe_tap(121_500_000, Modulation.NFM)
+        time.sleep(0.1)
+        self.assertTrue(eng._hold)
+
+        # Two listeners: one leaving (or pressing auto Release) keeps the hold for the other.
+        q3 = eng.subscribe_tap(121_525_000, Modulation.AM)
+        eng.set_hold(False, auto=True)
+        self.assertTrue(eng._hold)
+        eng.unsubscribe_tap(q2)
+        time.sleep(0.1)
+        self.assertTrue(eng._hold)
+
+        # Last listener leaves -> auto-hold releases after the grace period.
+        eng.unsubscribe_tap(q3)
+        time.sleep(0.12)
+        self.assertFalse(eng._hold)
+
+        # Manual Hold (or upgrading an auto-hold to manual) survives tap disconnect.
+        q4 = eng.subscribe_tap(121_500_000, Modulation.AM)
+        eng.set_hold(True, auto=True)
+        eng.set_hold(True, auto=False)
+        eng.set_hold(False, auto=True)
+        eng.unsubscribe_tap(q4)
+        time.sleep(0.1)
+        self.assertTrue(eng._hold)
+        eng.set_hold(False)
+        self.assertFalse(eng._hold)
+
 
 if __name__ == "__main__":
     unittest.main()

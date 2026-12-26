@@ -523,13 +523,14 @@ class Controller:
             engine.request_skip_and_blacklist()
         elif name == "hold":
             recv = payload.get("receiver")
+            auto = bool(payload.get("auto"))
             if recv is not None:
                 idx = int(recv)
                 if not 0 <= idx < len(self._engines):
                     raise ValueError("No such receiver")
-                self._engines[idx].set_hold(enabled)
+                self._engines[idx].set_hold(enabled, auto=auto)
             elif enabled:
-                engine.set_hold(True)
+                engine.set_hold(True, auto=auto)
             else:
                 for e in self._engines:  # "Resume" whichever is held
                     e.set_hold(False)

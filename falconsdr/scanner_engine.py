@@ -331,6 +331,7 @@ class _SpectrumWorker:
 
 _MAX_MONITOR_TAPS = 8
 _TAP_QUEUE_SIZE = 50
+_TAP_RELEASE_GRACE_S = 3.0
 
 
 class _MonitorTap:
@@ -570,6 +571,9 @@ class ScannerEngine(threading.Thread):
         # Per-listener waterfall audio taps (independent of _slots / Recorder / AcquisitionThread).
         self._tap_lock = threading.Lock()
         self._taps: dict[tuple[int, str], _MonitorTap] = {}
+        self._hold_auto = False  # True only when Hold was started by click-to-listen
+        self._tap_release_grace_s = _TAP_RELEASE_GRACE_S
+        self._tap_release_timer: threading.Timer | None = None
 
         self._applied_gain_mode = ""
         self._applied_gain_db = None
@@ -635,11 +639,31 @@ class ScannerEngine(threading.Thread):
         confirmation on purpose: it must be fast, and undoing it is one click."""
         self._skip_lockout_evt.set()
 
-    def set_hold(self, enabled: bool) -> None:
+    def set_hold(self, enabled: bool, *, auto: bool = False) -> None:
         """Stay on the window being scanned now: its channels keep opening,
-        recording and closing as usual, the scanner just doesn't move on."""
-        self._hold = bool(enabled)
-        self.signals.hold_changed.emit(self._hold)
+        recording and closing as usual, the scanner just doesn't move on.
+        auto=True marks a click-to-listen hold (released when the last tap
+        listener disconnects, and never overrides a manual Hold)."""
+        enabled = bool(enabled)
+        with self._tap_lock:
+            if self._tap_release_timer is not None:
+                self._tap_release_timer.cancel()
+                self._tap_release_timer = None
+            if enabled:
+                if not self._hold:
+                    self._hold_auto = bool(auto)
+                elif not auto:
+                    self._hold_auto = False  # manual Hold upgrades an auto-hold
+            else:
+                if auto and (self._taps or not self._hold_auto):
+                    return
+                self._hold_auto = False
+            self._hold = enabled
+            state = self._hold
+        self.signals.hold_changed.emit(state)
+
+    def _release_auto_hold(self) -> None:
+        self.set_hold(False, auto=True)
 
     def hold_status(self) -> dict:
         """Reports total windows on this engine and which bands/windows are
@@ -675,6 +699,9 @@ class ScannerEngine(threading.Thread):
         key = (freq_hz, eff_mod.value)
         q: queue.Queue = queue.Queue(maxsize=_TAP_QUEUE_SIZE)
         with self._tap_lock:
+            if self._tap_release_timer is not None:
+                self._tap_release_timer.cancel()
+                self._tap_release_timer = None
             tap = self._taps.get(key)
             if tap is None:
                 if len(self._taps) >= _MAX_MONITOR_TAPS:
@@ -692,10 +719,21 @@ class ScannerEngine(threading.Thread):
                     if not tap.queues:
                         del self._taps[key]
                     break
+            if not self._taps and self._hold and self._hold_auto:
+                if self._tap_release_timer is not None:
+                    self._tap_release_timer.cancel()
+                timer = threading.Timer(self._tap_release_grace_s, self._release_auto_hold)
+                timer.daemon = True
+                self._tap_release_timer = timer
+                timer.start()
 
     def _close_all_taps(self) -> None:
         """Signals every active waterfall listener that this engine has stopped."""
         with self._tap_lock:
+            if self._tap_release_timer is not None:
+                self._tap_release_timer.cancel()
+                self._tap_release_timer = None
+            self._hold_auto = False
             taps = list(self._taps.values())
             self._taps.clear()
         for tap in taps:

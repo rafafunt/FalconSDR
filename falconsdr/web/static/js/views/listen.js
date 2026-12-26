@@ -234,7 +234,7 @@ export function listenView(root) {
     if (releaseHold && S.tapHeldReceiver !== null) {
       const r = S.tapHeldReceiver;
       S.tapHeldReceiver = null;
-      command('hold', { enabled: false, receiver: r });
+      command('hold', { enabled: false, receiver: r, auto: true });
     } else {
       S.tapHeldReceiver = null;
     }
@@ -251,7 +251,7 @@ export function listenView(root) {
     if (S.tapHeldReceiver !== null && S.tapHeldReceiver !== recv) {
       const prev = S.tapHeldReceiver;
       S.tapHeldReceiver = null;
-      command('hold', { enabled: false, receiver: prev });
+      command('hold', { enabled: false, receiver: prev, auto: true });
     }
     liveAudio.setTap({ receiver: recv, freq: targetHz, mod: info.mod });
     if (!liveAudio.playing) liveAudio.start().catch(errorToast);
@@ -260,7 +260,7 @@ export function listenView(root) {
     const alreadyHeld = d ? d.hold : !!live.hold;
     if (winCount > 1 && !alreadyHeld) {
       S.tapHeldReceiver = recv;
-      command('hold', { enabled: true, receiver: recv });
+      command('hold', { enabled: true, receiver: recv, auto: true });
     }
     renderSpectrumBar();
     spectrum.redraw();
