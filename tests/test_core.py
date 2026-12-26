@@ -2246,9 +2246,7 @@ class CacheSavingTest(unittest.TestCase):
         self.assertEqual(writes, ["q.json"])                                     # once, not twice
         quality.remove("gone")                                                    # removing what is not there changes nothing
         self.assertFalse(quality.changed)
-        quality.prune({"a|1|1"})
-        self.assertFalse(quality.changed)
-        quality.prune(set())
+        quality.remove("a|1|1")
         self.assertTrue(quality.changed)
 
         lib = object.__new__(index.Library)                                       # only the saving logic
@@ -3013,6 +3011,51 @@ class CacheKeyTest(_LibCase):
         (self.root / keep).unlink()  # a share that came back empty must not wipe the stars
         self.lib.rescan()
         self.assertIn(keep_key, self.lib.favorites._keys)
+
+
+    def _described(self, root: Path) -> str:
+        """Three recordings in `root`, the first with a star, a note and a transcript."""
+        rels = ["2026-04-04/" + NAME.format(khz=khz) for khz in (131425, 131450, 131475)]
+        for rel in rels:
+            _wav(root, rel)
+        self.lib.rescan()
+        self.lib.set_favorite(rels[:1], True)
+        self.lib.set_note(rels[0], "my note")
+        self.lib.set_transcript_text(rels[0], "hello")
+        return rels[0]
+
+    def _description(self, lib: Library, rel: str) -> tuple:
+        rec = lib.get(rel)
+        return rec.is_favorite, rec.note, rec.transcript_text
+
+    def test_a_disk_that_was_away_for_a_while_keeps_its_descriptions(self) -> None:
+        rel = self._described(self.root)
+        away = self.tmp / "away"
+        self.root.rename(away)                  # unplugged: an empty folder of the same name is left...
+        self.root.mkdir()
+        self.lib.add_file(_wav(self.root, "2026-04-05/" + NAME.format(khz=131500)))   # ...and the scanner records into it
+        self.lib.rescan()
+        self.lib.rescan()
+        self.lib.save(force=True)
+        self.root.rename(self.tmp / "fake")
+        away.rename(self.root)
+        self.lib.rescan()
+        self.assertEqual(self._description(self.lib, rel), (True, "my note", "hello"))
+        fresh = Library(self.cfg, lambda: set(), lambda: {})         # and after a restart
+        fresh.rescan()
+        self.assertEqual(self._description(fresh, rel), (True, "my note", "hello"))
+
+    def test_another_recordings_folder_does_not_wipe_the_descriptions_of_the_first(self) -> None:
+        rel = self._described(self.root)
+        other = self.tmp / "other"
+        for khz in (118000, 118025, 118050):
+            _wav(other, "2026-04-06/" + NAME.format(khz=khz))
+        self.cfg.recording.output_dir = str(other)
+        self.lib.rescan()
+        self.lib.rescan()
+        self.cfg.recording.output_dir = str(self.root)
+        self.lib.rescan()
+        self.assertEqual(self._description(self.lib, rel), (True, "my note", "hello"))
 
 
 class FavoritesBatchTest(_LibCase):
@@ -4402,10 +4445,7 @@ class RadioLogAndWaterfallTest(_LibCase):
         self.assertEqual(lib2.set_note(rel, "   "), "")
         self.assertEqual(lib2.query(q="drill")["total"], 0)
 
-        # NotesStore.prune removes deleted files while keeping mtime-shifted files; save() retries after OSError.
-        self.lib.set_note(rel, "Keep me")
-        self.assertEqual(self.lib.notes.prune({f"{rel}|999|99999999"}), 0)
-        self.assertEqual(self.lib.notes.prune(set()), 1)
+        # save() retries after OSError.
         self.lib.notes.set(f"{rel}|100|100", "Retry me")
         with mock.patch("falconsdr.playback.notes_store.atomic_write_text", side_effect=OSError("disk full")):
             self.lib.notes.save()

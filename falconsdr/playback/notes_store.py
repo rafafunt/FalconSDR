@@ -35,10 +35,9 @@ class NotesStore:
                     raise ValueError("notes file is not a JSON object")
                 self._notes = {str(k): str(v) for k, v in raw.items() if str(v).strip()}
                 self._rebuild_index()
-            except (ValueError, OSError) as exc:
+            except (ValueError, OSError):
                 logger.warning("Failed to load recording notes, starting fresh")
-                if isinstance(exc, ValueError):
-                    quarantine(self.notes_file)
+                quarantine(self.notes_file)      # also when it only could not be read: the next save must not replace it
                 self._notes = {}
                 self._by_rel = {}
 
@@ -92,18 +91,6 @@ class NotesStore:
                 self._by_rel.pop(rel, None)
             self._changed = True
         return clean
-
-    def prune(self, valid_keys: set[str]) -> int:
-        """Forgets notes of files that no longer exist; returns how many (caller saves)."""
-        valid_rels = {_rel_from_key(k) for k in valid_keys}
-        with self._lock:
-            stale = [k for k in self._notes if k not in valid_keys and _rel_from_key(k) not in valid_rels]
-            if stale:
-                for k in stale:
-                    del self._notes[k]
-                self._rebuild_index()
-                self._changed = True
-            return len(stale)
 
     def remove(self, key: str) -> None:
         self.set(key, "")

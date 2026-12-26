@@ -88,6 +88,7 @@ class Library:
         self._dirty = False
         self._quality_saved_at = time.monotonic()
         self._dir_mtimes: dict[Path, int] = {}  # folder -> st_mtime_ns at the last rescan
+        self._scanned: tuple | None = None      # which folder that was: (path, device, inode)
         self._peaks: dict[str, list[float]] = {}
         # Generation counters for facets()/stats() caches - bumped on library mutations.
         # _stats_version ignores transcript updates (which don't affect non-language stats).
@@ -238,8 +239,19 @@ class Library:
         rec.note = self.notes.get(rec.key)
         return rec
 
+    def _folder_id(self) -> tuple | None:
+        """The recordings folder as a place, not a name: a disk that is not mounted leaves an empty folder of the same name."""
+        try:
+            st = self.root.stat()
+        except OSError:
+            return None
+        return str(self.root), st.st_dev, st.st_ino
+
     def rescan(self) -> None:
         root = self.root
+        folder_id = self._folder_id()
+        same_folder = folder_id is not None and folder_id == self._scanned
+        self._scanned = folder_id
         if not root.is_dir():
             with self._lock:
                 had = bool(self._recs)
@@ -298,16 +310,21 @@ class Library:
                     found[rel] = rec
             self._recs = found
             self._blobs = {rel: b for rel, b in self._blobs.items() if rel in found}
-            # Forget what belongs to files that are gone (deleted by hand, moved away) - but never
-            # on a scan that lost most of the library (a share half-mounted): that is not "gone".
-            # Favorites are never pruned on the initial startup scan (known is empty): a changed
-            # recordings folder or an upgrade path mismatch must never silently wipe the user's stars.
-            if found and len(found) * 2 >= len(known):
-                valid = {r.key for r in found.values()}
-                dropped = self.quality.prune(valid) + self.transcripts.prune(valid)
-                if known:
-                    dropped += self.favorites.prune(valid) + self.notes.prune(valid)
-                self._dirty = self._dirty or dropped > 0 or self.favorites.changed or self.notes.changed
+            # Forget the stars, notes and transcripts of files that disappeared since the last scan of this very folder
+            # (deleted by hand, moved away). Never of files merely not seen: a disk that was unplugged for a while or
+            # another recordings folder must not wipe them - nor a scan that lost most of the library (a share half-mounted).
+            if same_folder and found and len(found) * 2 >= len(known):
+                for rel, rec in known.items():
+                    now = found.get(rel)
+                    if now is not None and now.key == rec.key:
+                        continue
+                    self.quality.remove(rec.key)
+                    self.transcripts.remove(rec.key)
+                    if now is None:              # a star and a note follow the file name, also when its time changed
+                        self.favorites.remove(rec.key)
+                        self.notes.remove(rec.key)
+                    self._dirty = True
+            self._dirty = self._dirty or self.favorites.changed or self.notes.changed
             if found.keys() != known.keys() or any(found[k] is not known.get(k) for k in found):
                 self._version += 1
                 self._stats_version += 1

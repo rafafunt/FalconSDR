@@ -53,10 +53,9 @@ class FavoritesStore:
                     raise ValueError("favorites file is not a JSON list")
                 self._keys = {str(k) for k in raw}
                 self._rebuild_index()
-            except (ValueError, OSError) as exc:
+            except (ValueError, OSError):
                 logger.warning("Failed to load the favorites list, starting fresh")
-                if isinstance(exc, ValueError):
-                    quarantine(self.favorites_file)
+                quarantine(self.favorites_file)      # also when it only could not be read: the next save must not replace it
                 self._keys = set()
                 self._by_rel = {}
 
@@ -107,17 +106,6 @@ class FavoritesStore:
                     self._keys.discard(old)
                 self._by_rel.pop(rel, None)
             self._changed = True
-
-    def prune(self, valid_keys: set[str]) -> int:
-        """Forgets stars of files that no longer exist; returns how many (caller saves)."""
-        valid_rels = {_rel_from_key(k) for k in valid_keys}
-        with self._lock:
-            stale = {k for k in self._keys if k not in valid_keys and _rel_from_key(k) not in valid_rels}
-            if stale:
-                self._keys -= stale
-                self._rebuild_index()
-                self._changed = True
-            return len(stale)
 
     def remove(self, key: str) -> None:
         """Removes a single entry (e.g. right after the user manually deletes a recording); caller saves."""

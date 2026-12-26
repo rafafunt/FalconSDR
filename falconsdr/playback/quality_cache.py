@@ -34,10 +34,9 @@ class QualityCache:
                 if not isinstance(raw, dict):
                     raise ValueError("quality cache is not a JSON object")
                 self._data = raw
-            except (ValueError, OSError) as exc:
+            except (ValueError, OSError):
                 logger.warning("Failed to load the quality cache, starting fresh")
-                if isinstance(exc, ValueError):
-                    quarantine(self.cache_file)
+                quarantine(self.cache_file)      # also when it only could not be read: the next save must not replace it
                 self._data = {}
 
     @property
@@ -90,16 +89,6 @@ class QualityCache:
         with self._lock:
             self._version += 1
             self._data[key] = entry
-
-    def prune(self, valid_keys: set[str]) -> int:
-        """Removes cache entries for files that no longer exist (moved/deleted); returns how many."""
-        with self._lock:
-            stale = set(self._data) - valid_keys
-            for key in stale:
-                del self._data[key]
-            if stale:
-                self._version += 1
-            return len(stale)
 
     def remove(self, key: str) -> None:
         """Removes a single entry (e.g. right after the user manually deletes a recording)."""
