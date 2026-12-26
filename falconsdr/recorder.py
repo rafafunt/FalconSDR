@@ -129,12 +129,21 @@ class Recorder:
                     pass
 
     # -- internals ---------------------------------------------------
+    def _unique_wav_path(self, now: dt.datetime, suffix: str) -> Path:
+        # Advance by 1 us if the name already exists (Windows clock ticks ~15 ms) while keeping FILENAME_REGEX's 6-digit stamp.
+        date_dir = Path(self.config.output_dir) / now.strftime("%Y-%m-%d")
+        for _ in range(1000):
+            stamp = now.strftime("%Y-%m-%d_%H-%M-%S-") + f"{now.microsecond:06d}"
+            path = date_dir / f"{stamp}_{suffix}.wav"
+            if not path.exists() and not path.with_suffix(".mp3").exists():
+                return path
+            now += dt.timedelta(microseconds=1)
+        return path
+
     def _single_file_path(self) -> Path:
         # Straight into the date folder - organize() would move a loose file
         # while it's still open. Microseconds avoid clobbering on quick toggle.
-        now = dt.datetime.now()
-        stamp = now.strftime("%Y-%m-%d_%H-%M-%S-") + f"{now.microsecond:06d}"
-        return Path(self.config.output_dir) / now.strftime("%Y-%m-%d") / f"{stamp}_session.wav"
+        return self._unique_wav_path(dt.datetime.now(), "session")
 
     @staticmethod
     def rename_session_file_with_frequency(path: Path, freq_hz: int) -> Path | None:
@@ -157,14 +166,9 @@ class Recorder:
 
     def _split_file_path(self, freq_hz: int) -> Path:
         from .playback.organizer import format_freq_tag
-        now = dt.datetime.now()
         # Microseconds: two transmissions on one frequency within the same
         # second used to share a name, the second overwriting the first.
-        stamp = now.strftime("%Y-%m-%d_%H-%M-%S-") + f"{now.microsecond:06d}"
-        tag = format_freq_tag(freq_hz)
-        # Straight into the date folder the library expects (organizer.py).
-        date_dir = Path(self.config.output_dir) / now.strftime("%Y-%m-%d")
-        return date_dir / f"{stamp}_{tag}.wav"
+        return self._unique_wav_path(dt.datetime.now(), format_freq_tag(freq_hz))
 
     def _open_file(self, path: Path) -> None:
         self._close_file()

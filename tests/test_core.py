@@ -2820,8 +2820,7 @@ class WorkerSafeRelTest(unittest.TestCase):
 
 class HttpTest(unittest.TestCase):
     def _serve(self, mode: str, token: str, config: AppConfig | None = None):
-        from falconsdr.web.server import App, make_handler
-        from http.server import ThreadingHTTPServer
+        from falconsdr.web.server import App, _Server, make_handler
 
         class Ctl:  # only what the tested routes touch
             library = None
@@ -2831,7 +2830,7 @@ class HttpTest(unittest.TestCase):
 
             def stop(self):
                 pass
-        httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(config or AppConfig(), Ctl(), token, mode)))
+        httpd = _Server(("127.0.0.1", 0), make_handler(App(config or AppConfig(), Ctl(), token, mode)))
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
