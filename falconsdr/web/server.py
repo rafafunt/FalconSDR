@@ -48,6 +48,7 @@ _MAX_JSON = 32 * 1024 * 1024
 _KEEPALIVE_S = 5.0
 _LOGIN_FAIL_DELAY_S = 1.0  # a threaded server: this slows a password guesser, not other users
 _LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]")
+_LOOPBACK_IPS = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 
 
 def _host_without_port(host_header: str) -> str:
@@ -60,7 +61,7 @@ def _host_without_port(host_header: str) -> str:
 
 def may_change_command_line(token: str, client_ip: str) -> bool:
     """A program path plus arguments is a command line: only this computer, or somebody who has the access password."""
-    return bool(token) or client_ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+    return bool(token) or client_ip in _LOOPBACK_IPS
 
 
 _TAP_STALL_S = 10.0  # a click-to-listen stream nobody reads for this long is a phone that lost its connection
@@ -186,7 +187,7 @@ def make_handler(app: App):
             it - a machine in several networks cannot tell which one the phone is in. Only there, not on every request:
             two devices on two addresses polling would flip it (and write config.json) several times a second."""
             host = self.headers.get("Host", "")
-            if (app.controller is None or app.mode != "server" or self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+            if (app.controller is None or app.mode != "server" or self.client_address[0] in _LOOPBACK_IPS
                     or _host_without_port(host) in _LOOPBACK_HOSTS or not re.fullmatch(r"[A-Za-z0-9.\-]+(:\d{1,5})?|\[[0-9a-fA-F:]+\](:\d{1,5})?", host)):
                 return
             scheme = "https" if self.headers.get("X-Forwarded-Proto") == "https" else "http"
@@ -199,6 +200,11 @@ def make_handler(app: App):
                 if (app.mode in ("local", "client") and not app.token
                         and _host_without_port(self.headers.get("Host", "")) not in _LOOPBACK_HOSTS):
                     return self._error(403, "Forbidden")  # localhost-only UI: refuse DNS-rebinding hosts (client mode holds the server's password)
+                if cfg.local_only and (self.client_address[0] not in _LOOPBACK_IPS or "X-Forwarded-For" in self.headers):
+                    # The settings file was lost, and the password with it: nobody else in the network gets in unasked.
+                    return self._send(403, i18n.tr("The settings of this receiver were lost, and its password with them. Open this page on the "
+                                                   "receiver itself (http://127.0.0.1:{port}) and set the password again in Settings → Access.")
+                                      .format(port=self.server.server_address[1]).encode("utf-8"), "text/plain; charset=utf-8")
                 if method in ("POST", "PUT") and self.headers.get("X-FalconSDR") != "1":
                     # A custom header forces a CORS preflight this server never
                     # answers, so other websites can't trigger actions (CSRF).
@@ -405,6 +411,7 @@ def make_handler(app: App):
             """Sets or clears (empty) the optional password; this browser stays logged in."""
             token = str(self._body().get("token", "")).strip()
             cfg.access_token = token
+            cfg.local_only = False       # decided again, also when it stays empty
             cfg.save()
             app.token = token
             cookie = (f"{_COOKIE}={quote(token, safe='')}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"

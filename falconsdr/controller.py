@@ -170,6 +170,11 @@ class Controller:
         self.addons = AddonManager(self.config, self.log, self._addon_ended)
         self.updates = UpdateChecker(self.config)
         self.web: dict = {}      # {"mode": "local"|"server", "host", "port"} - main.py; notification links are built from it
+        if self.config.problem == "restored":
+            self.log(i18n.tr("The settings file was damaged (kept as config.json.bad) - the last good settings are in use."))
+        elif self.config.problem == "lost":
+            self.log(i18n.tr("The settings file was damaged (kept as config.json.bad) and there is no copy: these are the default settings. "
+                             "Other devices get in again once you have set the access password in Settings → Access."))
         normalize(self.config.notify)
         self.notifier = Notifier(self.config, self._home, folders=self._folder_freqs, link_base=self.notify_link_base,
                                  recording_info=self.library.recording_info, transcriber_ready=self._transcriber_ready,
@@ -988,7 +993,7 @@ class Controller:
     def patch_config(self, patch: dict) -> None:
         old_language = self.config.language
         old_root = self.config.recording.output_dir
-        for locked in ("access_token", "workers", "notify"):     # these have their own endpoints
+        for locked in ("access_token", "local_only", "workers", "notify"):     # these have their own endpoints
             patch.pop(locked, None)
         if isinstance(patch.get("addons"), dict):
             for locked in ("paths", "extra_args", "options"):    # validated / masked only via /api/addons/configure
@@ -1058,6 +1063,7 @@ class Controller:
         fresh = AppConfig()
         fresh.recording.output_dir = self.config.recording.output_dir
         fresh.access_token = self.config.access_token
+        fresh.local_only = self.config.local_only
         fresh.workers = self.config.workers
         fresh.legal_disclaimer = self.config.legal_disclaimer
         fresh.updates = self.config.updates      # an answered question stays answered

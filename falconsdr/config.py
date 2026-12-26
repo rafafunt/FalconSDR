@@ -5,6 +5,7 @@ Saved to ~/.config/FalconSDR/config.json.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 import threading
@@ -12,9 +13,13 @@ import time
 import uuid
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
+from typing import ClassVar
+
+logger = logging.getLogger(__name__)
 
 CONFIG_DIR = Path.home() / ".config" / "FalconSDR"
 CONFIG_PATH = CONFIG_DIR / "config.json"
+LAST_GOOD_PATH = CONFIG_DIR / "config.last-good.json"
 CHANNELS_CSV = CONFIG_DIR / "channels.csv"
 BLACKLIST_CSV = CONFIG_DIR / "blacklist.csv"
 DEFAULT_RECORDINGS_DIR = str(Path.home() / "FalconSDR" / "recordings")
@@ -96,6 +101,20 @@ def quarantine(path: Path) -> None:
 _migrate_from_smartscanatc()
 
 
+def _read_retrying(path: Path) -> str:
+    """The file's text; a file another program holds for a moment (a virus scanner, a sync client) is tried again."""
+    for attempt in range(5):
+        try:
+            return path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            raise
+        except OSError:
+            if attempt == 4:
+                raise
+            time.sleep(0.2)
+    raise AssertionError
+
+
 def _default_candidate_languages() -> list[str]:
     """English (aviation's language) plus the user's own system language."""
     from .i18n import system_language_code
@@ -109,8 +128,9 @@ def _from_dict(cls, raw: dict):
     a remote receiver) must never crash load() with an unexpected-keyword
     TypeError. Also covers stale keys of removed options ("mode",
     "insert_marker", "audio_format")."""
-    known = {f.name for f in fields(cls)}
-    return cls(**{k: v for k, v in raw.items() if k in known})
+    known = {f.name: str(f.type) for f in fields(cls)}
+    # A null where the setting cannot be empty means "not set": the default, not a crash later on.
+    return cls(**{k: v for k, v in raw.items() if k in known and (v is not None or "None" in known[k])})
 
 
 def _schedule_from_dict(raw: dict) -> "ScheduleConfig":
@@ -352,8 +372,13 @@ class NotifyConfig:
     options: dict = field(default_factory=dict)     # quiet hours, links, daily summary time (notifier.clean_options)
 
 
+# What reading a damaged config.json can raise: not JSON, a value of the wrong kind, no access to the file.
+_UNUSABLE = (OSError, ValueError, TypeError, AttributeError, KeyError)
+
+
 @dataclass
 class AppConfig:
+    problem: ClassVar[str] = ""      # "restored" / "lost": what load() had to do, for the log on the page
     device: DeviceConfig = field(default_factory=DeviceConfig)
     # Bands scanned together with the Memory List: presets, custom ranges and
     # single frequencies (start_hz == stop_hz).
@@ -399,6 +424,9 @@ class AppConfig:
     # Optional password for the web UI and workers (Settings → Access).
     # Empty = anyone who can reach the server can use it.
     access_token: str = ""
+    # The settings, and with them the password, were lost: only this computer gets in until the password has been
+    # set (or left empty) again in Settings -> Access.
+    local_only: bool = False
     # Per-computer worker settings, keyed by worker name - see worker.py:
     # {"transcribe": bool, "mirror": bool, "mirror_dir": str}
     workers: dict = field(default_factory=dict)
@@ -410,21 +438,42 @@ class AppConfig:
             cfg.save()
             return cfg
         try:
-            raw = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-            if not isinstance(raw, dict):
-                raise ValueError("config.json is not an object")
-        except ValueError:
-            quarantine(CONFIG_PATH)
-            return AppConfig()
-        except OSError:
-            return AppConfig()
-        cfg = AppConfig.from_raw(raw)
-        if "bands" not in raw or any("id" not in b for b in raw["bands"]):
+            raw, cfg = AppConfig._read(CONFIG_PATH)
+        except _UNUSABLE as exc:
+            return AppConfig._recover(exc)
+        if not raw.get("bands") or any("id" not in b for b in raw["bands"]) or not LAST_GOOD_PATH.exists():
             cfg.save()  # persist the new band ids, or they'd change on every start
         return cfg
 
     @staticmethod
+    def _read(path: Path) -> "tuple[dict, AppConfig]":
+        raw = json.loads(_read_retrying(path))
+        if not isinstance(raw, dict):
+            raise ValueError("not a JSON object")
+        return raw, AppConfig.from_raw(raw)
+
+    @staticmethod
+    def _recover(why: Exception) -> "AppConfig":
+        """config.json is damaged or cannot be read: it is kept aside and the copy of the last good settings takes over.
+        Without one the defaults do - and as those have no password, only this computer gets in (local_only)."""
+        quarantine(CONFIG_PATH)
+        try:
+            cfg = AppConfig._read(LAST_GOOD_PATH)[1]
+            cfg.problem = "restored"
+        except _UNUSABLE:
+            cfg = AppConfig(local_only=True)
+            cfg.problem = "lost"
+        logger.error("config.json could not be used (%s) - it is kept as config.json.bad; %s", why,
+                     "the last good settings are back" if cfg.problem == "restored" else "starting with the defaults, reachable from this computer only")
+        try:
+            cfg.save()
+        except OSError:
+            pass
+        return cfg
+
+    @staticmethod
     def from_raw(raw: dict) -> "AppConfig":
+        raw = {k: v for k, v in raw.items() if v is not None}
         if "bands" in raw:
             bands = [_from_dict(VfoRangeConfig, b) for b in raw["bands"]]
         else:
@@ -458,10 +507,16 @@ class AppConfig:
             debug_mode=raw.get("debug_mode", False),
             airband_names="833" if raw.get("airband_names") == "833" else "entered",
             access_token=raw.get("access_token", ""),
+            local_only=bool(raw.get("local_only", False)),
             workers=dict(raw.get("workers", {})),
         )
         cfg.recording.output_dir = cfg.recording.output_dir.strip() or DEFAULT_RECORDINGS_DIR
         return cfg
 
     def save(self) -> None:
-        atomic_write_text(CONFIG_PATH, json.dumps(asdict(self), indent=2, ensure_ascii=False), private=True)
+        text = json.dumps(asdict(self), indent=2, ensure_ascii=False)
+        atomic_write_text(CONFIG_PATH, text, private=True)
+        try:
+            atomic_write_text(LAST_GOOD_PATH, text, private=True)     # what load() falls back to
+        except OSError:
+            pass

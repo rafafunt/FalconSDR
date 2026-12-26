@@ -5513,3 +5513,12 @@ msgstr "Wszystko, co tu wybrano, jest na czarnej liście. Usuń to z listy w Kan
 
 msgid "No band or channel is selected right now. Choose one under \"What to scan\" or check the schedule."
 msgstr "Teraz nie jest wybrane żadne pasmo ani kanał. Wybierz coś w „Co skanować” albo sprawdź harmonogram."
+
+msgid "The settings file was damaged (kept as config.json.bad) - the last good settings are in use."
+msgstr "Plik ustawień był uszkodzony (zachowany jako config.json.bad) - działają ostatnie dobre ustawienia."
+
+msgid "The settings file was damaged (kept as config.json.bad) and there is no copy: these are the default settings. Other devices get in again once you have set the access password in Settings → Access."
+msgstr "Plik ustawień był uszkodzony (zachowany jako config.json.bad) i nie ma jego kopii: to ustawienia domyślne. Inne urządzenia wejdą znowu, gdy ustawisz hasło dostępu w Ustawienia → Dostęp."
+
+msgid "The settings of this receiver were lost, and its password with them. Open this page on the receiver itself (http://127.0.0.1:{port}) and set the password again in Settings → Access."
+msgstr "Ustawienia tego odbiornika przepadły, a z nimi hasło. Otwórz tę stronę na samym odbiorniku (http://127.0.0.1:{port}) i ustaw hasło ponownie w Ustawienia → Dostęp."

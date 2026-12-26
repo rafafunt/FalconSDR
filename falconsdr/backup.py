@@ -49,6 +49,7 @@ class Backup:
 def export(config: AppConfig, channels: list[Channel], blacklist: list[BlacklistEntry], secrets: bool = False) -> dict:
     data = copy.deepcopy(asdict(config))
     data.pop("access_token", None)
+    data.pop("local_only", None)
     data.pop("remote_receiver", None)         # which server this computer works for is not a setting to move elsewhere
     if not secrets:
         for channel in data["notify"]["channels"]:
@@ -198,6 +199,7 @@ def adopt(backup: Backup, current: AppConfig, trusted: bool) -> list[str]:
     """Fits the file's config to this computer (in place) and says what could not be taken over. ``trusted``: may this
     caller set programs and their options (server.may_change_command_line)?"""
     new, notes = backup.config, []
+    new.local_only = current.local_only
     new.access_token = current.access_token          # a restore must never lock anyone out, or open a protected receiver
     new.remote_receiver = current.remote_receiver
     if not trusted and (new.addons.paths != current.addons.paths or new.addons.extra_args != current.addons.extra_args):

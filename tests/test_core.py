@@ -68,12 +68,36 @@ class ConfigTest(unittest.TestCase):
     def test_a_corrupt_config_is_kept_aside_not_overwritten(self) -> None:
         config_mod.CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
         config_mod.CONFIG_PATH.write_text('{"access_token": "secret", ')
+        config_mod.LAST_GOOD_PATH.unlink(missing_ok=True)
         cfg = AppConfig.load()
-        self.assertEqual(cfg.access_token, "")  # defaults for now ...
-        cfg.save()
+        self.assertEqual((cfg.access_token, cfg.local_only), ("", True))  # defaults for now, for this computer only ...
+        self.assertTrue(AppConfig.load().local_only)                      # also after another restart
         bad = config_mod.CONFIG_PATH.with_name("config.json.bad")
         self.assertIn("secret", bad.read_text())  # ... but the original is still there
         bad.unlink()
+
+    def test_the_last_good_settings_take_over_from_a_damaged_file(self) -> None:
+        def protected() -> None:
+            cfg = AppConfig()
+            cfg.access_token, cfg.trigger_level_dbfs = "secret", -47.0
+            cfg.save()
+        for damage in ("{bad", "[]", "", json.dumps({"access_token": "x", "bands": 5}), json.dumps({"timing": "x"})):
+            protected()
+            config_mod.CONFIG_PATH.write_text(damage)
+            cfg = AppConfig.load()
+            self.assertEqual((cfg.access_token, cfg.trigger_level_dbfs, cfg.local_only, cfg.problem), ("secret", -47.0, False, "restored"), damage)
+            self.assertEqual(AppConfig.load().problem, "")            # repaired on the disk too
+        protected()
+        with mock.patch.object(config_mod, "_read_retrying", side_effect=[PermissionError(13, "locked"), config_mod.LAST_GOOD_PATH.read_text()]):
+            self.assertEqual(AppConfig.load().access_token, "secret")  # unreadable for longer than the retries
+        self.assertEqual(AppConfig.load().access_token, "secret")
+
+    def test_a_null_means_the_default(self) -> None:
+        config_mod.CONFIG_PATH.write_text(json.dumps({"bands": None, "timing": None, "recording": {"output_dir": None}, "trigger_level_dbfs": -41.0,
+                                                      "location": {"home_lat": None}}))
+        cfg = AppConfig.load()
+        self.assertEqual((len(cfg.bands), cfg.timing, cfg.recording.output_dir, cfg.trigger_level_dbfs, cfg.problem),
+                         (1, AppConfig().timing, config_mod.DEFAULT_RECORDINGS_DIR, -41.0, ""))
 
     def test_concurrent_saves_do_not_corrupt_the_file(self) -> None:
         target = Path(tempfile.mkdtemp(dir=_HOME)) / "x.json"
@@ -2700,7 +2724,7 @@ class WorkerSafeRelTest(unittest.TestCase):
 
 
 class HttpTest(unittest.TestCase):
-    def _serve(self, mode: str, token: str):
+    def _serve(self, mode: str, token: str, config: AppConfig | None = None):
         from falconsdr.web.server import App, make_handler
         from http.server import ThreadingHTTPServer
 
@@ -2712,7 +2736,7 @@ class HttpTest(unittest.TestCase):
 
             def stop(self):
                 pass
-        httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(AppConfig(), Ctl(), token, mode)))
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(config or AppConfig(), Ctl(), token, mode)))
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
@@ -2834,6 +2858,16 @@ class HttpTest(unittest.TestCase):
             status, elapsed = login("wrong")
         self.assertEqual(status, 401)
         self.assertGreaterEqual(elapsed, 0.3)  # asked for 0.4; Windows timers are coarse and sleep() can return early
+
+    def test_after_lost_settings_only_this_computer_gets_in(self) -> None:
+        cfg = AppConfig(local_only=True)
+        url = self._serve("server", "", cfg)
+        self.assertEqual(self._status(url + "/api/live"), 200)
+        away = {"X-Forwarded-For": "192.0.2.7"}                                  # through a proxy on the receiver itself
+        self.assertEqual((self._status(url + "/api/live", headers=away), self._status(url + "/", headers=away)), (403, 403))
+        self.assertEqual(self._status(url + "/api/access", "POST", {"X-FalconSDR": "1"}), 200)      # decided: no password
+        self.assertFalse(cfg.local_only)
+        self.assertEqual(self._status(url + "/api/live", headers=away), 200)
 
     def test_csrf_and_dns_rebinding_are_refused(self) -> None:
         url = self._serve("local", "")
