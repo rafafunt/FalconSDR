@@ -3143,6 +3143,134 @@ class StatisticsTest(unittest.TestCase):
                          ("hour", 24, 1, ["2026-12-22T15", 1, 7]))
         self.assertIsNone(single["heat"])
 
+    def test_stats_csv_end_to_end_scenarios(self) -> None:
+        import csv
+        import io
+        import threading
+        import urllib.error
+        import urllib.request
+        from datetime import datetime, timezone
+        from falconsdr.config import AppConfig
+        from falconsdr.controller import Controller
+        from falconsdr.models import Channel, Modulation
+        from falconsdr.playback.models import QualityMetrics, Recording
+        from http.server import ThreadingHTTPServer
+        from falconsdr.web.server import App, make_handler
+
+        def mk(ts_iso: str, hz: int, dur: float) -> Recording:
+            d = datetime.fromisoformat(ts_iso).replace(tzinfo=timezone.utc)
+            return Recording(Path(f"{ts_iso}-{hz}.wav"), d.astimezone(), d, round(hz / 1000),
+                             QualityMetrics(1, 1, 1, 0, 55, dur), freq_hz=hz)
+
+        cfg = AppConfig()
+        ctl = Controller(cfg)
+        ctl.channels = [
+            Channel(freq_hz=121_500_000, modulation=Modulation.AM, name="=CMD|guard"),
+            Channel(freq_hz=145_500_000, modulation=Modulation.NFM, name="2m calling"),
+        ]
+        recs = [
+            mk("2026-12-10T09:00:00", 121_500_000, 10.0),
+            mk("2026-12-20T10:00:00", 121_500_000, 5.0),
+            mk("2026-12-21T11:00:00", 145_500_000, 8.0),
+            mk("2026-12-22T15:00:00", 121_500_000, 12.0),
+        ]
+        ctl.library._recs = {f"r{i}.wav": r for i, r in enumerate(recs)}
+        ctl.library._stats_version += 1
+
+        # Add-on stats sample including formula-like sender name
+        t_old = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc).timestamp()
+        t_in = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc).timestamp()
+        ctl.addons.stats.record({"addon": "aprs", "kind": "aprs", "source": "+BAD", "type": "position", "freq_hz": 144_800_000, "ts": t_in})
+        ctl.addons.stats.record({"addon": "vdl2", "kind": "vdl2", "layer": "acars", "registration": "SP-TST", "freq_hz": 136_725_000, "ts": t_old})
+        from falconsdr.addons.external import parse_rtl_433
+        ev, _ = parse_rtl_433('{"model": "Nexus-T", "id": 7, "temperature_C": 21.5, "humidity": 50, "battery_ok": 1}')
+        ctl.addons.stats.record({"addon": "rtl_433", "kind": "sensor", **ev, "ts": t_in})
+
+        ctl.library._freq_names = lambda: {121_500_000: "=CMD|guard", 145_500_000: "2m calling"}
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(cfg, ctl, "", "local")))
+        thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+        def fetch_csv(path: str):
+            with urllib.request.urlopen(base + path) as resp:
+                raw = resp.read()
+                self.assertEqual(resp.status, 200)
+                self.assertTrue(resp.headers["Content-Type"].startswith("text/csv"))
+                self.assertIn("attachment; filename=", resp.headers["Content-Disposition"])
+                self.assertTrue(raw.startswith(b"\xef\xbb\xbf"))
+                rows = list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))))
+                return resp.headers, rows
+
+        try:
+            # 1. All recordings: summary + bands + frequencies + timeline + formula guard
+            _, rows = fetch_csv("/api/library/stats/csv?utc=1&days=0")
+            summ = [r for r in rows if r["section"] == "summary"][0]
+            self.assertEqual((summ["key"], summ["count"]), ("all", "4"))
+            freqs = {r["key"]: r for r in rows if r["section"] == "frequency"}
+            self.assertEqual(freqs["121.5000"]["label"], "'=CMD|guard")
+            self.assertEqual(freqs["145.5000"]["count"], "1")
+            self.assertTrue(any(r["section"] == "timeline" for r in rows))
+
+            # 2. Custom range & reversed bounds produce identical counts
+            _, r1 = fetch_csv("/api/library/stats/csv?utc=1&since=2026-12-20&until=2026-12-22")
+            _, r2 = fetch_csv("/api/library/stats/csv?utc=1&since=2026-12-22&until=2026-12-20")
+            self.assertEqual(r1, r2)
+            self.assertEqual([r for r in r1 if r["section"] == "summary"][0]["count"], "3")
+
+            # 3. Single day uses hourly timeline
+            _, r_day = fetch_csv("/api/library/stats/csv?utc=1&day=2026-12-22")
+            self.assertEqual([r for r in r_day if r["section"] == "summary"][0]["count"], "1")
+            tl = [r for r in r_day if r["section"] == "timeline"]
+            self.assertEqual((len(tl), tl[15]["key"], tl[15]["count"]), (24, "2026-12-22T15", "1"))
+
+            # 4. Frequency filter + search filter + only_new=1
+            _, r_sel = fetch_csv("/api/library/stats/csv?utc=1&days=0&sel=freq:145500")
+            self.assertEqual([r["key"] for r in r_sel if r["section"] == "frequency"], ["145.5000"])
+            _, r_q = fetch_csv("/api/library/stats/csv?utc=1&days=0&q=calling")
+            self.assertEqual([r["key"] for r in r_q if r["section"] == "frequency"], ["145.5000"])
+            self.assertFalse(any(r["section"] == "timeline" for r in r_q))
+            _, r_new = fetch_csv("/api/library/stats/csv?utc=1&since=2026-12-20&until=2026-12-22&only_new=1")
+            self.assertEqual([r["key"] for r in r_new if r["section"] == "frequency"], ["145.5000"])
+
+            # 5. Band filter (preset)
+            _, r_band = fetch_csv("/api/library/stats/csv?utc=1&days=0&sel=band:118000000-137000000")
+            self.assertEqual([r["key"] for r in r_band if r["section"] == "frequency"], ["121.5000"])
+
+            # 6. Empty period -> header + summary count 0
+            _, r_empty = fetch_csv("/api/library/stats/csv?utc=1&since=2020-01-01&until=2020-01-02")
+            self.assertEqual([r for r in r_empty if r["section"] == "summary"][0]["count"], "0")
+            self.assertFalse(any(r["section"] == "frequency" for r in r_empty))
+
+            # 7. Invalid date -> HTTP 400
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(base + "/api/library/stats/csv?since=bad-date")
+            self.assertEqual(ctx.exception.code, 400)
+            ctx.exception.close()
+
+            # 8. HEAD returns headers with empty body
+            req = urllib.request.Request(base + "/api/library/stats/csv?days=0", method="HEAD")
+            with urllib.request.urlopen(req) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.read(), b"")
+
+            # 9. Add-ons CSV: overview, single add-on, custom range, formula guard, unknown add-on
+            _, a_all = fetch_csv("/api/addons/stats/csv?days=0&utc=1")
+            self.assertEqual({r["addon"] for r in a_all}, {"aprs", "vdl2", "rtl_433"})
+            aprs_who = [r for r in a_all if r["addon"] == "aprs" and r["section"] == "who"][0]
+            self.assertEqual(aprs_who["key"], "'+BAD")
+            _, a_rng = fetch_csv(f"/api/addons/stats/csv?days=0&utc=1&since={t_in - 3600}&until={t_in + 3600}")
+            self.assertEqual({r["addon"] for r in a_rng}, {"aprs", "rtl_433"})
+            _, a_one = fetch_csv("/api/addons/stats/csv?days=0&utc=1&addon=rtl_433")
+            self.assertEqual({r["addon"] for r in a_one}, {"rtl_433"})
+            self.assertTrue(any(r["section"] == "sensor" and r["key"] == "Nexus-T #7" and r["min"] == "21.5" for r in a_one))
+            _, a_none = fetch_csv("/api/addons/stats/csv?days=0&addon=nonexistent")
+            self.assertEqual(a_none, [])
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            ctl.shutdown()
+
 
 class LongAutomaticRecordingTest(unittest.TestCase):
     def _run(self, blocks, *, low_from=None):

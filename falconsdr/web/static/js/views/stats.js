@@ -41,6 +41,7 @@ export function statsView(root, hash = '') {
     to: isIsoDay(query.get('to')) ? query.get('to') : '',
   };
   let days = +(localStorage.getItem('statsDays') ?? 30);
+  let freqQ = '', onlyNew = false, showAll = false;
   let custom = !!(at.from || at.to) || localStorage.getItem('statsCustom') === '1';
   if (custom && !at.from && !at.to) {
     const savedFrom = localStorage.getItem('statsFrom') || '';
@@ -97,6 +98,15 @@ export function statsView(root, hash = '') {
     return band ? t(band.label) : key.slice(5).split('-').map((x) => fmtChannel(+x)).join(' – ') + ' MHz';
   }
 
+  const periodParams = () => (at.day
+    ? { utc: utc ? 1 : '', sel: at.sel ? [at.sel] : [], day: at.day }
+    : custom && (at.from || at.to)
+      ? { utc: utc ? 1 : '', sel: at.sel ? [at.sel] : [], since: at.from, until: at.to }
+      : { utc: utc ? 1 : '', sel: at.sel ? [at.sel] : [], days: days || '' });
+  const csvHref = () => '/api/library/stats/csv' + qs({ ...periodParams(), q: freqQ.trim(), only_new: onlyNew ? 1 : '' });
+  const csvLink = h('a.btn.ghost', { href: csvHref(), title: t('Export statistics as CSV') }, icon('download'), ' ', t('Export CSV'));
+  const syncCsv = () => { csvLink.href = csvHref(); };
+
   function renderFilter() {
     const moveDay = (by) => { const d = new Date(`${at.day}T12:00Z`); d.setUTCDate(d.getUTCDate() + by); go({ day: d.toISOString().slice(0, 10) }); };
     const range = at.day
@@ -139,7 +149,8 @@ export function statsView(root, hash = '') {
         facets.bands.length ? h('optgroup', { label: t('Bands') }, most(facets.bands).map((b) => opt(b.key, t(b.label)))) : null,
         facets.languages.length > 1 ? h('optgroup', { label: t('Languages') }, most(facets.languages).map((l) => opt(l.key, scopeName(l.key)))) : null);
     }
-    mount(filterBar, range, customBox, pick);
+    syncCsv();
+    mount(filterBar, range, customBox, pick, csvLink);
   }
 
   const change = (now, before) => (before ? Math.round((now / before - 1) * 100) : null);
@@ -205,7 +216,6 @@ export function statsView(root, hash = '') {
   }
 
   // -- the table of frequencies ----------------------------------------------------------------------------------
-  let freqQ = '', onlyNew = false, showAll = false;
   function freqTable(s) {
     const host = h('div.col', { style: { gap: '10px' } });
     const hasPrev = !!s.summary.prev;
@@ -249,21 +259,17 @@ export function statsView(root, hash = '') {
     if (!s.summary.new) onlyNew = false;
     render();
     return h('section.card', h('div.card-head.wrap', h('h2', t('Frequencies')),
-      s.summary.new ? seg([['', t('All')], ['new', t('New: {n}', { n: num(s.summary.new) })]], onlyNew ? 'new' : '', (v) => { onlyNew = !!v; render(); }) : null,
-      h('input', { type: 'search', placeholder: t('Filter…'), value: freqQ, style: { width: 'min(220px, 100%)' }, oninput: (e) => { freqQ = e.target.value; render(); } })), host);
+      s.summary.new ? seg([['', t('All')], ['new', t('New: {n}', { n: num(s.summary.new) })]], onlyNew ? 'new' : '', (v) => { onlyNew = !!v; syncCsv(); render(); }) : null,
+      h('input', { type: 'search', placeholder: t('Filter…'), value: freqQ, style: { width: 'min(220px, 100%)' }, oninput: (e) => { freqQ = e.target.value; syncCsv(); render(); } })), host);
   }
 
   async function load() {
     const mine = ++asked;
     body.classList.add('stale');        // the previous figures stay, dimmed, until the new ones are here
     let s;
+    syncCsv();
     try {
-      const params = at.day
-        ? { utc: utc ? 1 : '', sel: at.sel ? [at.sel] : [], day: at.day }
-        : custom && (at.from || at.to)
-          ? { utc: utc ? 1 : '', sel: at.sel ? [at.sel] : [], since: at.from, until: at.to }
-          : { utc: utc ? 1 : '', sel: at.sel ? [at.sel] : [], days: days || '' };
-      s = await api.get('/api/library/stats' + qs(params));
+      s = await api.get('/api/library/stats' + qs(periodParams()));
     }
     catch (e) { if (mine === asked) { body.classList.remove('stale'); errorToast(e); } return; }
     if (mine !== asked) return;

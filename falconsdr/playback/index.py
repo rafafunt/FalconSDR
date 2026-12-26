@@ -658,6 +658,55 @@ class Library:
                 self._stats_cache[cache_key] = out
         return out
 
+    def export_stats_csv(self, sel=(), utc: bool = False, days: int = 0, day: str = "", since: str = "", until: str = "",
+                         q: str = "", only_new: bool = False) -> str:
+        """Exports statistics for the active scope, period, and table filters as UTF-8 CSV."""
+        s = self.stats(sel=sel, utc=utc, days=days, day=day, since=since, until=until)
+        summary = s["summary"]
+        prev = summary.get("prev")
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["section", "key", "label", "count", "previous_count", "change_pct", "new", "duration_s", "quality", "last_heard"])
+
+        def pct(cur: int, before) -> str:
+            return str(round((cur / before - 1) * 100)) if before else ""
+
+        if since and until and since > until:
+            since, until = until, since
+        period_key = day or (f"{since}..{until}" if (since or until) else (f"{days}d" if days else "all"))
+        period_label = f"{summary['from']}..{summary['to']}" if summary["from"] or summary["to"] else ""
+        writer.writerow([
+            "summary", period_key, self._csv_safe(period_label), summary["count"],
+            prev["count"] if prev is not None else "",
+            pct(summary["count"], prev["count"]) if prev is not None else "",
+            summary["new"], f"{summary['duration']:.1f}", f"{summary['quality']:.1f}", summary["to"] or "",
+        ])
+
+        needle = q.strip().lower()
+        if not needle and not only_new:
+            for b in s["bands"]:
+                writer.writerow(["band", b["key"], self._csv_safe(b["label"]), b["count"], "", "", "", f"{b['duration']:.1f}", "", ""])
+
+        for f in s["frequencies"]:
+            if only_new and not f["new"]:
+                continue
+            freq_label = "manual" if f["freq_hz"] == 0 else (
+                f"{f['freq_hz'] / 1_000_000:.5f}" if f["freq_hz"] % 100 else f"{f['freq_hz'] / 1_000_000:.4f}"
+            )
+            if needle and needle not in f"{freq_label} {f['name'] or ''}".lower():
+                continue
+            writer.writerow([
+                "frequency", freq_label, self._csv_safe(f["name"] or ""), f["count"],
+                f["prev"] if f["prev"] is not None else "",
+                pct(f["count"], f["prev"]) if prev is not None else "",
+                "1" if f["new"] else "0", f"{f['duration']:.1f}", f"{f['quality']:.1f}", f["last"],
+            ])
+
+        if not needle and not only_new:
+            for slot_key, n, dur in s["timeline"]:
+                writer.writerow(["timeline", slot_key, s["unit"], n, "", "", "", f"{dur:.1f}", "", ""])
+        return buf.getvalue()
+
     def peaks(self, rel: str) -> list[float]:
         with self._lock:
             cached = self._peaks.get(rel)

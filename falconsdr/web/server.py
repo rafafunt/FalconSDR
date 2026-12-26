@@ -683,6 +683,45 @@ def make_handler(app: App):
                                  since=str(_qs(query, "since", "") or ""),
                                  until=str(_qs(query, "until", "") or "")))
 
+        def _send_csv(self, text: str, filename: str) -> None:
+            safe = re.sub(r"[^A-Za-z0-9._-]+", "-", filename).strip("-") or "falconsdr.csv"
+            data = ("\ufeff" + text).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="{safe}"')
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(data)
+
+        def stats_csv(self, query: dict) -> None:
+            text = lib.export_stats_csv(
+                sel=query.get("sel", []),
+                utc=_qs(query, "utc") == "1",
+                days=max(0, min(int(_qs(query, "days", 0) or 0), 3660)),
+                day=str(_qs(query, "day", "") or ""),
+                since=str(_qs(query, "since", "") or ""),
+                until=str(_qs(query, "until", "") or ""),
+                q=str(_qs(query, "q", "") or ""),
+                only_new=_qs(query, "only_new") == "1",
+            )
+            self._send_csv(text, f'falconsdr-stats-{time.strftime("%Y%m%d-%H%M%S")}.csv')
+
+        def addons_stats_csv(self, query: dict) -> None:
+            since_s = _qs(query, "since")
+            until_s = _qs(query, "until")
+            addon = str(_qs(query, "addon", "") or "")
+            text = ctl.addons.stats.export_csv(
+                days=max(0, min(int(_qs(query, "days", 7) or 0), 3660)),
+                since=float(since_s) if since_s not in (None, "") else None,
+                until=float(until_s) if until_s not in (None, "") else None,
+                addon=addon,
+                utc=_qs(query, "utc") == "1",
+            )
+            suffix = f"-{addon}" if addon else ""
+            self._send_csv(text, f'falconsdr-addon-stats{suffix}-{time.strftime("%Y%m%d-%H%M%S")}.csv')
+
         def dirs(self, query: dict) -> None:
             self._json(list_dirs(str(_qs(query, "path", ""))))
 
@@ -777,15 +816,7 @@ def make_handler(app: App):
                 sort=_qs(query, "sort", "new") or "new",
                 utc=_qs(query, "utc") == "1",
             )
-            data = ("\ufeff" + text).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/csv; charset=utf-8")
-            self.send_header("Content-Disposition", f'attachment; filename="falconsdr-log-{time.strftime("%Y%m%d-%H%M%S")}.csv"')
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            if self.command != "HEAD":
-                self.wfile.write(data)
+            self._send_csv(text, f'falconsdr-log-{time.strftime("%Y%m%d-%H%M%S")}.csv')
 
         def lib_transcribe(self, _query: dict) -> None:
             body = self._body()
@@ -955,6 +986,7 @@ def make_handler(app: App):
         ("GET", "/api/addons"): Handler.addons,
         ("GET", "/api/addons/events"): Handler.addons,
         ("GET", "/api/addons/stats"): Handler.addons,
+        ("GET", "/api/addons/stats/csv"): Handler.addons_stats_csv,
         ("GET", "/api/addons/protocols"): Handler.addons,
         ("GET", "/api/addons/wmbus-drivers"): Handler.addons,
         ("GET", "/api/addons/metrics"): Handler.addons,
@@ -980,6 +1012,7 @@ def make_handler(app: App):
         ("GET", "/api/library/ids"): Handler.library_ids,
         ("GET", "/api/library/facets"): Handler.facets,
         ("GET", "/api/library/stats"): Handler.stats,
+        ("GET", "/api/library/stats/csv"): Handler.stats_csv,
         ("GET", "/api/library/storage"): Handler.storage,
         ("GET", "/api/dirs"): Handler.dirs,
         ("POST", "/api/library/delete"): Handler.lib_delete,

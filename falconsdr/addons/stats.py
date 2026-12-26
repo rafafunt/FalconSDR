@@ -3,6 +3,8 @@ themselves are kept for days). Counts, who and which channel, and a few extremes
 from __future__ import annotations
 
 import copy
+import csv
+import io
 import json
 import math
 import threading
@@ -289,3 +291,61 @@ class StatsStore:
                 })
             a["sensors"] = sensors_out
         return {"days": days, "days_available": available, "addons": out}
+
+    @staticmethod
+    def _csv_safe(val: object) -> str:
+        s = "" if val is None else str(val)
+        if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+            return "'" + s
+        return s
+
+    def export_csv(self, days: int = 0, now: float | None = None, since: float | None = None,
+                   until: float | None = None, addon: str = "", utc: bool = False) -> str:
+        """Exports add-on statistics for the active period (and optional single add-on) as UTF-8 CSV."""
+        snap = self.snapshot(days, now=now, since=since, until=until)
+        chosen = {addon: snap["addons"][addon]} if addon and addon in snap["addons"] else (
+            {} if addon else snap["addons"]
+        )
+        hourly = (
+            (since is not None and until is not None and abs(until - since) <= 2 * 86400)
+            or (since is None and until is None and days and days <= 2)
+        )
+
+        def fmt_ts(ts: float | None) -> str:
+            if not ts:
+                return ""
+            d = datetime.fromtimestamp(ts, timezone.utc) if utc else datetime.fromtimestamp(ts)
+            return d.strftime("%Y-%m-%d %H:%M:%S") + (" UTC" if utc else "")
+
+        def slot_key(hour: int) -> str:
+            d = datetime.fromtimestamp(hour, timezone.utc) if utc else datetime.fromtimestamp(hour)
+            return d.strftime("%Y-%m-%dT%H") if hourly else d.strftime("%Y-%m-%d")
+
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["addon", "section", "key", "label", "count", "unit", "min", "avg", "max", "delta", "changes", "last_heard"])
+        for aid in sorted(chosen):
+            a = chosen[aid]
+            writer.writerow([aid, "summary", "total", "", a["n"], "", "", "", "", "", "", fmt_ts(a["last"])])
+            if a.get("link"):
+                writer.writerow([aid, "summary", "link", "", a["link"], "", "", "", "", "", "", ""])
+            if a.get("distinct"):
+                writer.writerow([aid, "summary", "distinct", "", a["distinct"], "", "", "", "", "", "", ""])
+            buckets: dict[str, int] = {}
+            for hour, n, _link in a["timeline"]:
+                k = slot_key(hour)
+                buckets[k] = buckets.get(k, 0) + n
+            for k in sorted(buckets):
+                writer.writerow([aid, "timeline", k, "hour" if hourly else "day", buckets[k], "", "", "", "", "", "", ""])
+            for hz, n, lvl in a["freq"]:
+                writer.writerow([aid, "frequency", f"{hz / 1_000_000:.4f}", f"{lvl} dB" if lvl is not None else "", n, "MHz", "", "", "", "", "", ""])
+            for name, c, last in a["who"]:
+                writer.writerow([aid, "who", self._csv_safe(name), "", c, "", "", "", "", "", "", fmt_ts(last)])
+            for s in a["sensors"]:
+                writer.writerow([
+                    aid, "sensor", self._csv_safe(s["device"]), self._csv_safe(s["label"] or s["category"]), s["n"],
+                    self._csv_safe(s["unit"]), "" if s["vmin"] is None else s["vmin"],
+                    "" if s["vavg"] is None else s["vavg"], "" if s["vmax"] is None else s["vmax"],
+                    "" if s["vdelta"] is None else s["vdelta"], s["changes"], fmt_ts(s["last"]),
+                ])
+        return buf.getvalue()

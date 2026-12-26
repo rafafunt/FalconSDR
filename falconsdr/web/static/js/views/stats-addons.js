@@ -1,6 +1,6 @@
 // Statistics of the add-ons: an overview that compares how busy each one was (the only comparison that means
 // something - an aircraft and a thermometer are not alike), and one page per add-on with figures that fit its data.
-import { api, errorToast, fmtAgo, fmtChannel, fmtHour, h, mount, qs, seg, select, t } from '../core.js';
+import { api, errorToast, fmtAgo, fmtChannel, fmtHour, h, icon, mount, qs, seg, select, t } from '../core.js';
 import { RANGES, columns } from '../charts.js';
 import { cfg } from '../state.js';
 import { HAM } from './ham.js';
@@ -272,6 +272,19 @@ export function addonStats({ body, sub, utc }) {
   }
 
   // -- page --------------------------------------------------------------------------------------------------
+  const queryParams = () => {
+    if (custom && (from || to)) {
+      let a = dayEpoch(from, false, utc);
+      let b = dayEpoch(to, true, utc);
+      if (a !== null && b !== null && a >= b) {
+        a = dayEpoch(to, false, utc);
+        b = dayEpoch(from, true, utc);
+      }
+      return { days: 0, since: a, until: b };
+    }
+    return { days };
+  };
+
   function draw() {
     if (!snap) return;
     const ids = ORDER.filter((id) => snap.addons[id] || cfg().addons.enabled.includes(id));
@@ -284,6 +297,7 @@ export function addonStats({ body, sub, utc }) {
     const customBox = custom ? h('div.row.wrap.small.range-custom',
       h('label.row', h('span.muted', t('From')), h('input', { type: 'date', value: from, 'aria-label': t('From'), onchange: (e) => { from = e.target.value; localStorage.setItem('statsFrom', from); load(); } })),
       h('label.row', h('span.muted', t('To')), h('input', { type: 'date', value: to, 'aria-label': t('To'), onchange: (e) => { to = e.target.value; localStorage.setItem('statsTo', to); load(); } }))) : null;
+    const csvHref = '/api/addons/stats/csv' + qs({ ...queryParams(), addon: current, utc: utc ? 1 : '' });
     const range = h('div.stats-filters', seg(RANGES(), custom ? 'custom' : String(days), (v) => {
       if (v === 'custom') {
         custom = true;
@@ -297,7 +311,7 @@ export function addonStats({ body, sub, utc }) {
         localStorage.setItem('statsDays', v);
       }
       load();
-    }), customBox);
+    }), customBox, h('a.btn.ghost', { href: csvHref, title: t('Export statistics as CSV') }, icon('download'), ' ', t('Export CSV')));
     const any = Object.values(snap.addons).some((a) => a.n || a.link);
     mount(body, range, chips,
       ...(!any && !current ? [h('div.card', h('div.empty', t('Nothing decoded in this period.'), ' ', h('a', { href: '#/addons' }, t('Add-ons'))))]
@@ -307,17 +321,7 @@ export function addonStats({ body, sub, utc }) {
   }
 
   async function load() {
-    let params = { days };
-    if (custom && (from || to)) {
-      let a = dayEpoch(from, false, utc);
-      let b = dayEpoch(to, true, utc);
-      if (a !== null && b !== null && a >= b) {
-        a = dayEpoch(to, false, utc);
-        b = dayEpoch(from, true, utc);
-      }
-      params = { days: 0, since: a, until: b };
-    }
-    try { snap = await api.get('/api/addons/stats' + qs(params)); } catch (e) { errorToast(e); return; }
+    try { snap = await api.get('/api/addons/stats' + qs(queryParams())); } catch (e) { errorToast(e); return; }
     draw();
   }
 

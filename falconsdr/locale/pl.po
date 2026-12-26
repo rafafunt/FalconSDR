@@ -5803,3 +5803,6 @@ msgstr "Dekodery"
 
 msgid "Custom…"
 msgstr "Własny…"
+
+msgid "Export statistics as CSV"
+msgstr "Eksportuj statystyki do CSV"
