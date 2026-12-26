@@ -2895,6 +2895,28 @@ class HttpTest(unittest.TestCase):
 
 
 
+class BlacklistWhileScanningTest(unittest.TestCase):
+    def test_changing_the_blacklist_never_breaks_a_check_that_is_running(self) -> None:
+        from falconsdr.models import BlacklistEntry
+        from falconsdr.scanner_engine import ScannerEngine
+        engine = ScannerEngine(AppConfig(), [], [])
+        three = [BlacklistEntry(1000 + i) for i in range(3)]
+        stop = threading.Event()
+        def change() -> None:
+            while not stop.is_set():
+                engine.update_blacklist(three)
+                engine.update_blacklist(three + [BlacklistEntry(9)])
+        thread = threading.Thread(target=change)
+        thread.start()
+        try:
+            until = time.monotonic() + 0.5
+            while time.monotonic() < until:       # raised "could not be broadcast" at once: taken for a lost receiver
+                self.assertTrue(engine._blacklist_mask([1000, 90_000_000])[0])
+        finally:
+            stop.set()
+            thread.join()
+
+
 class ControllerStartTest(unittest.TestCase):
     def test_two_simultaneous_starts_start_one_set_of_engines(self) -> None:
         from unittest import mock

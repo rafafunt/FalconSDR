@@ -521,8 +521,8 @@ class ScannerEngine(threading.Thread):
         self.channels = channels
         self.blacklist = blacklist
         # Vectorized mirror of self.blacklist - see _rebuild_blacklist_arrays().
-        self._bl_freqs = np.empty(0, dtype=np.float64)
-        self._bl_margins = np.empty(0, dtype=np.float64)
+        # (frequencies, margins) as one object: the scan loop reads it while another thread replaces it.
+        self._bl_arrays = (np.empty(0, dtype=np.float64), np.empty(0, dtype=np.float64))
         self._rebuild_blacklist_arrays()
 
         self._stop_evt = threading.Event()
@@ -950,19 +950,17 @@ class ScannerEngine(threading.Thread):
         frequency against a blacklist that grows with each "Skip + blacklist";
         done in Python it slowed the loop down the longer the app ran.
         """
-        if self.blacklist:
-            self._bl_freqs = np.array([e.freq_hz for e in self.blacklist], dtype=np.float64)
-            self._bl_margins = np.array([e.margin_hz for e in self.blacklist], dtype=np.float64)
-        else:
-            self._bl_freqs = np.empty(0, dtype=np.float64)
-            self._bl_margins = np.empty(0, dtype=np.float64)
+        entries = list(self.blacklist)
+        self._bl_arrays = (np.array([e.freq_hz for e in entries], dtype=np.float64),
+                           np.array([e.margin_hz for e in entries], dtype=np.float64))
 
     def _blacklist_mask(self, freqs: list[int]) -> np.ndarray:
         """Vectorized [self._is_blacklisted(f) for f in freqs]."""
-        if not freqs or self._bl_freqs.size == 0:
+        bl_freqs, bl_margins = self._bl_arrays
+        if not freqs or bl_freqs.size == 0:
             return np.zeros(len(freqs), dtype=bool)
         arr = np.asarray(freqs, dtype=np.float64)[:, None]
-        return np.any(np.abs(arr - self._bl_freqs[None, :]) <= self._bl_margins[None, :], axis=1)
+        return np.any(np.abs(arr - bl_freqs[None, :]) <= bl_margins[None, :], axis=1)
 
     def request_rebuild(self) -> None:
         """Called after any change to what gets scanned, so a running scan
