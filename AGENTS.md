@@ -602,6 +602,11 @@ Gotchas 1, 2 and 26 are retired (Qt UI, PortAudio playback) and their numbers ar
     typed that name (`Channel.ch833`, `VfoRangeConfig.ch833`): PANSA publishes ACC sectors as 25 kHz channels (130.875), towers as
     8.33 ones (126.805). `airband_names: "833"` renames only channels nobody typed; ACARS/VDL2 and 121.500 never.
 
+65. **A `config.json` that cannot be used never means "no password"** (`AppConfig.load`): `config.last-good.json`, written with
+    every save, takes over; without one the defaults start with `local_only`, and the server refuses every other device until
+    the password has been decided again. Likewise a rescan forgets stars, notes and transcripts only of files that vanished
+    from the very folder it scanned last time (`Library._folder_id`), never of files it merely does not see.
+
 ## Testing without touching the user's real config/recordings
 
 Unit tests: `python -m unittest tests/test_core.py` (sets its own scratch
