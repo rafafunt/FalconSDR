@@ -610,6 +610,11 @@ Gotchas 1, 2 and 26 are retired (Qt UI, PortAudio playback) and their numbers ar
     the password has been decided again. Likewise a rescan forgets stars, notes and transcripts only of files that vanished
     from the very folder it scanned last time (`Library._folder_id`), never of files it merely does not see.
 
+66. **Long loops over the library go through `stats.with_breaks()`**: with 130 000 recordings opening Statistics kept the
+    interpreter for 1.5 s and the scan thread lost received blocks. On the Statistics page a click narrows the page down
+    (own URL, "Back" returns); only a button named "Recordings" leaves it. Charts: `js/charts.js`; add-on colours `--s1..8`
+    in the order of `ORDER`, checked for colour blindness - do not reorder. `demo/site/sw.js` `stats()` mirrors `stats.overview()`.
+
 ## Testing without touching the user's real config/recordings
 
 Unit tests: `python -m unittest tests/test_core.py` (sets its own scratch

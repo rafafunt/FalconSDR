@@ -468,7 +468,7 @@ class Library:
         # 100 ms+, and the scan thread waits for the lock in add_file() (a gap in the audio).
         with self._lock:
             snapshot = list(self._recs.items())
-        for rel, rec in snapshot:
+        for rel, rec in stats.with_breaks(snapshot):
             if sel:
                 lang = rec.transcript.language if rec.transcript and rec.transcript.language else ""
                 if not ((fav and rec.is_favorite) or rec.freq_hz in freqs_hz or lang in langs
@@ -586,22 +586,22 @@ class Library:
         names = self._freq_names()
 
         def agg(group: list[Recording]) -> dict:
-            q = [r.quality.quality_score for r in group if r.quality and r.quality.readable]
+            q = [r.quality.quality_score for r in stats.with_breaks(group) if r.quality and r.quality.readable]
             return {
                 "count": len(group),
                 "quality": round(sum(q) / len(q), 1) if q else None,
-                "last": max(r.dt_utc for r in group).isoformat(),
+                "last": max(r.dt_utc for r in stats.with_breaks(group)).isoformat(),
             }
 
         by_freq: dict[int, list[Recording]] = {}
         by_lang: dict[str, list[Recording]] = {}
-        for r in recs:
+        for r in stats.with_breaks(recs):
             by_freq.setdefault(r.freq_hz, []).append(r)
             lang = r.transcript.language if r.transcript and r.transcript.language else ""
             by_lang.setdefault(lang, []).append(r)
         bands = []
         for preset in presets:
-            members = [r for r in recs if preset.start_hz <= r.freq_hz <= preset.stop_hz]
+            members = [r for f, group in by_freq.items() if preset.start_hz <= f <= preset.stop_hz for r in group]
             if members:
                 bands.append({"key": f"band:{preset.start_hz}-{preset.stop_hz}", "label": preset.label,
                               "start_hz": preset.start_hz, **agg(members)})
@@ -619,41 +619,31 @@ class Library:
                 self._facets_cache = (ver, preset_sig, out)
         return out
 
-    def stats(self, sel=(), utc: bool = False) -> dict:
+    def stats(self, sel=(), utc: bool = False, days: int = 0, day: str = "") -> dict:
         sel_key = tuple(sel)
         needs_lang = any(s.startswith("lang:") for s in sel_key)
         with self._lock:
             ver = self._version if needs_lang else self._stats_version
-            cache_key = (needs_lang, ver, sel_key, bool(utc))
+            # The hour: "the last 7 days" move on also when nothing is recorded.
+            cache_key = (needs_lang, ver, sel_key, bool(utc), days, day, int(time.time() // 3600))
             cached = self._stats_cache.get(cache_key)
             if cached is not None:
                 return cached
-        recs = [rec for _, rec in self._select(sel_key, "", None, None, 0.0)]
-        freq_st = stats.frequency_stats(recs, use_utc=utc)
-        summary = stats.summarize(recs, use_utc=utc, freq_st=freq_st)
+            everything = list(self._recs.values())
+        recs = [rec for _, rec in self._select(sel_key, "", None, None, 0.0)] if sel_key else everything
+        oldest = min((r.dt_utc for r in everything), default=None)
+        out = stats.overview(recs, days=days, day=day, utc=utc, library_since=oldest.timestamp() if oldest else None)
         names = self._freq_names()
-        out = {
-            "summary": {
-                "count": summary.total_count,
-                "duration": summary.total_duration_sec,
-                "from": summary.date_from.isoformat() if summary.date_from else None,
-                "to": summary.date_to.isoformat() if summary.date_to else None,
-                "quality": round(summary.avg_quality, 1),
-                "frequencies": summary.unique_frequencies,
-                "busiest": summary.busiest_freq.freq_khz if summary.busiest_freq else None,
-                "busiest_hz": summary.busiest_freq.freq_hz if summary.busiest_freq else None,
-            },
-            "frequencies": [
-                {"key": f"freq:{'0' if s.freq_hz == 0 else format_freq_tag(s.freq_hz)}", "freq_khz": s.freq_khz,
-                 "freq_hz": s.freq_hz, "name": lookup_freq_name(names, s.freq_hz), "count": s.count,
-                 "quality": round(s.avg_quality, 1), "duration": s.total_duration_sec,
-                 "last": s.last_heard.isoformat()}
-                for s in freq_st
-            ],
-            "per_day": stats.counts_per_day(recs, use_utc=utc),
-            "per_hour": stats.counts_per_hour(recs, use_utc=utc),
-            "per_weekday": [c for _, c in stats.counts_per_weekday(recs, use_utc=utc)],
-        }
+        by_freq = {f["freq_hz"]: f for f in out["frequencies"]}
+        for hz, f in by_freq.items():
+            f.update(key=f"freq:{'0' if hz == 0 else format_freq_tag(hz)}", freq_khz=round(hz / 1000), name=lookup_freq_name(names, hz))
+        if any(s == "fav" or s.startswith("lang:") for s in sel_key):       # the first favourite is not the first time it was heard
+            out["summary"]["new"] = 0
+            for f in out["frequencies"]:
+                f["new"] = False
+        out["bands"] = sorted((
+            {"key": f"band:{p.start_hz}-{p.stop_hz}", "label": p.label, "count": sum(f["count"] for f in inside), "duration": sum(f["duration"] for f in inside)}
+            for p in get_all_presets() if (inside := [f for hz, f in by_freq.items() if p.start_hz <= hz <= p.stop_hz])), key=lambda b: -b["count"])
         with self._lock:
             cur_ver = self._version if needs_lang else self._stats_version
             if cur_ver == ver:

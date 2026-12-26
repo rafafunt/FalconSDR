@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
+from datetime import datetime, timezone
 from unittest import mock
 from pathlib import Path
 from urllib.error import HTTPError
@@ -3081,6 +3082,55 @@ class LongManualRecordingTest(unittest.TestCase):
         self.assertFalse(engine.is_manual_recording())
         self.assertEqual((len(finished), states), (1, [True, False]))
         self.assertTrue(Path(finished[0]).exists())
+
+
+class StatisticsTest(unittest.TestCase):
+    NOW = datetime(2026, 12, 26, 15, 30, tzinfo=timezone.utc).timestamp()      # a Saturday
+
+    def _recs(self, *when):
+        from falconsdr.playback.models import QualityMetrics, Recording
+        out = []
+        for text, hz, seconds in when:
+            dt_utc = datetime.fromisoformat(text).replace(tzinfo=timezone.utc)
+            out.append(Recording(Path(text), dt_utc.astimezone(), dt_utc, round(hz / 1000), QualityMetrics(1, 1, 1, 0, 40, seconds), freq_hz=hz))
+        return out
+
+    def _overview(self, recs, **kw):
+        from falconsdr.playback import stats
+        return stats.overview(recs, utc=True, now=self.NOW, library_since=min((r.dt_utc.timestamp() for r in recs), default=None), **kw)
+
+    def test_a_period_is_whole_days_compared_with_the_same_stretch_before(self) -> None:
+        a, b, c = 121_500_000, 130_875_000, 446_006_250
+        recs = self._recs(("2026-12-01T10:00", a, 5), ("2026-12-13T12:00", a, 5), ("2026-12-19T15:00", a, 5), ("2026-12-19T16:00", a, 5),
+                          ("2026-12-20T00:00", a, 10), ("2026-12-26T15:00", a, 20), ("2026-12-26T15:10", b, 2), ("2026-12-24T08:00", c, 4), ("2026-12-02T08:00", b, 1))
+        s = self._overview(recs, days=7)
+        self.assertEqual((s["summary"]["count"], s["summary"]["duration"], s["unit"]), (4, 36, "day"))
+        self.assertEqual(s["timeline"], [["2026-12-20", 1, 10], ["2026-12-21", 0, 0], ["2026-12-22", 0, 0], ["2026-12-23", 0, 0], ["2026-12-24", 1, 4],
+                                         ["2026-12-25", 0, 0], ["2026-12-26", 2, 22]])
+        self.assertEqual(s["summary"]["prev"], {"count": 2, "duration": 10, "frequencies": 1})      # 19 Dec 16:00 is later than "now" a week ago
+        by = {f["freq_hz"]: f for f in s["frequencies"]}
+        self.assertEqual({hz: (f["count"], f["prev"], f["new"]) for hz, f in by.items()}, {a: (2, 2, False), b: (1, 0, False), c: (1, 0, True)})
+        self.assertEqual(s["summary"]["new"], 1)
+        self.assertEqual(s["heat"][5][15], [2, 1])       # Saturday 15:00, once in these days
+        self.assertEqual(s["heat"][5][16], [0, 0])       # has not come yet
+        self.assertEqual(sum(n for row in s["heat"] for n, _ in row), 4)
+
+    def test_one_day_and_the_last_24_hours_are_shown_by_the_hour(self) -> None:
+        recs = self._recs(("2026-12-25T16:10", 1_000_000, 1), ("2026-12-25T15:50", 1_000_000, 1), ("2026-12-26T15:10", 1_000_000, 1), ("2026-12-24T23:59", 1_000_000, 1))
+        s = self._overview(recs, days=1)
+        self.assertEqual((len(s["timeline"]), s["timeline"][0], s["timeline"][-1]), (24, ["2026-12-25T16", 1, 1], ["2026-12-26T15", 1, 1]))
+        self.assertIsNone(s["heat"])
+        s = self._overview(recs, day="2026-12-25")
+        self.assertEqual((len(s["timeline"]), s["summary"]["count"], s["timeline"][15]), (24, 2, ["2026-12-25T15", 1, 1]))
+        self.assertIsNone(s["summary"]["prev"])          # the library does not go back over the whole day before
+        self.assertRaises(ValueError, self._overview, recs, day="yesterday")
+
+    def test_everything_goes_by_weeks_when_it_is_long_and_nothing_is_no_error(self) -> None:
+        s = self._overview(self._recs(("2026-07-23T10:00", 1_000_000, 1), ("2026-12-26T10:00", 1_000_000, 1)))
+        self.assertEqual((s["unit"], s["timeline"][0][:2], s["timeline"][-1][:2], len(s["timeline"])), ("week", ["2026-07-20", 1], ["2026-12-21", 1], 23))
+        self.assertFalse(s["frequencies"][0]["new"])     # there was no time before
+        for kw in ({}, {"days": 1}, {"days": 7}, {"day": "2026-12-26"}):
+            self.assertEqual(self._overview([], **kw)["summary"]["count"], 0)
 
 
 class LongAutomaticRecordingTest(unittest.TestCase):

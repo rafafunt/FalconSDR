@@ -69,11 +69,13 @@ export function recordingsView(root) {
     Object.assign(F, { sel: [], q: '', range: 'all', minq: 0, sort: 'new' });
     history.replaceState(null, '', '#/recordings');
   }
-  const preset = sessionStorage.getItem('openFreq');  // from Statistics
+  const preset = JSON.parse(sessionStorage.getItem('openRecordings') || 'null');  // from Statistics: the same scope and time, no older filters
   if (preset) {
-    F.sel = [preset];
-    F.mode = preset.startsWith('band:') ? 'bands' : preset.startsWith('lang:') ? 'languages' : 'frequencies';
-    sessionStorage.removeItem('openFreq');
+    const { sel, from, day } = preset;
+    Object.assign(F, { sel: sel ? [sel] : [], q: '', minq: 0, range: day ? 'day' : from ? 'custom' : 'all', day,
+      from: from ? `${from.slice(0, 10)}T${from.slice(11) || '00'}:00` : '', to: '' });
+    F.mode = sel.startsWith('band:') ? 'bands' : sel.startsWith('lang:') ? 'languages' : 'frequencies';
+    sessionStorage.removeItem('openRecordings');
   }
   let items = [], total = 0, loading = false, current = null, selected = new Set(), facets = null, anchor = null, lastRes = null;
   const audio = new Audio();

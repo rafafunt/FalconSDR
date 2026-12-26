@@ -1,19 +1,20 @@
 // Statistics of the add-ons: an overview that compares how busy each one was (the only comparison that means
 // something - an aircraft and a thermometer are not alike), and one page per add-on with figures that fit its data.
-import { api, errorToast, fmtAgo, fmtChannel, fmtHour, h, icon, mount, select, t } from '../core.js';
+import { api, errorToast, fmtAgo, fmtChannel, fmtHour, h, mount, seg, select, t } from '../core.js';
+import { RANGES, columns } from '../charts.js';
 import { cfg } from '../state.js';
 import { HAM } from './ham.js';
 import { NAMES } from './messages.js';
 
 const ORDER = ['vdl2', 'acars', 'aprs', 'rtl_433', 'wmbusmeters', ...HAM];
-const COLORS = { acars: 'var(--accent)', aprs: 'var(--green-fill)', vdl2: 'var(--orange-fill)', rtl_433: 'var(--purple)', wmbusmeters: 'var(--teal, #30b0c7)',
-  sstv: 'var(--accent)', cw: 'var(--green-fill)', rtty: 'var(--orange-fill)', psk: 'var(--purple)' };
+// In ORDER, never by rank; the ninth is grey rather than a colour that looks like another one.
+const COLORS = Object.fromEntries(ORDER.map((id, i) => [id, i < 8 ? `var(--s${i + 1})` : 'var(--secondary)']));
 const iso = (ts) => new Date(ts * 1000).toISOString();
 const num = (n) => Number(n).toLocaleString();
 const pad = (n) => String(n).padStart(2, '0');
 
 export function addonStats({ body, sub, utc }) {
-  let days = +(localStorage.getItem('statsDays') || 7);
+  let days = +(localStorage.getItem('statsDays') ?? 30);
   let snap = null;
   let selectedMeter = '';
   let reloadTimer = null;
@@ -41,15 +42,10 @@ export function addonStats({ body, sub, utc }) {
     ? t('{c} / {n}', { c: num(s.changes), n: num(s.n) })
     : t('0 / {n}', { n: num(s.n) }));
 
+  const chart = (title, items, opts, extraHead = null) => h('section.card', h('div.card-head', h('h2', title), extraHead), columns(items, { name: title, ...opts }));
   function bars(values, labels, title, color = 'var(--accent)', unit = '', extraHead = null) {
-    const max = Math.max(1e-9, ...values);
-    const cols = `repeat(${values.length}, 1fr)`;
     const fmtVal = (v) => (unit ? `${+v.toFixed(3)} ${unit}` : num(v));
-    return h('section.card',
-      h('div.card-head', h('h2', title), extraHead),
-      h('div.bars', { style: { gridTemplateColumns: cols } },
-        values.map((v, i) => h('div.bar', { style: { height: `${v > 0 ? Math.max(4, (v / max) * 100) : 0}%`, background: color }, title: `${labels[i]}: ${fmtVal(v)}` }))),
-      h('div.bars-axis', { style: { gridTemplateColumns: cols } }, labels.map((l, i) => h('span', values.length > 24 && i % Math.ceil(values.length / 12) ? '' : l))));
+    return chart(title, values.map((v, i) => ({ value: v, label: labels[i], tip: [fmtVal(v), labels[i]] })), { color, format: (v) => (unit ? `${+v.toFixed(3)} ${unit}` : num(v)) }, extraHead);
   }
 
   function computeMeterUsage(meter) {
@@ -92,16 +88,9 @@ export function addonStats({ body, sub, utc }) {
 
   // One column per slot, split by add-on (the overview's comparison of activity).
   function stacked(slots, ids, title) {
-    const max = Math.max(1, ...slots.map((s) => ids.reduce((a, id) => a + (s.values[id] || 0), 0)));
-    const cols = `repeat(${slots.length}, 1fr)`;
-    return h('section.card',
-      h('div.card-head', h('h2', title), h('div.row.wrap', ids.map((id) => h('span.small.muted', h('span.swatch', { style: { background: COLORS[id] } }), NAMES()[id])))),
-      h('div.bars', { style: { gridTemplateColumns: cols } }, slots.map((s) => {
-        const total = ids.reduce((a, id) => a + (s.values[id] || 0), 0);
-        return h('div.bar-stack', { style: { height: `${(total / max) * 100}%` }, title: `${s.label}: ${ids.map((id) => `${NAMES()[id]} ${num(s.values[id] || 0)}`).join(', ')}` },
-          ids.filter((id) => s.values[id]).map((id) => h('div', { style: { flex: s.values[id], background: COLORS[id] } })));
-      })),
-      h('div.bars-axis', { style: { gridTemplateColumns: cols } }, slots.map((s, i) => h('span', slots.length > 24 && i % Math.ceil(slots.length / 12) ? '' : s.label))));
+    return chart(title, slots.map((s) => ({ label: s.label, parts: ids.map((id) => [s.values[id] || 0, COLORS[id]]),
+      tip: [num(ids.reduce((a, id) => a + (s.values[id] || 0), 0)), s.label, ...ids.filter((id) => s.values[id]).map((id) => `${NAMES()[id]}: ${num(s.values[id])}`)] })), {},
+    h('div.row.wrap', ids.map((id) => h('span.small.muted', h('span.swatch', { style: { background: COLORS[id] } }), NAMES()[id]))));
   }
 
   function table(head, rows, onRow) {
@@ -271,11 +260,10 @@ export function addonStats({ body, sub, utc }) {
       h('button', { class: !current ? 'primary' : 'ghost', onclick: () => { location.hash = '#/stats/addons'; } }, t('Overview')),
       ...ids.map((id) => h('button', { class: id === current ? 'primary' : 'ghost', onclick: () => { location.hash = `#/stats/addons/${id}`; } },
         h('span.swatch', { style: { background: COLORS[id] } }), NAMES()[id])),
-      h('span.spacer'),
-      select([['1', t('Last 24 hours')], ['7', t('Last 7 days')], ['30', t('Last 30 days')], ['0', t('Everything stored')]], String(days),
-        (v) => { days = +v; localStorage.setItem('statsDays', String(days)); load(); }, { style: { width: 'auto' }, 'aria-label': t('Time range') }));
+      );
+    const range = h('div.stats-filters', seg(RANGES(), String(days), (v) => { days = +v; localStorage.setItem('statsDays', v); load(); }));
     const any = Object.values(snap.addons).some((a) => a.n || a.link);
-    mount(body, chips,
+    mount(body, range, chips,
       ...(!any && !current ? [h('div.card', h('div.empty', t('Nothing decoded in this period.'), ' ', h('a', { href: '#/addons' }, t('Add-ons'))))]
         : current ? detail(current) : overview(ids)),
       h('p.faint.small', { style: { margin: 0 } }, t('Counts of what was decoded, kept for up to {n} days (the messages themselves for a few days).', { n: 90 }),

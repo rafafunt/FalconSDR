@@ -771,28 +771,58 @@ function facets() {
   };
 }
 
+// The same figures as falconsdr/playback/stats.py.
 function stats(q) {
-  const recs = select(q), utc = q.get('utc') === '1';
-  const parts = (e) => {
-    const d = new Date(e.ts);
-    return utc ? [d.toISOString().slice(0, 10), d.getUTCHours(), (d.getUTCDay() + 6) % 7]
-      : [`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, d.getHours(), (d.getDay() + 6) % 7];
-  };
-  const dur = (e) => e.samples / RATE;
-  const freqs = [...groupBy(recs, (e) => e.f)].map(([f, g]) => ({
-    key: `freq:${freqTag(f)}`, freq_khz: Math.round(f / 1000), freq_hz: f, name: lookupName(f), count: g.length, quality: agg(g).quality, duration: g.reduce((a, e) => a + dur(e), 0), last: agg(g).last,
+  const all = new URLSearchParams(q); ['since', 'until', 'days', 'day'].forEach((k) => all.delete(k));
+  const recs = select(all), utc = q.get('utc') === '1', days = +(q.get('days') || 0), day = q.get('day') || '';
+  const H = 3600e3, D = 24 * H, now = Date.now();
+  // Times as UTC of a shifted clock, so that the getUTC... functions below give the wanted day and hour.
+  const shift = (ts) => (utc ? ts : ts - new Date(ts).getTimezoneOffset() * 60e3);
+  const real = (wall) => (utc ? wall : wall + new Date(wall).getTimezoneOffset() * 60e3);
+  const dayOf = (wall) => Math.floor(wall / D), name = (d) => new Date(d * D).toISOString().slice(0, 10), weekday = (d) => (d + 3) % 7;
+  const today = dayOf(shift(now)), hourly = !!day || days === 1;
+  let since = null, until = now + 1000, length = null;
+  if (day) { const d = Date.parse(`${day}T00:00Z`); since = real(d); until = Math.min(until, real(d + D)); length = D; }
+  else if (days === 1) { since = Math.floor(now / H) * H - 23 * H; length = D; }
+  else if (days > 1) { since = real((today - days + 1) * D); length = days * D; }
+  const oldest = Math.min(...st.library.map((e) => e.ts));
+  const before = since !== null && oldest <= since - length ? [since - length, until - length] : null;
+  const dur = (g) => g.reduce((a, e) => a + e.samples / RATE, 0);
+  const inside = recs.filter((e) => e.ts < until && (since === null || e.ts >= since));
+  const prev = before ? recs.filter((e) => e.ts >= before[0] && e.ts < before[1]) : [];
+  const first = new Map([...groupBy(recs, (e) => e.f)].map(([f, g]) => [f, Math.min(...g.map((e) => e.ts))]));
+  const marks = q.getAll('sel').some((s) => s === 'fav' || s.startsWith('lang:'));
+  const freqs = [...groupBy(inside, (e) => e.f)].map(([f, g]) => ({
+    key: `freq:${freqTag(f)}`, freq_khz: Math.round(f / 1000), freq_hz: f, name: lookupName(f), count: g.length, quality: agg(g).quality, duration: dur(g), last: agg(g).last,
+    prev: before ? prev.filter((e) => e.f === f).length : null, new: !marks && since !== null && oldest < since && first.get(f) >= since,
   })).sort((a, b) => b.count - a.count);
-  const perDay = [...groupBy(recs, (e) => parts(e)[0])].map(([d, g]) => [d, g.length]).sort();
-  const perHour = Array.from({ length: 24 }, (_, h) => [h, recs.filter((e) => parts(e)[1] === h).length]);
-  const perWeekday = Array.from({ length: 7 }, (_, d) => recs.filter((e) => parts(e)[2] === d).length);
-  const ts = recs.map((e) => e.ts);
+  const ts = inside.map((e) => e.ts);
+  const timeline = [], heat = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => [0, 0]));
+  let unit = 'hour';
+  if (hourly) {
+    const by = groupBy(inside, (e) => Math.floor(e.ts / H));
+    for (let x = since; x < (day ? since + D : until); x += H) { const g = by.get(Math.floor(x / H)) || []; timeline.push([new Date(shift(x)).toISOString().slice(0, 13), g.length, dur(g)]); }
+  } else if (ts.length) {
+    const from = since === null ? dayOf(shift(Math.min(...ts))) : today - days + 1, by = groupBy(inside, (e) => dayOf(shift(e.ts)));
+    unit = today - from < 100 ? 'day' : 'week';
+    const step = unit === 'day' ? 1 : 7;
+    for (let d = unit === 'day' ? from : from - weekday(from); d <= today; d += step) {
+      const g = Array.from({ length: step }, (_, i) => by.get(d + i) || []).flat();
+      timeline.push([name(d), g.length, dur(g)]);
+    }
+    for (const e of inside) heat[weekday(dayOf(shift(e.ts)))][new Date(shift(e.ts)).getUTCHours()][0] += 1;
+    for (let d = from; d <= today; d++) heat[weekday(d)].forEach((c, hr) => { if (d < today || hr <= new Date(shift(now)).getUTCHours()) c[1] += 1; });
+  }
   return {
     summary: {
-      count: recs.length, duration: recs.reduce((a, e) => a + dur(e), 0), from: ts.length ? iso(Math.min(...ts)) : null, to: ts.length ? iso(Math.max(...ts)) : null,
-      quality: recs.length ? Math.round((recs.reduce((a, e) => a + e.quality, 0) / recs.length) * 10) / 10 : 0,
-      frequencies: freqs.length, busiest: freqs.length ? freqs[0].freq_khz : null, busiest_hz: freqs.length ? freqs[0].freq_hz : null,
+      count: inside.length, duration: dur(inside), from: ts.length ? iso(Math.min(...ts)) : null, to: ts.length ? iso(Math.max(...ts)) : null,
+      quality: inside.length ? Math.round((inside.reduce((a, e) => a + e.quality, 0) / inside.length) * 10) / 10 : 0,
+      frequencies: freqs.length, new: freqs.filter((f) => f.new).length, busiest_hz: freqs.length ? freqs[0].freq_hz : null,
+      prev: before ? { count: prev.length, duration: dur(prev), frequencies: new Set(prev.map((e) => e.f)).size } : null,
     },
-    frequencies: freqs, per_day: perDay, per_hour: perHour, per_weekday: perWeekday,
+    unit, timeline, heat: hourly ? null : heat, frequencies: freqs,
+    bands: st.presets.map((p) => [p, inside.filter((e) => p.start_hz <= e.f && e.f <= p.stop_hz)]).filter(([, g]) => g.length)
+      .map(([p, g]) => ({ key: `band:${p.start_hz}-${p.stop_hz}`, label: p.label, count: g.length, duration: dur(g) })).sort((a, b) => b.count - a.count),
   };
 }
 

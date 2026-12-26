@@ -1,12 +1,28 @@
-// "Statistics": what was heard, when and how well.
+// "Statistics": what was heard, when and how well. One rule: a click here stays in the statistics (a band, a frequency
+// or a day narrows the page down, "Back" returns); only buttons that say "Recordings" leave for the Recordings page.
 import {
-  LANGUAGE_NAMES, api, errorToast, fmtAgo, fmtChannel, fmtDate, fmtDuration, fmtHour, h, icon, mount, prefs, qs, qualityBadge, t, tabs, toggle,
+  LANGUAGE_NAMES, api, errorToast, fmtAgo, fmtChannel, fmtDuration, fmtHour, h, icon, lang, mount, prefs, qs, qualityBadge, seg, select, t, tabs, toggle,
 } from '../core.js';
+import { RANGES, busiestHour, columns, weekHeat } from '../charts.js';
 import { addonsInUse } from '../state.js';
 import { addonStats } from './stats-addons.js';
 
-// Kept across visits to the tab (e.g. toggling UTC or bouncing to Recordings).
-let selectedFilter = '';
+const num = (n) => Number(n).toLocaleString();
+const hzOf = (key) => (key.startsWith('freq:') ? Math.round(parseFloat(key.slice(5)) * 1000) : null);
+const dayDate = (key) => new Date(`${key.slice(0, 10)}T12:00`);
+const fmtDay = (key, opts = { weekday: 'short', day: 'numeric', month: 'short' }) => dayDate(key).toLocaleDateString(lang, opts);
+
+// Kept across visits to the tab.
+let sort = { key: 'count', dir: -1 };
+let measure = 'count';
+const scrolls = new Map();     // hash -> where that page was left
+
+const hashOf = ({ sel, day }) => { const q = qs({ sel, day }); return `#/stats${q}`; };
+
+function openRecordings(sel, from = '', day = '') {
+  sessionStorage.setItem('openRecordings', JSON.stringify({ sel, from, day }));
+  location.hash = '#/recordings';
+}
 
 // Two scopes: what was heard on the air (recordings) and what the add-ons decoded. #/stats is the first,
 // #/stats/addons[/<id>] the second - offered only when add-ons are in use.
@@ -14,11 +30,16 @@ export function statsView(root, hash = '') {
   const m = hash.match(/^#\/stats\/addons(?:\/(\w+))?/);
   const hasAddons = addonsInUse();
   const scope = m && hasAddons ? 'addons' : 'voice';
-  const filterBar = h('div.row.wrap');
-  const body = h('div.col', { style: { gap: '16px' } }, h('div.empty', t('Loading…')));
+  const query = new URLSearchParams(hash.split('?')[1] || '');
+  const at = { sel: query.get('sel') || '', day: /^\d{4}-\d\d-\d\d$/.test(query.get('day') || '') ? query.get('day') : '' };
+  let days = +(localStorage.getItem('statsDays') ?? 30);
+  const filterBar = h('div.stats-filters');
+  const body = h('div.col.stats-body', h('div.empty', t('Loading…')));
   let utc = prefs.utc;
   let addons = null;
   let facets = null;
+  let last = null;
+  let asked = 0;
   mount(root, h('div.page',
     h('div.page-head', h('h1', t('Statistics')),
       toggle(t('UTC'), utc, (v) => { utc = prefs.utc = v; if (addons) { addons.destroy(); addons = addonStats({ body, sub: m && m[1], utc }); } else load(); })),
@@ -30,138 +51,178 @@ export function statsView(root, hash = '') {
     return { destroy() { addons.destroy(); } };
   }
 
-  function renderFilter() {
-    if (!facets || !facets.total) { filterBar.replaceChildren(); return; }
-    const sel = h('select', {
-      'aria-label': t('Filter statistics'),
-      style: { maxWidth: 'min(420px, 100%)' },
-      onchange: (e) => { selectedFilter = e.target.value; renderFilter(); load(); },
-    });
-    const opt = (val, label) => h('option', { value: val, selected: selectedFilter === val }, label);
-    sel.append(opt('', `${t('All recordings')} (${facets.total.toLocaleString()})`));
-    if (facets.favorites) sel.append(opt('fav', `★ ${t('Favorites')} (${facets.favorites.toLocaleString()})`));
-    if (facets.bands && facets.bands.length) {
-      const grp = h('optgroup', { label: t('Bands') });
-      [...facets.bands].sort((a, b) => b.count - a.count).forEach((b) => {
-        grp.append(opt(b.key, `${t(b.label)} (${b.count.toLocaleString()})`));
-      });
-      sel.append(grp);
-    }
-    if (facets.frequencies && facets.frequencies.length) {
-      const sortedFreqs = [...facets.frequencies].sort((a, b) => b.count - a.count);
-      const topFreqs = sortedFreqs.slice(0, 50);
-      if (selectedFilter.startsWith('freq:') && !topFreqs.some((f) => f.key === selectedFilter)) {
-        const picked = sortedFreqs.find((f) => f.key === selectedFilter);
-        if (picked) topFreqs.push(picked);
-      }
-      const label = sortedFreqs.length > 50 ? t('Top {n} frequencies', { n: 50 }) : t('Frequencies');
-      const grp = h('optgroup', { label });
-      topFreqs.forEach((f) => {
-        const hz = f.freq_hz !== undefined ? f.freq_hz : f.freq_khz * 1000;
-        const name = hz === 0 ? t('Manual recording') : `${fmtChannel(hz)} MHz${f.name ? ` · ${f.name}` : ''}`;
-        grp.append(opt(f.key, `${name} (${f.count.toLocaleString()})`));
-      });
-      sel.append(grp);
-    }
-    if (facets.languages && facets.languages.length > 1) {
-      const grp = h('optgroup', { label: t('Languages') });
-      [...facets.languages].sort((a, b) => b.count - a.count).forEach((l) => {
-        const label = l.language ? (LANGUAGE_NAMES[l.language] || l.language.toUpperCase()) : t('(no transcript)');
-        grp.append(opt(l.key, `${label} (${l.count.toLocaleString()})`));
-      });
-      sel.append(grp);
-    }
-    mount(filterBar,
-      h('span.small.muted', t('Scope:')),
-      sel,
-      selectedFilter ? h('button.ghost', { onclick: () => { selectedFilter = ''; renderFilter(); load(); } }, icon('x'), t('Show all')) : null,
-      selectedFilter ? h('button', { onclick: () => { sessionStorage.setItem('openFreq', selectedFilter); location.hash = '#/recordings'; } }, icon('library'), t('Open recordings')) : null);
+  const page = root.closest('main') || root;
+  const leave = () => scrolls.set(hashOf(at), page.scrollTop);
+  // A step deeper or back out: its own entry in the browser's history, without building the page anew.
+  function go(patch) {
+    leave();
+    Object.assign(at, patch);
+    history.pushState(null, '', hashOf(at));
+    page.scrollTop = 0;
+    renderFilter();
+    load();
+  }
+  const link = (patch, attrs, ...kids) => h('a', { ...attrs, href: hashOf({ ...at, ...patch }),
+    onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); e.stopPropagation(); go(patch); } }, ...kids);
+  const toRecordings = (sel) => { leave(); openRecordings(sel, days && last && !at.day ? last.timeline[0][0] : '', at.day); };
+
+  function scopeName(key) {
+    const hz = hzOf(key);
+    if (hz !== null) return hz ? `${fmtChannel(hz)} MHz` : t('Manual recording');
+    if (key === 'fav') return t('Favorites');
+    if (key.startsWith('lang:')) return key.length > 5 ? LANGUAGE_NAMES[key.slice(5)] || key.slice(5).toUpperCase() : t('(no transcript)');
+    const band = facets && facets.bands.find((b) => b.key === key);
+    return band ? t(band.label) : key.slice(5).split('-').map((x) => fmtChannel(+x)).join(' – ') + ' MHz';
   }
 
-  function bars(values, labels, title) {
-    const max = Math.max(1, ...values);
-    const cols = `repeat(${values.length}, 1fr)`;
-    return h('section.card',
-      h('div.card-head', h('h2', title)),
-      h('div.bars', { style: { gridTemplateColumns: cols } },
-        values.map((v, i) => h('div.bar', { style: { height: `${(v / max) * 100}%` }, title: `${labels[i]}: ${v}` }))),
-      h('div.bars-axis', { style: { gridTemplateColumns: cols } }, labels.map((l, i) => h('span', values.length > 24 && i % 5 ? '' : l))));
+  function renderFilter() {
+    const moveDay = (by) => { const d = new Date(`${at.day}T12:00Z`); d.setUTCDate(d.getUTCDate() + by); go({ day: d.toISOString().slice(0, 10) }); };
+    const range = at.day
+      ? h('div.row.day-nav', h('button.icon.ghost', { title: t('Previous day'), onclick: () => moveDay(-1) }, icon('chevron', 'left')),
+        h('b', fmtDay(at.day, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })),
+        h('button.icon.ghost', { title: t('Next day'), onclick: () => moveDay(1) }, icon('chevron', 'right')),
+        h('button.ghost', { onclick: () => go({ day: '' }) }, icon('x'), t('All days')))
+      : seg(RANGES(), String(days), (v) => { days = +v; localStorage.setItem('statsDays', v); load(); });
+    let pick = null;
+    if (facets && facets.total) {
+      const opt = (key, label) => h('option', { value: key, selected: at.sel === key }, label);
+      const most = (list) => [...list].sort((a, b) => b.count - a.count);
+      pick = h('select', { 'aria-label': t('Filter statistics'), onchange: (e) => go({ sel: e.target.value }) },
+        opt('', t('All recordings')),
+        facets.favorites ? opt('fav', `★ ${t('Favorites')}`) : null,
+        hzOf(at.sel) !== null ? opt(at.sel, scopeName(at.sel)) : null,
+        facets.bands.length ? h('optgroup', { label: t('Bands') }, most(facets.bands).map((b) => opt(b.key, t(b.label)))) : null,
+        facets.languages.length > 1 ? h('optgroup', { label: t('Languages') }, most(facets.languages).map((l) => opt(l.key, scopeName(l.key)))) : null);
+    }
+    mount(filterBar, range, pick);
+  }
+
+  const change = (now, before) => (before ? Math.round((now / before - 1) * 100) : null);
+  function delta(now, before) {
+    if (before === undefined || before === null) return null;
+    const c = change(now, before);
+    const text = c === null ? t('nothing in the period before') : c === 0 ? t('as in the period before') : t('{n}% vs the period before', { n: `${c > 0 ? '+' : '−'}${num(Math.abs(c))}` });
+    return h('small', text);
+  }
+  const tile = (label, value, ...rest) => h('div.kpi', h('span', label), h('b', value), ...rest);
+
+  function draw() {
+    const s = last, sum = s.summary, hz = at.sel ? hzOf(at.sel) : null, one = hz !== null;
+    const name = one && s.frequencies[0] ? s.frequencies[0].name : '';
+    const head = at.sel ? h('section.card.stats-scope',
+      h('div.grow', h('h2', { class: one && hz ? 'mono' : '' }, scopeName(at.sel)), name ? h('div.muted', name) : null),
+      h('button', { onclick: () => toRecordings(at.sel) }, icon('library'), t('Recordings')),
+      h('button.ghost', { onclick: () => go({ sel: '' }) }, icon('x'), t('All recordings'))) : null;
+    if (!sum.count) {
+      const any = facets ? facets.total : 0;
+      mount(body, head, h('div.card', h('div.empty', !any && !at.sel && !at.day
+        ? t('No recordings yet - statistics appear once something has been recorded.') : t('Nothing was recorded in this period.'), ' ',
+      any && !at.day && days ? h('button.ghost', { onclick: () => { days = 0; localStorage.setItem('statsDays', '0'); renderFilter(); load(); } }, t('Show everything')) : null)));
+      return;
+    }
+    const prev = sum.prev;
+    const top = s.frequencies[0];
+    const tiles = h('div.kpis',
+      tile(t('Recordings'), num(sum.count), delta(sum.count, prev && prev.count)),
+      tile(t('Time on air'), fmtDuration(sum.duration), delta(sum.duration, prev && prev.duration)),
+      one ? tile(t('Average length'), fmtDuration(sum.duration / sum.count))
+        : tile(t('Frequencies'), num(sum.frequencies), sum.new ? h('small', t('{n} heard for the first time', { n: num(sum.new) })) : delta(sum.frequencies, prev && prev.frequencies)),
+      one ? tile(t('Last heard'), fmtAgo(top.last))
+        : link({ sel: top.key }, { class: 'kpi clickable', title: t('Show statistics for this frequency') }, h('span', t('Busiest')),
+          h('b', top.freq_hz ? fmtChannel(top.freq_hz) : t('Manual recording')), h('small', top.name || (top.freq_hz ? 'MHz' : ''))),
+      tile(t('Average quality'), Math.round(sum.quality), h('small', t('out of 100'))));
+
+    const inTime = measure === 'time';
+    const unitTitle = { hour: t('Hour by hour'), day: t('Day by day'), week: t('Week by week') }[s.unit];
+    const label = (key) => (s.unit === 'hour' ? fmtHour(+key.slice(11), true) : fmtDay(key, { day: 'numeric', month: 'short' }));
+    const when = (key) => (s.unit === 'hour' ? `${fmtDay(key)}, ${fmtHour(+key.slice(11))}` : s.unit === 'week' ? t('Week from {day}', { day: fmtDay(key) }) : fmtDay(key));
+    const timeline = h('section.card',
+      h('div.card-head', h('h2', unitTitle), s.unit === 'day' ? h('span.faint.small.wide-only', t('Click a day to look at its hours')) : null,
+        seg([['count', t('Recordings')], ['time', t('Time on air')]], measure, (v) => { measure = v; draw(); })),
+      columns(s.timeline.map(([key, n, dur]) => ({ label: label(key), value: inTime ? dur / 60 : n,
+        tip: [inTime ? fmtDuration(dur) : t('Recordings: {n}', { n: num(n) }), when(key), inTime ? t('Recordings: {n}', { n: num(n) }) : fmtDuration(dur)] })), {
+        name: unitTitle, format: inTime ? (v) => t('{n} min', { n: num(+v.toFixed(1)) }) : num,
+        onPick: s.unit === 'day' ? (i) => go({ day: s.timeline[i][0] }) : undefined }));
+
+    const weekdays = [t('Mon'), t('Tue'), t('Wed'), t('Thu'), t('Fri'), t('Sat'), t('Sun')];
+    const best = s.heat && busiestHour(s.heat);
+    const heat = s.heat && s.timeline.length > 1 ? h('section.card',
+      h('div.card-head', h('h2', t('Hours of the week')),
+        h('span.heat-key.small.muted', t('quiet'), [0.14, 0.4, 0.7, 1].map((o) => h('span.cell', h('i', { style: { opacity: o } }))), t('busy'))),
+      weekHeat(s.heat, weekdays, { name: t('Hours of the week') }),
+      best ? h('div.small.muted', t('Most happens on {day} {from}–{to}.', { day: weekdays[best[0]], from: fmtHour(best[1]), to: fmtHour((best[1] + 1) % 24) })) : null) : null;
+    const bands = !one && s.bands.length > 1 ? h('section.card',
+      h('div.card-head', h('h2', t('Bands'))),
+      h('div.col.share-list', s.bands.slice(0, 8).map((b) => link({ sel: b.key }, { class: 'share', title: t('Show statistics for this band') },
+        h('span.row', h('span.grow', t(b.label)), h('span.mono', num(b.count))),
+        h('span.share-bar', h('i', { style: { width: `${Math.max(1, 100 * b.count / s.bands[0].count)}%` } })))))) : null;
+    mount(body, head, tiles, timeline, heat && bands ? h('div.grid.heat-bands', heat, bands) : heat || bands, one ? null : freqTable(s));
+  }
+
+  // -- the table of frequencies ----------------------------------------------------------------------------------
+  let freqQ = '', onlyNew = false, showAll = false;
+  function freqTable(s) {
+    const host = h('div.col', { style: { gap: '10px' } });
+    const hasPrev = !!s.summary.prev;
+    const cols = {
+      freq: [t('Frequency'), (f) => f.freq_hz, 1], count: [t('Recordings'), (f) => f.count, -1], change: [t('Change'), (f) => (f.prev ? f.count / f.prev : f.new ? 1e9 : 1e8), -1],
+      time: [t('Time on air'), (f) => f.duration, -1], quality: [t('Quality'), (f) => f.quality, -1], last: [t('Last heard'), (f) => new Date(f.last).getTime(), -1],
+    };
+    const labelOf = (f) => (f.freq_hz ? fmtChannel(f.freq_hz) : t('Manual recording'));
+    const changeOf = (f) => {
+      if (f.new) return h('span.chip.accent', t('new'));
+      const c = change(f.count, f.prev);
+      return c === null ? h('span.faint', '–') : h('span.muted', c ? `${c > 0 ? '+' : '−'}${num(Math.abs(c))}%` : '0%');
+    };
+    const render = () => {
+      const q = freqQ.trim().toLowerCase();
+      const [, value] = cols[sort.key === 'change' && !hasPrev ? 'count' : sort.key];
+      const rows = s.frequencies.filter((f) => (!onlyNew || f.new) && (!q || `${labelOf(f)} ${f.name || ''}`.toLowerCase().includes(q)))
+        .sort((a, b) => (value(a) - value(b)) * sort.dir || b.count - a.count);
+      const most = Math.max(1, ...s.frequencies.map((f) => f.count));
+      const visible = showAll || q ? rows : rows.slice(0, 50);
+      const th = (key, cls = '') => {
+        const on = sort.key === key;
+        return h('th', { class: cls, 'aria-sort': on ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none' },
+          h('button.sort', { class: on ? 'on' : '', title: t('Sort by {col}', { col: cols[key][0] }), onclick: () => { sort = on ? { key, dir: -sort.dir } : { key, dir: cols[key][2] }; render(); } },
+            cols[key][0], h('span.arrow', on ? (sort.dir === 1 ? '▲' : '▼') : '↕')));
+      };
+      mount(host, visible.length ? h('div.table-wrap', h('table.freqs',
+        h('thead', h('tr', th('freq'), th('count'), hasPrev ? th('change', 'wide-only') : null, th('time', 'wide-only'), th('quality', 'wide-only'), th('last'), h('th', ''))),
+        h('tbody', visible.map((f) => h('tr.pick', { onclick: () => go({ sel: f.key }) },
+          h('td', link({ sel: f.key }, { class: 'mono' }, labelOf(f)), f.name ? h('div.small.muted', f.name) : null),
+          h('td', h('div.count', h('span.mono', num(f.count)), h('span.share-bar', h('i', { style: { width: `${Math.max(1, 100 * f.count / most)}%` } })))),
+          hasPrev ? h('td.small.wide-only', changeOf(f)) : null,
+          h('td.mono.wide-only', fmtDuration(f.duration)),
+          h('td.wide-only', qualityBadge(f.quality)),
+          h('td.small.muted', fmtAgo(f.last)),
+          h('td', h('div.actions', h('button.ghost.small', { title: t('Open its recordings'), 'aria-label': t('Open its recordings'), onclick: (e) => { e.stopPropagation(); toRecordings(f.key); } },
+            icon('library'), h('span.wide-only', t('Recordings')))))))))) : h('div.empty', t('Nothing matches these filters.')),
+      rows.length > visible.length ? h('div.row', { style: { justifyContent: 'center' } },
+        h('button.ghost', { onclick: () => { showAll = true; render(); } }, t('Show all {n}', { n: num(rows.length) }))) : null);
+    };
+    if (!s.summary.new) onlyNew = false;
+    render();
+    return h('section.card', h('div.card-head.wrap', h('h2', t('Frequencies')),
+      s.summary.new ? seg([['', t('All')], ['new', t('New: {n}', { n: num(s.summary.new) })]], onlyNew ? 'new' : '', (v) => { onlyNew = !!v; render(); }) : null,
+      h('input', { type: 'search', placeholder: t('Filter…'), value: freqQ, style: { width: 'min(220px, 100%)' }, oninput: (e) => { freqQ = e.target.value; render(); } })), host);
   }
 
   async function load() {
+    const mine = ++asked;
+    body.classList.add('stale');        // the previous figures stay, dimmed, until the new ones are here
     let s;
-    try {
-      const params = { utc: utc ? 1 : '' };
-      if (selectedFilter) params.sel = [selectedFilter];
-      s = await api.get('/api/library/stats' + qs(params));
-    } catch (e) { errorToast(e); return; }
-    const sum = s.summary;
-    if (!sum.count) {
-      mount(body, h('div.card', h('div.empty', selectedFilter
-        ? t('No recordings match this filter.')
-        : t('No recordings yet - statistics appear once something has been recorded.'))));
-      return;
-    }
-    const days = s.per_day.slice(-45);
-    const weekdays = [t('Mon'), t('Tue'), t('Wed'), t('Thu'), t('Fri'), t('Sat'), t('Sun')];
-    let freqQ = '';
-    let showAllFreqs = false;
-    const freqTableHost = h('div.col', { style: { gap: '10px' } });
-    const renderFreqTable = () => {
-      const q = freqQ.trim().toLowerCase();
-      const fHz = (f) => (f.freq_hz !== undefined ? f.freq_hz : f.freq_khz * 1000);
-      const fKey = (f) => f.key || `freq:${f.freq_khz}`;
-      const rows = q
-        ? s.frequencies.filter((f) => `${fHz(f) ? fmtChannel(fHz(f)) : t('Manual recording')} ${f.name || ''}`.toLowerCase().includes(q))
-        : s.frequencies;
-      const limit = showAllFreqs || q ? rows.length : 100;
-      const visible = rows.slice(0, limit);
-      mount(freqTableHost,
-        visible.length
-          ? h('div.table-wrap', h('table',
-            h('thead', h('tr', h('th', t('MHz')), h('th', t('Name')), h('th.num', t('Count')), h('th', t('Quality')), h('th', t('Total time')), h('th', t('Last heard')), h('th', ''))),
-            h('tbody', visible.map((f) => h('tr', {
-              style: { cursor: 'pointer' },
-              onclick: () => { sessionStorage.setItem('openFreq', fKey(f)); location.hash = '#/recordings'; },
-            },
-            h('td.mono', fHz(f) ? fmtChannel(fHz(f)) : t('Manual recording')),
-            h('td', f.name || h('span.faint', '–')),
-            h('td.num', f.count.toLocaleString()),
-            h('td', qualityBadge(f.quality)),
-            h('td.mono', fmtDuration(f.duration)),
-            h('td.small.muted', fmtAgo(f.last)),
-            h('td', h('div.actions', selectedFilter === fKey(f) ? null : h('button.icon.ghost', {
-              title: t('Show statistics for this frequency'),
-              onclick: (e) => { e.stopPropagation(); selectedFilter = fKey(f); renderFilter(); load(); },
-            }, icon('stats')))))))))
-          : h('div.empty', t('Nothing matches these filters.')),
-        rows.length > limit
-          ? h('div.row', { style: { justifyContent: 'center' } },
-            h('button.ghost', { onclick: () => { showAllFreqs = true; renderFreqTable(); } }, t('Show all {n}', { n: rows.length.toLocaleString() })))
-          : null);
-    };
-    renderFreqTable();
-    mount(body,
-      h('div.kpis',
-        h('div.kpi', h('span', t('Recordings')), h('b', sum.count.toLocaleString())),
-        h('div.kpi', h('span', t('Total time')), h('b', fmtDuration(sum.duration))),
-        h('div.kpi', h('span', t('Frequencies')), h('b', sum.frequencies.toLocaleString())),
-        h('div.kpi', h('span', t('Average quality')), h('b', Math.round(sum.quality))),
-        h('div.kpi', h('span', t('Busiest')), h('b', (sum.busiest_hz || sum.busiest) ? fmtChannel(sum.busiest_hz ?? sum.busiest * 1000) : '–'), h('small', 'MHz')),
-        h('div.kpi', h('span', t('Date range')), h('b', { style: { fontSize: '14px' } }, `${fmtDate(sum.from)} – ${fmtDate(sum.to)}`))),
-      h('div.grid.two',
-        bars(s.per_hour.map(([, c]) => c), s.per_hour.map(([hr]) => fmtHour(hr, true)), t('By hour of day')),
-        bars(s.per_weekday, weekdays, t('By day of week'))),
-      days.length > 1 ? bars(days.map(([, c]) => c), days.map(([d]) => d.slice(5)), t('Per day (last {n} days)', { n: days.length })) : null,
-      h('section.card',
-        h('div.card-head', h('h2', t('Frequencies')),
-          s.frequencies.length > 15
-            ? h('input', { type: 'search', placeholder: t('Filter…'), style: { width: 'min(220px, 100%)' }, oninput: (e) => { freqQ = e.target.value; renderFreqTable(); } })
-            : null,
-          h('span.faint.small', t('Click a row to open its recordings'))),
-        freqTableHost));
+    try { s = await api.get('/api/library/stats' + qs({ utc: utc ? 1 : '', sel: at.sel ? [at.sel] : [], days: at.day ? '' : days || '', day: at.day })); }
+    catch (e) { if (mine === asked) { body.classList.remove('stale'); errorToast(e); } return; }
+    if (mine !== asked) return;
+    const firstTime = !last;
+    last = s;
+    body.classList.remove('stale');
+    draw();
+    if (firstTime && scrolls.has(hashOf(at))) { page.scrollTop = scrolls.get(hashOf(at)); scrolls.delete(hashOf(at)); }
   }
-  api.get('/api/library/facets').then((f) => { facets = f; renderFilter(); }).catch(() => {});
+  renderFilter();
+  api.get('/api/library/facets').then((f) => { facets = f; renderFilter(); if (last) draw(); }).catch(() => {});
   load();
   return {};
 }

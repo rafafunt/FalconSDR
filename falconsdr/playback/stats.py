@@ -1,108 +1,143 @@
-"""Computes statistics over the recording collection (Statistics page)."""
+"""Statistics over the recording collection (Statistics page).
+
+One pass over the recordings with short breaks: with 130 000 of them the former several passes kept the interpreter
+busy for 1.5 s, and the scan thread lost received blocks meanwhile."""
 from __future__ import annotations
 
-from collections import Counter, defaultdict
-from dataclasses import dataclass
-from datetime import datetime
-from typing import Dict, List, Optional
+import time
+from datetime import date, datetime, timedelta, timezone
+from typing import Iterable, Iterator, TypeVar
 
-from falconsdr.i18n import tr
-from falconsdr.playback.models import MANUAL_FREQ_KHZ, Recording
+from falconsdr.playback.models import Recording
 
-
-@dataclass
-class FrequencyStat:
-    freq_khz: int
-    count: int
-    avg_quality: float
-    total_duration_sec: float
-    last_heard: datetime
-    freq_hz: int = 0
-
-    def __post_init__(self) -> None:
-        if not self.freq_hz and self.freq_khz:
-            self.freq_hz = self.freq_khz * 1000
-        elif self.freq_hz and not self.freq_khz:
-            self.freq_khz = round(self.freq_hz / 1000)
-
-    @property
-    def freq_mhz(self) -> float:
-        return self.freq_hz / 1_000_000.0
-
-    @property
-    def label(self) -> str:
-        from falconsdr.playback.organizer import format_freq_label
-        return format_freq_label(self.freq_hz)
+T = TypeVar("T")
+_BREAK_EVERY = 2000
+_BREAK_S = 0.004
+_MAX_DAY_BARS = 100          # more days than this are shown by week
 
 
-def frequency_stats(recordings: List[Recording], use_utc: bool = False) -> List[FrequencyStat]:
-    by_freq: Dict[int, List[Recording]] = defaultdict(list)
-    for rec in recordings:
-        by_freq[rec.freq_hz].append(rec)
-
-    result = []
-    for freq_hz, recs in by_freq.items():
-        qualities = [r.quality_score for r in recs if r.quality and r.quality.readable]
-        avg_q = sum(qualities) / len(qualities) if qualities else 0.0
-        total_dur = sum(r.duration_sec for r in recs)
-        last_heard = max((r.dt_utc if use_utc else r.dt_local) for r in recs)
-        result.append(FrequencyStat(round(freq_hz / 1000), len(recs), avg_q, total_dur, last_heard, freq_hz=freq_hz))
-
-    result.sort(key=lambda s: s.count, reverse=True)
-    return result
+def with_breaks(items: Iterable[T]) -> Iterator[T]:
+    """Lets other threads (the scan loop) run now and then during a long loop."""
+    for i, item in enumerate(items, 1):
+        yield item
+        if not i % _BREAK_EVERY:
+            time.sleep(_BREAK_S)
 
 
-def counts_per_day(recordings: List[Recording], use_utc: bool = False) -> List[tuple[str, int]]:
-    counter: Counter[str] = Counter(
-        (r.dt_utc if use_utc else r.dt_local).strftime("%Y-%m-%d") for r in recordings
-    )
-    return sorted(counter.items())
+def _ts(naive: datetime, utc: bool) -> float:
+    return (naive.replace(tzinfo=timezone.utc) if utc else naive).timestamp()
 
 
-def counts_per_hour(recordings: List[Recording], use_utc: bool = False) -> List[tuple[int, int]]:
-    counter: Counter[int] = Counter((r.dt_utc if use_utc else r.dt_local).hour for r in recordings)
-    return [(h, counter.get(h, 0)) for h in range(24)]
+def overview(recordings: list[Recording], *, days: int = 0, day: str = "", utc: bool = False, library_since: float | None = None,
+             now: float | None = None) -> dict:
+    """``recordings``: everything in the chosen scope, of any time - the period before and "heard for the first time" need it.
+    ``days``: 1 = the last 24 hours, n = today and the n-1 days before, 0 = everything; ``day`` ("2026-12-26") wins over it.
+    ``library_since``: the oldest recording of all, so "new" and the comparison appear only when there was a time before."""
+    now = time.time() if now is None else now
+    now_dt = datetime.fromtimestamp(now, timezone.utc).replace(tzinfo=None) if utc else datetime.fromtimestamp(now)
+    until = now + 1
+    if day:
+        start = datetime.combine(date.fromisoformat(day), datetime.min.time())
+        since, until = _ts(start, utc), min(until, _ts(start + timedelta(days=1), utc))
+        length = 86400.0
+    elif days == 1:
+        since = _ts(now_dt.replace(minute=0, second=0, microsecond=0), utc) - 23 * 3600
+        length = 86400.0
+    elif days > 1:
+        since = _ts(datetime.combine(now_dt.date() - timedelta(days=days - 1), datetime.min.time()), utc)
+        length = days * 86400.0
+    else:
+        since = length = None
+    # The same stretch of time before: a day that has only begun is compared with the same part of the earlier one.
+    before = (since - length, until - length) if since is not None and library_since is not None and library_since <= since - length else None
 
+    hourly = bool(day) or days == 1
+    slots: dict[object, list[float]] = {}
+    heat = [[0] * 24 for _ in range(7)]
+    freqs: dict[int, dict] = {}
+    first: dict[int, float] = {}
+    prev: dict[int, list[float]] = {}
+    first_dt = last_dt = None
+    q_sum = q_n = 0.0
+    for r in with_breaks(recordings):
+        ts, hz = r.dt_utc.timestamp(), r.freq_hz
+        if ts < first.get(hz, float("inf")):
+            first[hz] = ts
+        if ts >= until:
+            continue
+        dur = r.quality.duration_sec if r.quality is not None else 0.0
+        if since is not None and ts < since:
+            if before is not None and before[0] <= ts < before[1]:
+                p = prev.setdefault(hz, [0, 0.0])
+                p[0] += 1
+                p[1] += dur
+            continue
+        dt = r.dt_utc if utc else r.dt_local
+        if first_dt is None or dt < first_dt:
+            first_dt = dt
+        if last_dt is None or dt > last_dt:
+            last_dt = dt
+        heat[dt.weekday()][dt.hour] += 1
+        slot = slots.setdefault((dt.toordinal(), dt.hour) if hourly else dt.toordinal(), [0, 0.0])
+        slot[0] += 1
+        slot[1] += dur
+        f = freqs.get(hz)
+        if f is None:
+            f = freqs[hz] = {"count": 0, "duration": 0.0, "last": dt, "q": 0.0, "qn": 0}
+        f["count"] += 1
+        f["duration"] += dur
+        if dt > f["last"]:
+            f["last"] = dt
+        if r.quality is not None and r.quality.readable:
+            f["q"] += r.quality.quality_score
+            f["qn"] += 1
+            q_sum += r.quality.quality_score
+            q_n += 1
 
-def _weekday_labels() -> list[str]:
-    # A function, not a constant: tr() must run after the language is set.
-    return [tr("Mon"), tr("Tue"), tr("Wed"), tr("Thu"), tr("Fri"), tr("Sat"), tr("Sun")]
+    unit, timeline = "hour", []
+    from_day = to_day = None
+    if hourly:
+        t = since
+        while t < (since + 86400 if day else until):
+            d = datetime.fromtimestamp(t, timezone.utc) if utc else datetime.fromtimestamp(t)
+            timeline.append([f"{d:%Y-%m-%dT%H}", *slots.get((d.toordinal(), d.hour), (0, 0.0))])
+            t += 3600
+    elif first_dt is not None:
+        from_day = first_dt.toordinal() if since is None else (now_dt.date() - timedelta(days=days - 1)).toordinal()
+        to_day = max(now_dt.toordinal(), last_dt.toordinal())
+        unit = "day" if to_day - from_day < _MAX_DAY_BARS else "week"
+        step = 1 if unit == "day" else 7
+        for o in range(from_day if step == 1 else from_day - date.fromordinal(from_day).weekday(), to_day + 1, step):
+            group = [slots.get(o + i, (0, 0.0)) for i in range(step)]
+            timeline.append([date.fromordinal(o).isoformat(), sum(g[0] for g in group), sum(g[1] for g in group)])
 
+    # How many times each hour of the week occurred: 30 days have five of some weekdays and four of others.
+    hours = [[0] * 24 for _ in range(7)]
+    if from_day is not None:
+        for o in range(from_day, to_day + 1):
+            row = hours[date.fromordinal(o).weekday()]
+            for hour in range(24 if o < now_dt.toordinal() else now_dt.hour + 1):
+                row[hour] += 1
 
-def counts_per_weekday(recordings: List[Recording], use_utc: bool = False) -> List[tuple[str, int]]:
-    """Mon..Sun, always in that order and always all 7 present (0 where
-    nothing was heard) - for spotting e.g. "this one's only active on
-    weekdays" at a glance, same idea as counts_per_hour."""
-    labels = _weekday_labels()
-    counter: Counter[int] = Counter((r.dt_utc if use_utc else r.dt_local).weekday() for r in recordings)
-    return [(labels[d], counter.get(d, 0)) for d in range(7)]
-
-
-@dataclass
-class Summary:
-    total_count: int
-    total_duration_sec: float
-    date_from: Optional[datetime]
-    date_to: Optional[datetime]
-    avg_quality: float
-    busiest_freq: Optional[FrequencyStat]
-    unique_frequencies: int
-
-
-def summarize(recordings: List[Recording], use_utc: bool = False, freq_st: Optional[List[FrequencyStat]] = None) -> Summary:
-    if not recordings:
-        return Summary(0, 0.0, None, None, 0.0, None, 0)
-
-    qualities = [r.quality_score for r in recordings if r.quality and r.quality.readable]
-    if freq_st is None:
-        freq_st = frequency_stats(recordings, use_utc=use_utc)
-    times = [(r.dt_utc if use_utc else r.dt_local) for r in recordings]
-    return Summary(
-        total_count=len(recordings),
-        total_duration_sec=sum(r.duration_sec for r in recordings),
-        date_from=min(times),
-        date_to=max(times),
-        avg_quality=sum(qualities) / len(qualities) if qualities else 0.0,
-        busiest_freq=freq_st[0] if freq_st else None,
-        unique_frequencies=len(freq_st),
-    )
+    known = since is not None and library_since is not None and library_since < since
+    frequencies = sorted((
+        {"freq_hz": hz, "count": f["count"], "prev": int(prev.get(hz, (0,))[0]) if before else None, "new": known and first[hz] >= since,
+         "quality": round(f["q"] / f["qn"], 1) if f["qn"] else 0.0, "duration": f["duration"], "last": f["last"].isoformat()}
+        for hz, f in freqs.items()), key=lambda f: -f["count"])
+    return {
+        "summary": {
+            "count": sum(f["count"] for f in frequencies),
+            "duration": sum(f["duration"] for f in frequencies),
+            "from": first_dt.isoformat() if first_dt else None,
+            "to": last_dt.isoformat() if last_dt else None,
+            "quality": round(q_sum / q_n, 1) if q_n else 0.0,
+            "frequencies": len(frequencies),
+            "new": sum(f["new"] for f in frequencies),
+            "busiest_hz": frequencies[0]["freq_hz"] if frequencies else None,
+            "prev": {"count": int(sum(p[0] for p in prev.values())), "duration": sum(p[1] for p in prev.values()), "frequencies": len(prev)} if before else None,
+        },
+        "unit": unit,
+        "timeline": timeline,
+        "heat": None if hourly else [[[n, hours[w][hr]] for hr, n in enumerate(row)] for w, row in enumerate(heat)],
+        "frequencies": frequencies,
+    }

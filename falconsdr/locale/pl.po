@@ -747,12 +747,6 @@ msgstr "śr. jakość"
 msgid "Recordings"
 msgstr "Nagrania"
 
-msgid "Total time"
-msgstr "Łączny czas"
-
-msgid "Date range"
-msgstr "Zakres dat"
-
 msgid "Avg. quality"
 msgstr "Śr. jakość"
 
@@ -764,9 +758,6 @@ msgstr "Podsumowanie"
 
 msgid "Frequency"
 msgstr "Częstotliwość"
-
-msgid "Count"
-msgstr "Liczba"
 
 msgid "Last heard"
 msgstr "Ostatnio słyszana"
@@ -788,9 +779,6 @@ msgstr "Odznacz wybraną częstotliwość i wróć do statystyk całej bibliotek
 
 msgid "By hour of day (local time)"
 msgstr "Wg godziny doby (czas lokalny)"
-
-msgid "By day of week"
-msgstr "Wg dnia tygodnia"
 
 msgid "{count} recordings • avg. quality {quality:.0f}/100 • {minutes:.1f} min total • last heard {last_heard}"
 msgstr "{count} nagrań • śr. jakość {quality:.0f}/100 • łącznie {minutes:.1f} min • ostatnio słyszana {last_heard}"
@@ -1572,12 +1560,6 @@ msgstr "Średnia jakość"
 
 msgid "By hour of day"
 msgstr "Wg godziny"
-
-msgid "Per day (last {n} days)"
-msgstr "Dziennie (ostatnie {n} dni)"
-
-msgid "Click a row to open its recordings"
-msgstr "Kliknij wiersz, aby otworzyć nagrania"
 
 msgid "MHz"
 msgstr "MHz"
@@ -3251,9 +3233,6 @@ msgstr "Głos"
 msgid "Overview"
 msgstr "Przegląd"
 
-msgid "Everything stored"
-msgstr "Wszystko, co zapisano"
-
 msgid "last {when}"
 msgstr "ostatnio {when}"
 
@@ -3900,18 +3879,6 @@ msgstr "przesterowanie {pct}%"
 msgid "Filter statistics"
 msgstr "Filtruj statystyki"
 
-msgid "Scope:"
-msgstr "Zakres:"
-
-msgid "Show all"
-msgstr "Pokaż wszystko"
-
-msgid "Open recordings"
-msgstr "Otwórz nagrania"
-
-msgid "No recordings match this filter."
-msgstr "Żadne nagrania nie pasują do tego filtra."
-
 msgid "Show statistics for this frequency"
 msgstr "Pokaż statystyki dla tej częstotliwości"
 
@@ -3962,9 +3929,6 @@ msgstr "Domyślne sterownika"
 
 msgid "Show all {n}"
 msgstr "Pokaż wszystkie ({n})"
-
-msgid "Top {n} frequencies"
-msgstr "Najczęstsze częstotliwości (top {n})"
 
 msgid "Refresh devices"
 msgstr "Odśwież listę urządzeń"
@@ -5696,3 +5660,96 @@ msgstr "{freq} MHz: nagranie osiągnęło 4 GB - dalej nagrywam do nowego pliku.
 
 msgid "less than 1 GB free"
 msgstr "wolne mniej niż 1 GB"
+
+msgid "24 h"
+msgstr "24 h"
+
+msgid "30 days"
+msgstr "30 dni"
+
+msgid "7 days"
+msgstr "7 dni"
+
+msgid "90 days"
+msgstr "90 dni"
+
+msgid "All days"
+msgstr "Wszystkie dni"
+
+msgid "Average length"
+msgstr "Średnia długość"
+
+msgid "Change"
+msgstr "Zmiana"
+
+msgid "Click a day to look at its hours"
+msgstr "Kliknij dzień, żeby zobaczyć jego godziny"
+
+msgid "Day by day"
+msgstr "Dzień po dniu"
+
+msgid "Hour by hour"
+msgstr "Godzina po godzinie"
+
+msgid "Hours of the week"
+msgstr "Godziny tygodnia"
+
+msgid "Most happens on {day} {from}–{to}."
+msgstr "Najwięcej dzieje się: {day} {from}–{to}."
+
+msgid "New: {n}"
+msgstr "Nowe: {n}"
+
+msgid "Nothing was recorded in this period."
+msgstr "W tym okresie nic nie nagrano."
+
+msgid "Open its recordings"
+msgstr "Otwórz jej nagrania"
+
+msgid "Recordings: {n}"
+msgstr "Nagrania: {n}"
+
+msgid "Show statistics for this band"
+msgstr "Pokaż statystyki tego pasma"
+
+msgid "Time on air"
+msgstr "Czas w eterze"
+
+msgid "Week by week"
+msgstr "Tydzień po tygodniu"
+
+msgid "Week from {day}"
+msgstr "Tydzień od: {day}"
+
+msgid "as in the period before"
+msgstr "jak w poprzednim okresie"
+
+msgid "busy"
+msgstr "dużo"
+
+msgid "new"
+msgstr "nowa"
+
+msgid "nothing in the period before"
+msgstr "w poprzednim okresie nic"
+
+msgid "out of 100"
+msgstr "na 100"
+
+msgid "quiet"
+msgstr "cisza"
+
+msgid "{n} heard for the first time"
+msgstr "po raz pierwszy: {n}"
+
+msgid "{n} in total"
+msgstr "łącznie {n}"
+
+msgid "{n} min"
+msgstr "{n} min"
+
+msgid "{n} on average"
+msgstr "średnio {n}"
+
+msgid "{n}% vs the period before"
+msgstr "{n}% wobec poprzedniego okresu"

@@ -75,7 +75,8 @@ headless receiver you listen to from any phone or PC on your network.
   download.
 - Flight replay for aviation recordings: one click opens FlightRadar24 or
   ADS-B Exchange at the moment of the recording around your location.
-- Statistics: busiest frequencies, activity by hour, weekday and day.
+- Statistics for a day, week, month or everything: busiest frequencies and bands, the hours of the
+  week, what was heard for the first time, and a page of its own for every frequency.
 - Optional speech-to-text with [Whisper](https://github.com/SYSTRAN/faster-whisper),
   installed from the app; it can run on a faster computer than the one
   scanning ([what it needs](#transcription-needs-more-than-scanning)).

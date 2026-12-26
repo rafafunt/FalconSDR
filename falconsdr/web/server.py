@@ -671,7 +671,8 @@ def make_handler(app: App):
             self._json(lib.facets())
 
         def stats(self, query: dict) -> None:
-            self._json(lib.stats(sel=query.get("sel", []), utc=_qs(query, "utc") == "1"))
+            self._json(lib.stats(sel=query.get("sel", []), utc=_qs(query, "utc") == "1", days=max(0, min(int(_qs(query, "days", 0) or 0), 3660)),
+                                 day=str(_qs(query, "day", "") or "")))
 
         def dirs(self, query: dict) -> None:
             self._json(list_dirs(str(_qs(query, "path", ""))))
