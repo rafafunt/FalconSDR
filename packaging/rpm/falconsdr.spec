@@ -1,7 +1,7 @@
 Name:           falconsdr
 Version:        1.10.1
 Release:        1%{?dist}
-Summary:        Wideband SDR ATC/radio scanner (self-contained build)
+Summary:        Wideband SDR radio scanner (self-contained build)
 License:        GPL-3.0-or-later
 URL:            https://github.com/rafafunt/FalconSDR
 Source0:        https://github.com/rafafunt/FalconSDR/archive/refs/tags/v%{version}.tar.gz
@@ -28,7 +28,7 @@ Requires:       /usr/bin/udevadm
 Requires(post): /usr/bin/udevadm
 
 %description
-Scans a radio band (default: airband 118-136 MHz) and records audio only
+Scans the radio bands you choose and records audio only
 for transmissions the scanner actually stops on. Recordings are searchable,
 scored for speech and can be transcribed; decoders for ACARS, APRS, VDL2,
 rtl_433 sensors and wM-Bus meters, notifications with the recording attached

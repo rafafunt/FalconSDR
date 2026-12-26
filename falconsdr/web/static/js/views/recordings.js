@@ -7,6 +7,7 @@ import {
 } from '../core.js';
 import { liveAudio, makeLoudnessChain } from '../live-audio.js';
 import { S, cfg, on, patchConfig, saveChannels } from '../state.js';
+import { modulationAt } from './bands.js';
 
 const PAGE = 120;
 // Kept across visits to the tab.
@@ -596,14 +597,14 @@ export function recordingsView(root) {
     const existing = channels.find((c) => c.freq_hz === hz);
     const folders = [...new Set([...cfg().channel_folders, ...channels.map((c) => c.folder).filter(Boolean)])];
     const v = await formDialog(t('Save {f} MHz', { f: fmtChannel(hz) }), [
-      { key: 'name', label: t('Name'), value: existing ? existing.name : '', placeholder: t('e.g. Downtown Tower') },
+      { key: 'name', label: t('Name'), value: existing ? existing.name : '', placeholder: t('e.g. City repeater') },
       { key: 'folder', label: t('Folder'), type: 'select', value: existing ? existing.folder : '', options: [['', t('(no folder)')], ...folders.map((f) => [f, f])] },
       { key: 'newFolder', label: t('New folder'), hint: t('Optional - a name typed here is used instead of the folder above.') },
     ]);
     if (!v) return;
     const folder = v.newFolder.trim() || v.folder;
     if (existing) Object.assign(existing, { name: v.name.trim(), folder });
-    else channels.push({ freq_hz: hz, name: v.name.trim(), modulation: 'AM', enabled: true, folder, weight: 0 });
+    else channels.push({ freq_hz: hz, name: v.name.trim(), modulation: modulationAt(hz), enabled: true, folder, weight: 0 });
     if (folder && !cfg().channel_folders.includes(folder)) patchConfig({ channel_folders: [...cfg().channel_folders, folder] });
     await saveChannels(channels);
     toast(t('Saved to the Memory List'), 'good');

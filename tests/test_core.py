@@ -98,7 +98,7 @@ class ConfigTest(unittest.TestCase):
                                                       "location": {"home_lat": None}}))
         cfg = AppConfig.load()
         self.assertEqual((len(cfg.bands), cfg.timing, cfg.recording.output_dir, cfg.trigger_level_dbfs, cfg.problem),
-                         (1, AppConfig().timing, config_mod.DEFAULT_RECORDINGS_DIR, -41.0, ""))
+                         (0, AppConfig().timing, config_mod.DEFAULT_RECORDINGS_DIR, -41.0, ""))
 
     def test_concurrent_saves_do_not_corrupt_the_file(self) -> None:
         target = Path(tempfile.mkdtemp(dir=_HOME)) / "x.json"
@@ -2610,11 +2610,13 @@ class AntennaRangeTest(unittest.TestCase):
 
     def test_controller_puts_the_uncovered_list_in_the_live_status(self) -> None:
         from falconsdr.controller import Controller
+        from falconsdr.config import VfoRangeConfig
         cfg = AppConfig()
+        cfg.bands = [VfoRangeConfig(start_hz=118_000_000, stop_hz=136_000_000)]
         ctl = Controller(cfg)
         self.assertEqual(ctl.live()["uncovered"], [])
         cfg.device.range_start_hz, cfg.device.range_stop_hz = 430_000_000, 440_000_000
-        self.assertTrue(ctl.live()["uncovered"])  # the default 118-136 MHz band is outside the 70 cm antenna
+        self.assertTrue(ctl.live()["uncovered"])  # the 118-136 MHz band is outside the 70 cm antenna
 
 
 class ScheduleTest(unittest.TestCase):

@@ -169,8 +169,8 @@ Recommends: ffmpeg
 Conflicts: smartscanatc
 Replaces: smartscanatc
 Maintainer: rafafunt <rafafunt@gmail.com>
-Description: Wideband SDR ATC/radio scanner (self-contained build)
- Scans a radio band (default: airband 118-136 MHz) and records audio only
+Description: Wideband SDR radio scanner (self-contained build)
+ Scans the radio bands you choose and records audio only
  for transmissions the scanner actually stops on. Recordings are searchable,
  scored for speech and can be transcribed; decoders for ACARS, APRS, VDL2,
  rtl_433 sensors and wM-Bus meters, notifications with the recording attached

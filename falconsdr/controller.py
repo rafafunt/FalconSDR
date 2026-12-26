@@ -671,7 +671,7 @@ class Controller:
             mod = Modulation(str(mod_str).upper())
         except ValueError:
             mod = Modulation.AM
-        if mod not in (Modulation.AM, Modulation.NFM, Modulation.WFM, Modulation.SSB, Modulation.USB, Modulation.LSB):
+        if mod not in (Modulation.AM, Modulation.NFM, Modulation.FM, Modulation.WFM, Modulation.SSB, Modulation.USB, Modulation.LSB):
             mod = Modulation.AM
         with self._lock:
             engines = list(self._engines)

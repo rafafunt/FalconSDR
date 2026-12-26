@@ -1,5 +1,5 @@
 pkgbase = falconsdr
-	pkgdesc = Wideband SDR ATC/radio scanner - records only the transmissions it stops on
+	pkgdesc = Wideband SDR radio scanner - records only the transmissions it stops on
 	pkgver = 0.9.0
 	pkgrel = 1
 	url = https://github.com/rafafunt/FalconSDR

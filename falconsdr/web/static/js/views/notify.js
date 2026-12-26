@@ -34,12 +34,12 @@ const EXAMPLE_URLS = () => new Set(TEMPLATE_EXAMPLES().map(([, e]) => e.url));
 
 // Rules to start from: a name for the list and the rule's title, the settings, and the field to fill in first.
 const TEMPLATES = () => [
-  [t('Speech on a chosen frequency, with the recording'), { source: 'recording', freqs: [121.5], speech_only: true, attach_audio: true, cooldown_s: 60 }, 'freqs'],
-  [t('Activity on chosen frequencies'), { source: 'recording', freqs: [121.5], speech_only: true, cooldown_s: 300 }, 'freqs'],
+  [t('Speech on a chosen frequency, with the recording'), { source: 'recording', freqs: [145.5], speech_only: true, attach_audio: true, cooldown_s: 60 }, 'freqs'],
+  [t('Activity on chosen frequencies'), { source: 'recording', freqs: [145.5], speech_only: true, cooldown_s: 300 }, 'freqs'],
   [t('Daily summary of what was heard'), { source: 'recording', speech_only: true, delivery: 'daily', importance: 'low' }, ''],
-  [t('Chosen words in a transcript'), { source: 'transcript', text_any: 'mayday, pan pan', attach_audio: true, importance: 'high', cooldown_s: 300 }, 'text_any'],
-  [t('Words in ACARS / VDL2 messages'), { source: 'message', addons: ['vdl2', 'acars'], text_any: 'MAYDAY, PAN PAN, FUEL', cooldown_s: 300 }, 'text_any'],
-  [t('A particular aircraft, station or device'), { source: 'message', addons: ['vdl2', 'acars'], who: '', cooldown_s: 3600 }, 'who'],
+  [t('Chosen words in a transcript'), { source: 'transcript', text_any: 'mayday, emergency', attach_audio: true, importance: 'high', cooldown_s: 300 }, 'text_any'],
+  [t('Chosen words in a decoded message'), { source: 'message', addons: [], text_any: 'mayday, emergency', cooldown_s: 300 }, 'text_any'],
+  [t('A particular sender or device'), { source: 'message', addons: [], who: '', cooldown_s: 3600 }, 'who'],
   [t('An APRS station within a distance'), { source: 'message', addons: ['aprs'], within_km: 50, cooldown_s: 3600 }, 'within_km'],
   [t('A callsign in CW, RTTY or PSK'), { source: 'message', addons: ['cw', 'rtty', 'psk'], text_any: '', cooldown_s: 300 }, 'text_any'],
   [t('A new SSTV picture'), { source: 'message', addons: ['sstv'], cooldown_s: 0 }, ''],
@@ -299,7 +299,7 @@ export function notifyCard(box) {
   function ruleEditor(r, set) {
     const text = (key, label, ph = '', width = '220px') => h('label.field', label, h('input', { value: r[key] ?? '', placeholder: ph, style: { width }, 'data-key': key, onchange: (e) => set(key, e.target.value) }));
     const num = (key, label, width = '110px') => h('label.field', label, h('input', { type: 'number', min: 0, step: 'any', value: r[key] || '', style: { width }, 'data-key': key, onchange: (e) => set(key, +e.target.value || 0) }));
-    const freqs = () => h('label.field', t('Frequencies (MHz)'), h('input', { value: (r.freqs || []).map(fmtMhz).join(', '), placeholder: t('any - or e.g. 121.5, 126.8'), style: { width: '220px' }, 'data-key': 'freqs',
+    const freqs = () => h('label.field', t('Frequencies (MHz)'), h('input', { value: (r.freqs || []).map(fmtMhz).join(', '), placeholder: t('any - or e.g. 145.5, 446.00625'), style: { width: '220px' }, 'data-key': 'freqs',
       onchange: (e) => { const list = [...e.target.value.matchAll(/\d+(?:[.,]\d+)?/g)].map((m) => +m[0].replace(',', '.')).filter((f) => f > 0); e.target.value = list.map(fmtMhz).join(', '); set('freqs', list); } }));
     const folder = () => (state.folders.length ? h('label.field', t('or a Memory List folder'), select([['', t('(none)')], ...state.folders.map((f) => [f, f])], r.folder || '', (v) => set('folder', v), { style: { width: 'auto' } })) : null);
 
@@ -313,11 +313,11 @@ export function notifyCard(box) {
         h('label.row', { style: { gap: '6px', alignItems: 'center' } }, h('span.small', t('Length')),
           select(DURATIONS(), String(r.min_duration_s || 0), (v) => set('min_duration_s', +v), { style: { width: 'auto' } }))));
     } else if (r.source === 'transcript') {
-      when.push(rowOf(text('text_any', t('Contains any of'), 'mayday, pan pan'), freqs(), folder()));
+      when.push(rowOf(text('text_any', t('Contains any of'), 'mayday, emergency'), freqs(), folder()));
     } else if (r.source === 'message') {
       when.push(h('div.row.wrap', { style: { gap: '6px' } }, h('span.small', t('From')), ...ADDONS().map(([id, name]) => h('button.small.day', { class: r.addons.includes(id) ? 'on' : '', 'aria-pressed': String(r.addons.includes(id)),
         onclick: () => set('addons', r.addons.includes(id) ? r.addons.filter((x) => x !== id) : [...r.addons, id], true) }, name)), h('span.faint.small', t('none selected = any'))));
-      when.push(rowOf(text('text_any', t('Contains any of'), 'MAYDAY, FUEL'), text('who', t('Aircraft, station or device'), 'SP-LWA, LO123, Nexus-T #7'),
+      when.push(rowOf(text('text_any', t('Contains any of'), 'mayday, emergency'), text('who', t('Sender or device'), 'SP9XYZ, Nexus-T #7'),
         text('label', t('ACARS label'), 'H1', '80px'), freqs(), num('within_km', t('Within (km)'))));
       when.push(h('div.row.wrap', { style: { gap: '8px', alignItems: 'center' } }, h('span.small', t('Sensor reading')),
         select([['', t('(any)')], ...metrics.map((m) => [m.key, `${t(m.label)}${m.unit ? ' (' + m.unit + ')' : ''}`])], r.metric, (v) => set('metric', v, true), { style: { width: 'auto' } }),
@@ -369,7 +369,7 @@ export function notifyCard(box) {
     }
     if ((r.delivery || 'now') === 'now' || r.source === 'system') {
       how.push(h('div.row.wrap', { style: { gap: '8px', alignItems: 'center' } }, h('span.small', t('At most once per')), select(COOLDOWNS(), String(r.cooldown_s), (v) => set('cooldown_s', +v), { style: { width: 'auto' } }),
-        h('span.faint.small', t('for the same aircraft, station, device or frequency; more matches in that time are counted in the next notice'))));
+        h('span.faint.small', t('for the same sender, device or frequency; more matches in that time are counted in the next notice'))));
     }
     how.push(h('div.row.wrap', { style: { gap: '8px', alignItems: 'center' } }, h('span.small', t('Importance')), seg(IMPORTANCE(), r.importance || 'normal', (v) => set('importance', v)),
       h('span.faint.small', t('Silent: no sound on the phone. Important: with sound even in quiet hours.'))));

@@ -48,7 +48,7 @@ headless receiver you listen to from any phone or PC on your network.
   door and alarm sensors…) and **wM-Bus meters** (water, heat, gas, electricity)
   as separate programs — all working on every supported SDR. Everything decoded
   lands on the **Messages** page with search, filters, a map link and statistics.
-- **Notifications** with rules ("speech on 121.5", "a word in a transcript", "a sensor
+- **Notifications** with rules ("speech on 145.500", "a word in a transcript", "a sensor
   below 0 °C", "a receiver lost") to ntfy, Telegram, Discord, Slack, Microsoft Teams,
   PagerDuty, any webhook with your own JSON template (Gotify, Pushover, Signal...) or MQTT -
   with the recording attached, the transcript, a link to listen, quiet hours and summaries. Nothing is sent until you add a channel.
@@ -59,8 +59,8 @@ headless receiver you listen to from any phone or PC on your network.
 
 **Listening and recording**
 - Live audio in the browser with a frequency display, signal level and live
-  spectrum; voice is levelled so a weak airband station and a strong fire
-  channel sound alike. Works on phones, with lock-screen controls.
+  spectrum; voice is levelled so a weak and a strong station
+  sound alike. Works on phones, with lock-screen controls.
 - Skip, skip + blacklist, solo a band, listen to a single frequency.
 - One file per transmission (WAV or MP3), named by time and frequency, with a
   hold time that keeps call and reply together. Squelch, noise reduction, a cap

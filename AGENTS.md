@@ -4,7 +4,8 @@ Guidance for AI coding agents working in this repository.
 
 ## What this is
 
-FalconSDR scans a radio band (default: airband ATC 118–136 MHz) via
+FalconSDR is a universal scanner for the radio bands the user picks (a new
+installation asks; no text or default assumes aviation) via
 SoapySDR (Linux) or a native librtlsdr backend (Windows/macOS — gotcha 16)
 and records audio **only** for transmissions the scanner actually stops on —
 never the retuning noise. `falconsdr/scanner_engine.py`'s state machine is

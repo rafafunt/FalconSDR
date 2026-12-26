@@ -2,7 +2,7 @@
 // own modulation, priority weight, optional overrides and on/off) and the blacklist.
 import { carrierHz, confirmDialog, fmtChannel, fmtExact, formDialog, h, icon, modal, mount, select, tabs, t, toast, typedAs833 } from '../core.js';
 import { S, cfg, loadSettings, on, patchConfig, saveBlacklist, saveChannels } from '../state.js';
-import { isDigitalMod, modLabel, modOptions } from './bands.js';
+import { autoModOptions, isDigitalMod, modLabel, modOptions, modulationAt } from './bands.js';
 let tab = 'memory';
 
 const CH_OVERRIDES = [
@@ -218,8 +218,12 @@ export function channelsView(root) {
     const fl = folders();
     const c = cfg();
     const freqIn = h('input', { type: 'number', step: 'any', value: ch ? fmtChannel(ch.freq_hz) : '' });
-    const nameIn = h('input', { value: ch ? ch.name : '', placeholder: t('e.g. Downtown Tower') });
-    const modIn = select(modOptions(), ch ? ch.modulation : 'AM', () => syncAnalogOnly());
+    const airHint = h('span.hint', t('Airband: type the channel as published, e.g. 126.805'));
+    const showAirHint = () => airHint.classList.toggle('hidden', !(+freqIn.value >= 118 && +freqIn.value <= 137));
+    freqIn.addEventListener('input', showAirHint);
+    showAirHint();
+    const nameIn = h('input', { value: ch ? ch.name : '', placeholder: t('e.g. City repeater') });
+    const modIn = select(ch ? modOptions() : autoModOptions(), ch ? ch.modulation : '', () => syncAnalogOnly());
     const folderIn = select([['', t('(no folder)')], ...fl.map((f) => [f, f])], ch ? ch.folder : '', () => {});
     const weightIn = h('input', { type: 'number', step: 'any', min: 0, max: 20, value: ch ? ch.weight : 0 });
 
@@ -256,7 +260,7 @@ export function channelsView(root) {
 
     const ovOpen = !!(ch && hasChannelOverrides(ch));
     const form = h('form.col', { onsubmit: (e) => { e.preventDefault(); form.closest('.modal-back').querySelector('.actions button.primary').click(); } },
-      h('label.field', t('Frequency (MHz)'), freqIn, h('span.hint', t('Airband: type the channel as published, e.g. 126.805'))),
+      h('label.field', t('Frequency (MHz)'), freqIn, airHint),
       h('label.field', t('Name'), nameIn),
       h('div.fields',
         h('label.field', t('Modulation'), modIn),
@@ -282,7 +286,7 @@ export function channelsView(root) {
     const channels = S.settings.channels;
     if (channels.some((x) => x.freq_hz === hz && x !== ch)) { toast(t('{f} MHz is already in the list', { f: fmtChannel(hz) }), 'bad'); return; }
     const data = {
-      freq_hz: hz, ch833: typedAs833(freq), name: nameIn.value.trim(), modulation: modIn.value,
+      freq_hz: hz, ch833: typedAs833(freq), name: nameIn.value.trim(), modulation: modIn.value || modulationAt(hz),
       folder: folderIn.value, weight: parseFloat(weightIn.value) || 0,
       bandwidth_hz: optNum(bwIn, 1000, true),
       trigger_level_dbfs: optNum(trigIn, 1, false),

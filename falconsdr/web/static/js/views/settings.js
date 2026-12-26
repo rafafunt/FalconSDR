@@ -6,7 +6,7 @@ import {
 import { S, cfg, confirmRecording, loadSettings, on, patchConfig, patchConfigNow } from '../state.js';
 import { decodersCard, receiverName } from './addons.js';
 import { notifyCard } from './notify.js';
-import { modLabel, modOptions } from './bands.js';
+import { autoModOptions, defaultMod, modLabel, modOptions } from './bands.js';
 
 // Transcription and digital voice are add-ons: they live on the Add-ons page (same component, scope 'addons').
 const ADDON_SECTIONS = [
@@ -216,7 +216,7 @@ export function settingsView(root, hash, scope = 'settings') {
       setting(t('English model (optional)'), t('Only for English, e.g. tuned for air traffic control. None: the main model does English too - one download, less memory.'),
         modelPicker(englishModels(), tc.english_atc_model, (v) => patchConfig({ transcription: { english_atc_model: v } }))),
       setting(t('Expected languages'), t('ISO codes, e.g. en, pl. Detection picks between these.'), langs),
-      setting(t('Fixed language'), t('Empty: the language of each recording is detected (best for air traffic control, where languages mix). An ISO code, e.g. pl: always that language, no detection - about 40 % less CPU time.'),
+      setting(t('Fixed language'), t('Empty: the language of each recording is detected (best where languages mix). An ISO code, e.g. pl: always that language, no detection - about 40 % less CPU time.'),
         h('input', { value: tc.fixed_language, placeholder: t('detect'), style: { width: '140px' }, onchange: (e) => patchConfig({ transcription: { fixed_language: e.target.value.trim().toLowerCase() } }) })),
       advanced,
       h('div.divider'),
@@ -459,11 +459,11 @@ export function settingsView(root, hash, scope = 'settings') {
         { key: 'start', label: t('Start (MHz)'), type: 'number', value: p ? p.start_hz / 1e6 : '' },
         { key: 'stop', label: t('Stop (MHz)'), type: 'number', value: p ? p.stop_hz / 1e6 : '' },
         { key: 'step', label: t('Step (kHz)'), type: 'number', value: p ? p.step_hz / 1e3 : 25 },
-        { key: 'modulation', label: t('Modulation'), type: 'select', value: p ? p.modulation : 'AM', options: modOptions() },
+        { key: 'modulation', label: t('Modulation'), type: 'select', value: p ? p.modulation : '', options: p ? modOptions() : autoModOptions() },
       ]);
       if (!v || !(v.stop >= v.start) || !(v.step > 0)) return;
       try {
-        await api.post('/api/presets/save', { id: p ? p.id : '', label: v.label.trim() || t('Custom range'), tooltip: v.tooltip.trim(), start_hz: Math.round(v.start * 1e6), stop_hz: Math.round(v.stop * 1e6), step_hz: Math.round(v.step * 1e3), modulation: v.modulation });
+        await api.post('/api/presets/save', { id: p ? p.id : '', label: v.label.trim() || t('Custom range'), tooltip: v.tooltip.trim(), start_hz: Math.round(v.start * 1e6), stop_hz: Math.round(v.stop * 1e6), step_hz: Math.round(v.step * 1e3), modulation: v.modulation || defaultMod(v.start * 1e6) });
         await loadSettings(); renderPresets();
       } catch (e) { errorToast(e); }
     };

@@ -126,8 +126,8 @@ msgstr "Zapisz częstotliwość"
 msgid "Frequency:"
 msgstr "Częstotliwość:"
 
-msgid "e.g. Downtown Tower"
-msgstr "np. Rzeszów Wieża"
+msgid "e.g. City repeater"
+msgstr "np. Przemiennik miejski"
 
 msgid "Name:"
 msgstr "Nazwa:"
@@ -933,8 +933,8 @@ msgstr "Standardowe pasmo lotnictwa cywilnego: wieże, zbliżanie, kontrola obsz
 msgid "Military VHF (137-144 MHz)"
 msgstr "Wojskowe VHF (137-144 MHz)"
 
-msgid "Military VHF band adjacent to civil aviation."
-msgstr "Wojskowe pasmo VHF sąsiadujące z lotnictwem cywilnym."
+msgid "Military VHF band next to civil aviation."
+msgstr "Wojskowe pasmo VHF obok lotnictwa cywilnego."
 
 msgid "Military UHF NATO (225-400 MHz)"
 msgstr "Wojskowe UHF NATO (225-400 MHz)"
@@ -969,8 +969,8 @@ msgstr "Morskie pasmo VHF (kanały 1-88, w tym kanał 16 - wywoławczy/ratunkowy
 msgid "FM broadcast radio (87.5-108 MHz)"
 msgstr "Radio FM (87.5-108 MHz)"
 
-msgid "FM broadcast band (WFM). Not ATC, but strong, always-on stations\nmake it easy to quickly check the antenna/receiver works correctly."
-msgstr "Nadawcze pasmo FM (WFM). Nie ATC, ale silne, stale obecne stacje\nułatwiają szybkie sprawdzenie czy antena/odbiornik działa poprawnie."
+msgid "FM radio stations (WFM). Strong and always on -\nthe quickest way to check that the antenna and receiver work."
+msgstr "Stacje radiowe FM (WFM). Silne i nadają cały czas -\nnajszybszy sposób, by sprawdzić, czy antena i odbiornik działają."
 
 
 
@@ -1510,8 +1510,8 @@ msgstr "Do (MHz)"
 msgid "Step (kHz)"
 msgstr "Krok (kHz)"
 
-msgid "Watched alongside the bands, e.g. 121.500 MHz guard"
-msgstr "Obserwowana razem z pasmami, np. 121,500 MHz (guard)"
+msgid "Watched alongside the bands."
+msgstr "Obserwowana razem z pasmami."
 
 msgid "Scan this band"
 msgstr "Skanuj to pasmo"
@@ -2645,8 +2645,8 @@ msgstr "Mniej niż 1 GB wolnego miejsca na dysku z nagraniami - nie nagrywam"
 msgid "Fixed language"
 msgstr "Stały język"
 
-msgid "Empty: the language of each recording is detected (best for air traffic control, where languages mix). An ISO code, e.g. pl: always that language, no detection - about 40 % less CPU time."
-msgstr "Puste: język każdego nagrania jest wykrywany (najlepsze dla łączności lotniczej, gdzie języki się mieszają). Kod ISO, np. pl: zawsze ten język, bez wykrywania - ok. 40 % mniej czasu procesora."
+msgid "Empty: the language of each recording is detected (best where languages mix). An ISO code, e.g. pl: always that language, no detection - about 40 % less CPU time."
+msgstr "Puste: język każdego nagrania jest rozpoznawany (najlepsze tam, gdzie języki się mieszają). Kod ISO, np. pl: zawsze ten język, bez rozpoznawania - ok. 40% mniej czasu procesora."
 
 msgid "detect"
 msgstr "wykrywaj"
@@ -3668,8 +3668,8 @@ msgstr "Słaba bateria czujnika"
 msgid "A particular aircraft (fill in the registration)"
 msgstr "Konkretny samolot (wpisz rejestrację)"
 
-msgid "Words in ACARS / VDL2 messages"
-msgstr "Słowa w wiadomościach ACARS / VDL2"
+msgid "Chosen words in a decoded message"
+msgstr "Wybrane słowa w odczytanej wiadomości"
 
 msgid "An APRS station within 50 km"
 msgstr "Stacja APRS w promieniu 50 km"
@@ -3771,8 +3771,8 @@ msgstr "nic nie zaznaczono = dowolny"
 msgid "Contains any of"
 msgstr "Zawiera którekolwiek z"
 
-msgid "Aircraft, station or device"
-msgstr "Samolot, stacja lub urządzenie"
+msgid "Sender or device"
+msgstr "Nadawca lub urządzenie"
 
 msgid "ACARS label"
 msgstr "Etykieta ACARS"
@@ -3867,8 +3867,8 @@ msgstr "Aktywność na wybranej częstotliwości (ustaw ją poniżej)"
 msgid "Chosen words in a transcript (set them below)"
 msgstr "Wybrane słowa w transkrypcji (ustaw je poniżej)"
 
-msgid "for the same aircraft, station, device or frequency; more matches in that time are counted in the next notice"
-msgstr "dla tego samego samolotu, stacji, urządzenia lub częstotliwości; kolejne trafienia w tym czasie są liczone w następnym powiadomieniu"
+msgid "for the same sender, device or frequency; more matches in that time are counted in the next notice"
+msgstr "dla tego samego nadawcy, urządzenia lub częstotliwości; kolejne trafienia w tym czasie są zliczane w następnym powiadomieniu"
 
 msgid "(+{n} more since the last notice)"
 msgstr "(+{n} kolejnych od ostatniego powiadomienia)"
@@ -4422,8 +4422,8 @@ msgstr "1. Dokąd wysyłać"
 msgid "2. When to send"
 msgstr "2. Kiedy wysyłać"
 
-msgid "A particular aircraft, station or device"
-msgstr "Konkretny samolot, stacja lub urządzenie"
+msgid "A particular sender or device"
+msgstr "Wybrany nadawca lub urządzenie"
 
 msgid "A sensor reading crosses a limit"
 msgstr "Odczyt czujnika przekracza wartość"
@@ -4704,8 +4704,8 @@ msgstr "Tak - czekaj do 5 minut"
 msgid "a recording on {f}"
 msgstr "nagranie na {f}"
 
-msgid "any - or e.g. 121.5, 126.8"
-msgstr "dowolna - albo np. 121.5, 126.8"
+msgid "any - or e.g. 145.5, 446.00625"
+msgstr "dowolne - lub np. 145,5, 446,00625"
 
 msgid "any length"
 msgstr "dowolna długość"
@@ -5546,3 +5546,24 @@ msgstr "{name}: odbiornik odłączony - ruszy dalej, gdy wróci"
 
 msgid "receiver disconnected - waiting"
 msgstr "odbiornik odłączony - czeka"
+
+msgid "Automatic (by frequency)"
+msgstr "Automatycznie (wg częstotliwości)"
+
+msgid "Choose below what to listen to, then press Start"
+msgstr "Wybierz poniżej, czego słuchać, i naciśnij Start"
+
+msgid "Enter a frequency."
+msgstr "Podaj częstotliwość."
+
+msgid "Enter a start, a higher stop and a step."
+msgstr "Podaj początek, większy koniec i krok."
+
+msgid "First choose what to listen to."
+msgstr "Najpierw wybierz, czego chcesz słuchać."
+
+msgid "Pick a band to start with - you can add more any time."
+msgstr "Wybierz pasmo na początek - kolejne dodasz w każdej chwili."
+
+msgid "What do you want to listen to?"
+msgstr "Czego chcesz słuchać?"

@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=FalconSDR
-Comment=Wideband SDR ATC/radio scanner
+Comment=Wideband SDR radio scanner
 Exec=/usr/bin/falconsdr
 Icon=falconsdr
 Terminal=false

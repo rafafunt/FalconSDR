@@ -113,7 +113,7 @@ cat > "$TOP/SPECS/$PKG.spec" <<SPEC
 Name:           $PKG
 Version:        $VERSION
 Release:        1
-Summary:        Wideband SDR ATC/radio scanner (self-contained build)
+Summary:        Wideband SDR radio scanner (self-contained build)
 License:        GPL-3.0-or-later
 URL:            https://github.com/rafafunt/FalconSDR
 BuildArch:      $ARCH

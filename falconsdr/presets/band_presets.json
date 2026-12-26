@@ -1,39 +1,12 @@
 [
   {
-    "id": "civil_air",
-    "label": "Civil aviation (118-137 MHz)",
-    "tooltip": "Standard civil aviation band: towers, approach, area control.",
-    "start_hz": 118000000,
-    "stop_hz": 136975000,
-    "step_hz": 8333,
-    "modulation": "AM"
-  },
-  {
-    "id": "acars_eu",
-    "label": "ACARS (Europe, 131.525-131.825 MHz)",
-    "tooltip": "Aircraft text messages (ACARS). Turn the ACARS add-on on to decode them instead of recording their buzz.",
-    "start_hz": 131525000,
-    "stop_hz": 131825000,
+    "id": "fm_broadcast",
+    "label": "FM broadcast radio (87.5-108 MHz)",
+    "tooltip": "FM radio stations (WFM). Strong and always on -\nthe quickest way to check that the antenna and receiver work.",
+    "start_hz": 87500000,
+    "stop_hz": 108000000,
     "step_hz": 100000,
-    "modulation": "AM"
-  },
-  {
-    "id": "mil_vhf",
-    "label": "Military VHF (137-144 MHz)",
-    "tooltip": "Military VHF band adjacent to civil aviation.",
-    "start_hz": 137000000,
-    "stop_hz": 143975000,
-    "step_hz": 25000,
-    "modulation": "AM"
-  },
-  {
-    "id": "mil_uhf",
-    "label": "Military UHF NATO (225-400 MHz)",
-    "tooltip": "Harmonized NATO UHF band: air-to-air refueling,\nQRA/Baltic Air Policing, exercises.",
-    "start_hz": 225000000,
-    "stop_hz": 399975000,
-    "step_hz": 25000,
-    "modulation": "AM"
+    "modulation": "WFM"
   },
   {
     "id": "pmr446",
@@ -63,15 +36,6 @@
     "modulation": "NFM"
   },
   {
-    "id": "aprs_144800",
-    "label": "APRS (144.800 MHz)",
-    "tooltip": "The European APRS channel: position reports, weather and messages. Turn the APRS add-on on to decode them.",
-    "start_hz": 144800000,
-    "stop_hz": 144800000,
-    "step_hz": 12500,
-    "modulation": "NFM"
-  },
-  {
     "id": "marine_vhf",
     "label": "Marine VHF (156-162 MHz)",
     "tooltip": "Marine VHF band (channels 1-88, including channel 16 - calling/\ndistress, NFM). Useful near a coast, harbor, or a lake with shipping traffic.",
@@ -81,13 +45,49 @@
     "modulation": "FM"
   },
   {
-    "id": "fm_broadcast",
-    "label": "FM broadcast radio (87.5-108 MHz)",
-    "tooltip": "FM broadcast band (WFM). Not ATC, but strong, always-on stations\nmake it easy to quickly check the antenna/receiver works correctly.",
-    "start_hz": 87500000,
-    "stop_hz": 108000000,
+    "id": "civil_air",
+    "label": "Civil aviation (118-137 MHz)",
+    "tooltip": "Standard civil aviation band: towers, approach, area control.",
+    "start_hz": 118000000,
+    "stop_hz": 136975000,
+    "step_hz": 8333,
+    "modulation": "AM"
+  },
+  {
+    "id": "mil_vhf",
+    "label": "Military VHF (137-144 MHz)",
+    "tooltip": "Military VHF band next to civil aviation.",
+    "start_hz": 137000000,
+    "stop_hz": 143975000,
+    "step_hz": 25000,
+    "modulation": "AM"
+  },
+  {
+    "id": "mil_uhf",
+    "label": "Military UHF NATO (225-400 MHz)",
+    "tooltip": "Harmonized NATO UHF band: air-to-air refueling,\nQRA/Baltic Air Policing, exercises.",
+    "start_hz": 225000000,
+    "stop_hz": 399975000,
+    "step_hz": 25000,
+    "modulation": "AM"
+  },
+  {
+    "id": "aprs_144800",
+    "label": "APRS (144.800 MHz)",
+    "tooltip": "The European APRS channel: position reports, weather and messages. Turn the APRS add-on on to decode them.",
+    "start_hz": 144800000,
+    "stop_hz": 144800000,
+    "step_hz": 12500,
+    "modulation": "NFM"
+  },
+  {
+    "id": "acars_eu",
+    "label": "ACARS (Europe, 131.525-131.825 MHz)",
+    "tooltip": "Aircraft text messages (ACARS). Turn the ACARS add-on on to decode them instead of recording their buzz.",
+    "start_hz": 131525000,
+    "stop_hz": 131825000,
     "step_hz": 100000,
-    "modulation": "WFM"
+    "modulation": "AM"
   },
   {
     "id": "tetra_eu_390",

@@ -382,14 +382,8 @@ class AppConfig:
     device: DeviceConfig = field(default_factory=DeviceConfig)
     # Bands scanned together with the Memory List: presets, custom ranges and
     # single frequencies (start_hz == stop_hz).
-    bands: list[VfoRangeConfig] = field(
-        default_factory=lambda: [
-            VfoRangeConfig(
-                start_hz=118_000_000, stop_hz=136_975_000, step_hz=8_333,
-                label="Civil aviation (118-137 MHz)",
-            )
-        ]
-    )
+    # A new installation has none: the Listen page asks what to scan.
+    bands: list[VfoRangeConfig] = field(default_factory=list)
     timing: TimingConfig = field(default_factory=TimingConfig)
     recording: RecordingConfig = field(default_factory=RecordingConfig)
     recency_boost: RecencyBoostConfig = field(default_factory=RecencyBoostConfig)

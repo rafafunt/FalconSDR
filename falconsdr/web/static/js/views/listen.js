@@ -5,7 +5,7 @@ import { api, confirmDialog, errorToast, fmtChannel, fmtExact, fmtMHz, fmtTime, 
 import { BOOST_STEPS_DB, liveAudio } from '../live-audio.js';
 import { S, cfg, confirmRecording, loadSettings, on, patchConfig, setFastPolling } from '../state.js';
 import { NAMES, eventLine, fold, levelControl, passes } from './messages.js';
-import { askCustomRange, askSingleFrequency, bandEditor, bandRange, clearOverrides, hasOverrides, knownAntennas, presetPicker, supportsAntennaSwitch } from './bands.js';
+import { analog, askCustomRange, askSingleFrequency, bandEditor, bandRange, clearOverrides, hasOverrides, isDigitalMod, knownAntennas, modulationAt, presetBand, presetPicker, supportsAntennaSwitch } from './bands.js';
 
 // Windows needs the WinUSB driver on the dongle (SDR++, SDR# and friends need the
 // same one, so most users already have it) - without it the device never opens.
@@ -218,18 +218,14 @@ export function listenView(root) {
   }
 
   // ---------------------------------------------------------- spectrum
-  const ANALOG_MODS = ['AM', 'NFM', 'WFM', 'USB', 'LSB'];
   function lookupFreqInfo(hz) {
     let best = null, bestDiff = 6250;
     for (const ch of (S.settings?.channels || [])) {
       const diff = Math.abs(ch.freq_hz - hz);
       if (diff <= bestDiff) { best = ch; bestDiff = diff; }
     }
-    if (best) return { name: best.name || '', mod: ANALOG_MODS.includes(best.modulation) ? best.modulation : 'AM', snapHz: bestDiff <= 4000 ? best.freq_hz : hz };
-    const bands = cfg().bands || [];
-    const band = bands.find((b) => b.enabled && hz >= b.start_hz && hz <= b.stop_hz) || bands.find((b) => hz >= b.start_hz && hz <= b.stop_hz);
-    if (band) return { name: '', mod: ANALOG_MODS.includes(band.modulation) ? band.modulation : 'AM', snapHz: hz };
-    return { name: '', mod: 'AM', snapHz: hz };
+    if (best) return { name: best.name || '', mod: analog(best.modulation), snapHz: bestDiff <= 4000 ? best.freq_hz : hz };
+    return { name: '', mod: analog(modulationAt(hz)), snapHz: hz };
   }
 
   function releaseTap(releaseHold = true) {
@@ -352,6 +348,11 @@ export function listenView(root) {
     try {
       if (S.live && S.live.running) await api.post('/api/scanner/stop');
       else {
+        if (nothingChosen()) {       // a new installation: ask instead of scanning nothing
+          toast(t('First choose what to listen to.'));
+          bandsCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
         await api.post('/api/scanner/start');
         if (!liveAudio.playing && localStorage.getItem('autolisten') !== '0') liveAudio.start().catch(() => {});
       }
@@ -417,7 +418,7 @@ export function listenView(root) {
       nameEl.textContent = primary[1] || '';
     } else {
       mount(freqEl, '—');
-      nameEl.textContent = live.running ? '' : t('Press Start to begin scanning');
+      nameEl.textContent = live.running ? '' : nothingChosen() ? t('Choose below what to listen to, then press Start') : t('Press Start to begin scanning');
     }
     // Several dongles: each one's own state, so a stuck or idle one is visible; click to view its waterfall.
     const dongles = live.dongles || [];
@@ -754,7 +755,7 @@ export function listenView(root) {
             renderBands();
           },
         }, icon('refresh'), t('Use general settings in all bands'))) : null,
-      c.bands.length ? c.bands.map((b, i) => bandRow(b, i)) : h('div.empty', t('Nothing to scan yet - add a band preset or a frequency below.')),
+      c.bands.length ? c.bands.map((b, i) => bandRow(b, i)) : nothingChosen() ? firstChoice() : h('div.empty', t('Nothing to scan yet - add a band preset or a frequency below.')),
       h('div.row.wrap', presetPicker(addBand),
         h('button', { onclick: async () => addBand(await askCustomRange()) }, icon('plus'), t('Custom range')),
         h('button', { onclick: async () => addBand(await askSingleFrequency()) }, icon('plus'), t('Single frequency')),
@@ -764,6 +765,18 @@ export function listenView(root) {
           { hint: t('{n} enabled channels', { n: enabledChannels }), disabled: locked })),
         h('a', { href: '#/channels' }, t('Edit channels →'))),
     ];
+  }
+
+  const nothingChosen = () => !cfg().bands.length && !cfg().schedule.enabled && !(cfg().memory_list_enabled && S.settings.channels.some((ch) => ch.enabled));
+
+  // Nothing chosen yet (a new installation): the presets as buttons instead of an empty list.
+  function firstChoice() {
+    return h('div.col', { style: { gap: '10px' } },
+      h('p', { style: { margin: 0 } }, h('b', t('What do you want to listen to?')), ' ', h('span.muted', t('Pick a band to start with - you can add more any time.'))),
+      h('div.band-picks', { style: { justifyContent: 'flex-start', flex: 'none' } }, S.settings.presets.filter((p) => !isDigitalMod(p.modulation)).map((p) => {
+        const [, name, range] = t(p.label).match(/^(.*?)\s*\(([^()]*)\)$/) || [null, t(p.label), `${fmtExact(p.start_hz)} – ${fmtExact(p.stop_hz)} MHz`];
+        return h('button.band-pick', { type: 'button', title: t(p.tooltip), onclick: () => addBand(presetBand(p)) }, h('b', name), h('span', range));
+      })));
   }
 
   // The switches only matter while the schedule can fall back to them.

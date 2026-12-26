@@ -6,7 +6,7 @@
 pkgname=falconsdr
 pkgver=0.9.0
 pkgrel=1
-pkgdesc="Wideband SDR ATC/radio scanner - records only the transmissions it stops on"
+pkgdesc="Wideband SDR radio scanner - records only the transmissions it stops on"
 arch=('x86_64')
 url="https://github.com/rafafunt/FalconSDR"
 license=('GPL-3.0-or-later')

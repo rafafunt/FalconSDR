@@ -1,5 +1,5 @@
 // Adding, describing and editing bands - shared by Listen ("What to scan") and Schedule.
-import { carrierHz, fmtChannel, fmtExact, formDialog, h, icon, mount, select, slider, t, toggle, typedAs833 } from '../core.js';
+import { carrierHz, fmtChannel, fmtExact, formDialog, h, icon, mount, select, slider, t, toast, toggle, typedAs833 } from '../core.js';
 import { S, cfg } from '../state.js';
 
 export const MODULATIONS = ['AM', 'NFM', 'FM', 'WFM', 'SSB', 'DMR', 'YSF', 'TETRA'];
@@ -29,6 +29,21 @@ function offerAddons() {
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   location.hash = '#/addons';
 }
+// The modulation for a frequency nobody chose one for: what is scanned there now, else what the band presets say, else
+// AM for aircraft and below 30 MHz and NFM for everything else. Digital bands count as NFM (`analog`: for listening).
+const covers = (b, hz) => hz >= b.start_hz && hz <= b.stop_hz;
+export function defaultMod(hz) {
+  const preset = S.settings.presets.find((p) => covers(p, hz) && !isDigitalMod(p.modulation));
+  return preset ? preset.modulation : hz < 30e6 || (hz >= 108e6 && hz <= 137e6) ? 'AM' : 'NFM';
+}
+export function modulationAt(hz) {
+  const bands = cfg().bands || [];
+  const band = bands.find((b) => b.enabled && covers(b, hz)) || bands.find((b) => covers(b, hz));
+  return band ? band.modulation : defaultMod(hz);
+}
+export const analog = (mod) => (isDigitalMod(mod) ? 'NFM' : mod);
+export const autoModOptions = () => [['', t('Automatic (by frequency)')], ...modOptions()];
+
 export const OVERRIDES = ['trigger_level_dbfs', 'tuning_time_ms', 'linger_time_ms', 'gain_mode', 'gain_db', 'noise_reduction_enabled', 'noise_reduction_strength', 'squelch_enabled', 'squelch_offset_db', 'antenna'];
 export const hasOverrides = (b) => OVERRIDES.some((k) => b[k] !== null && b[k] !== undefined && b[k] !== '');
 export const clearOverrides = (b) => OVERRIDES.forEach((k) => { b[k] = null; });
@@ -45,7 +60,7 @@ export const supportsAntennaSwitch = (driver) => knownAntennas().length > 1 || (
 
 // The id is made here, not by the server: a schedule entry refers to the band right away.
 export function newBand(fields) {
-  return { id: Math.random().toString(36).slice(2, 10), enabled: true, modulation: 'AM', weight: 0, label: '',
+  return { id: Math.random().toString(36).slice(2, 10), enabled: true, modulation: defaultMod(fields.start_hz || 0), weight: 0, label: '',
     trigger_level_dbfs: null, tuning_time_ms: null, linger_time_ms: null,
     gain_mode: null, gain_db: null, noise_reduction_enabled: null, noise_reduction_strength: null, antenna: null, ...fields };
 }
@@ -55,37 +70,41 @@ export function bandRange(b) {
   return `${fmtExact(b.start_hz)} – ${fmtExact(b.stop_hz)} MHz · ${(b.step_hz / 1000).toFixed(b.step_hz % 1000 ? 3 : 0)} kHz · ${modLabel(b.modulation)}${b.weight ? ` · W ${b.weight}` : ''}`;
 }
 
+export const presetBand = (p) => newBand({ start_hz: p.start_hz, stop_hz: p.stop_hz, step_hz: p.step_hz, label: t(p.label), modulation: p.modulation });
+
 export function presetPicker(onAdd) {
   const presets = S.settings.presets;
   return select([['', t('Add a band preset…')], ...presets.map((p) => [p.id, t(p.label)])], '', (id) => {
     const p = presets.find((x) => x.id === id);
-    if (p) onAdd(newBand({ start_hz: p.start_hz, stop_hz: p.stop_hz, step_hz: p.step_hz, label: t(p.label), modulation: p.modulation }));
+    if (p) onAdd(presetBand(p));
   });
 }
 
 export async function askCustomRange() {
   const v = await formDialog(t('Custom range'), [
     { key: 'label', label: t('Name'), value: '' },
-    { key: 'start', label: t('Start (MHz)'), type: 'number', value: 118 },
-    { key: 'stop', label: t('Stop (MHz)'), type: 'number', value: 137 },
-    { key: 'step', label: t('Step (kHz)'), type: 'number', value: 25 },
-    { key: 'mod', label: t('Modulation'), type: 'select', value: 'AM', options: modOptions() },
+    { key: 'start', label: t('Start (MHz)'), type: 'number', placeholder: '144' },
+    { key: 'stop', label: t('Stop (MHz)'), type: 'number', placeholder: '146' },
+    { key: 'step', label: t('Step (kHz)'), type: 'number', value: 12.5 },
+    { key: 'mod', label: t('Modulation'), type: 'select', value: '', options: autoModOptions() },
   ], t('Add'));
-  if (!v || !(v.stop > v.start) || !(v.step > 0)) return null;
-  return newBand({ label: v.label || t('Custom range'), start_hz: Math.round(v.start * 1e6), stop_hz: Math.round(v.stop * 1e6), step_hz: Math.round(v.step * 1e3), modulation: v.mod });
+  if (!v) return null;
+  if (!(v.start > 0) || !(v.stop > v.start) || !(v.step > 0)) { toast(t('Enter a start, a higher stop and a step.'), 'bad'); return null; }
+  return newBand({ label: v.label || t('Custom range'), start_hz: Math.round(v.start * 1e6), stop_hz: Math.round(v.stop * 1e6), step_hz: Math.round(v.step * 1e3), modulation: v.mod || defaultMod(v.start * 1e6) });
 }
 
 export async function askSingleFrequency() {
   const v = await formDialog(t('Single frequency'), [
-    { key: 'freq', label: t('Frequency (MHz)'), type: 'number', value: 121.5, hint: t('Watched alongside the bands, e.g. 121.500 MHz guard') },
+    { key: 'freq', label: t('Frequency (MHz)'), type: 'number', placeholder: '145.500', hint: t('Watched alongside the bands.') },
     { key: 'label', label: t('Name'), value: '' },
-    { key: 'mod', label: t('Modulation'), type: 'select', value: 'AM', options: modOptions() },
+    { key: 'mod', label: t('Modulation'), type: 'select', value: '', options: autoModOptions() },
   ], t('Add'));
-  if (!v || !(v.freq > 0)) return null;
+  if (!v) return null;
+  if (!(v.freq > 0)) { toast(t('Enter a frequency.'), 'bad'); return null; }
   const hz = carrierHz(v.freq);
   // Named as typed: the carrier of "126.805" is 126.800, and 446.00625 has five decimals.
   const ch833 = typedAs833(v.freq);
-  return newBand({ label: v.label || `${ch833 ? v.freq.toFixed(3) : fmtChannel(hz)} MHz`, start_hz: hz, stop_hz: hz, step_hz: 25000, modulation: v.mod, ch833 });
+  return newBand({ label: v.label || `${ch833 ? v.freq.toFixed(3) : fmtChannel(hz)} MHz`, start_hz: hz, stop_hz: hz, step_hz: 25000, modulation: v.mod || defaultMod(hz), ch833 });
 }
 
 // Name/range/modulation/weight plus the per-band overrides of the global settings.
