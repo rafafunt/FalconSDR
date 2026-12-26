@@ -722,6 +722,7 @@ class Controller:
             n_eng = len(self._engines)
             spec_k = receiver if (receiver is not None and 0 <= receiver < n_eng) else self._audible
             spectrum = self._spectra[spec_k] if 0 <= spec_k < len(self._spectra) else None
+            reasons = [e.nothing_to_scan for k, e in enumerate(engines) if k not in self._finished]
             hi = hold_infos[spec_k] if 0 <= spec_k < len(hold_infos) else {"window_count": 0, "paused_windows": 0, "paused_labels": []}
             return {
                 **self._merged_live_locked(hold_infos),
@@ -729,6 +730,7 @@ class Controller:
                 "stopping": any(e._stop_evt.is_set() for e in self._engines),
                 "solo_band": self._solo_band,
                 "uncovered": self._uncovered(),
+                "nothing_to_scan": reasons[0] if reasons and all(reasons) else "",
                 "schedule_active": schedule.active_indices(self.config),
                 "clock": time.strftime("%H:%M"),
                 "spectrum": spectrum,

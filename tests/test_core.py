@@ -4587,6 +4587,55 @@ class RadioLogAndWaterfallTest(_LibCase):
         eng.set_hold(False)
         self.assertFalse(eng._hold)
 
+    def test_auto_hold_without_a_listener_does_not_stay(self) -> None:
+        from falconsdr.models import Modulation
+        from falconsdr.scanner_engine import ScannerEngine
+        eng = ScannerEngine(AppConfig(), [], [])
+        eng._tap_release_grace_s = 0.05
+        q = eng.subscribe_tap(121_500_000, Modulation.AM)     # gone before the hold arrives (or: the sound never started)
+        eng.unsubscribe_tap(q)
+        eng.set_hold(True, auto=True)
+        self.assertTrue(eng._hold)
+        time.sleep(0.15)
+        self.assertFalse(eng._hold)
+
+        eng._tap_release_grace_s = 30.0                       # "Release": no grace once the closed stream is noticed
+        q = eng.subscribe_tap(121_500_000, Modulation.AM)
+        eng.set_hold(True, auto=True)
+        eng.set_hold(False, auto=True)
+        eng.unsubscribe_tap(q)
+        time.sleep(0.1)
+        self.assertFalse(eng._hold)
+
+        eng.set_hold(True)                                    # by hand: stays, listener or not
+        time.sleep(0.1)
+        self.assertTrue(eng._hold)
+
+    def test_nothing_to_scan_says_why_and_one_frequency_shows_as_entered(self) -> None:
+        from falconsdr.config import VfoRangeConfig
+        from falconsdr.controller import Controller
+        from falconsdr.models import BlacklistEntry
+        for blacklisted, on, want in ((False, True, ""), (True, True, "blacklist"), (False, False, "empty")):
+            cfg = AppConfig()
+            cfg.device.driver = "simulated"
+            cfg.bands = [VfoRangeConfig(start_hz=133_450_000, stop_hz=133_450_000, step_hz=8_333, label="x", enabled=on)]
+            ctl = Controller(cfg)
+            ctl.channels.clear()
+            ctl.blacklist[:] = [BlacklistEntry(133_450_000)] if blacklisted else []
+            ctl.start()
+            try:
+                for _ in range(60):
+                    live = ctl.live(0)
+                    if live["nothing_to_scan"] or live["frequencies"]:
+                        break
+                    time.sleep(0.05)
+                self.assertEqual(live["nothing_to_scan"], want)
+                if not want:
+                    self.assertEqual(live["frequencies"][0][0], 133_450_000)
+            finally:
+                ctl.stop()
+                ctl.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

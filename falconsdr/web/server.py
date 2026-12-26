@@ -19,6 +19,7 @@ import os
 import platform
 import queue
 import secrets
+import socket
 import sys
 import threading
 import time
@@ -60,7 +61,22 @@ def _host_without_port(host_header: str) -> str:
 def may_change_command_line(token: str, client_ip: str) -> bool:
     """A program path plus arguments is a command line: only this computer, or somebody who has the access password."""
     return bool(token) or client_ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+
+_TAP_STALL_S = 10.0  # a click-to-listen stream nobody reads for this long is a phone that lost its connection
 _KEEPALIVE = bytes(250)  # 10 ms of silence at 12.5 kHz/16-bit: keeps idle streams alive, detects dead ones
+
+
+def _drop_when_unread(conn: socket.socket) -> None:
+    """Makes writing to a vanished listener fail within seconds: a click-to-listen stream keeps the scanner on one
+    window, and TCP alone would keep trying for many minutes (a small buffer, so that it fills up soon)."""
+    try:
+        conn.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 32 * 1024)
+        if hasattr(socket, "TCP_USER_TIMEOUT"):  # Linux: also while there is only a keepalive now and then
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, int(_TAP_STALL_S * 1000))
+    except OSError:
+        pass
+    conn.settimeout(_TAP_STALL_S)
 
 
 class App:
@@ -290,6 +306,8 @@ def make_handler(app: App):
             self.send_header("Connection", "close")
             self.end_headers()
             self.close_connection = True
+            if tap_engine is not None:
+                _drop_when_unread(self.connection)
             if self.command == "HEAD" or q is None or (freq_s not in (None, "") and tap_engine is None):
                 return
             try:

@@ -42,6 +42,7 @@ export const liveAudio = {
   volume: parseFloat(localStorage.getItem('volume') ?? '0.9'),
   tap: null,   // null = scanner audio, else { receiver, freq, mod }
   onchange: () => {},
+  ontap: () => {},   // a tap stream (re)connected: the server ends the hold when it was gone for a few seconds
   t: 0,
 
   async start() {
@@ -117,6 +118,7 @@ export const liveAudio = {
         : '/api/audio';
       const r = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
       if (!r.ok) throw new Error(String(r.status));
+      if (this.tap && !ctrl.signal.aborted) this.ontap(this.tap);
       const rate = +(r.headers.get('X-Sample-Rate') || 12500);
       const reader = r.body.getReader();
       for (;;) {

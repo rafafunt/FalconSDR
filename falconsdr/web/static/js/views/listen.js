@@ -93,6 +93,7 @@ export function listenView(root) {
   const dongleRow = h('div.row.wrap', { style: { gap: '6px' } });
   // Bands/channels that no dongle's antenna range reaches (live.uncovered, antenna_range.py).
   const rangeNotice = h('div.notice.hidden', { role: 'status' }, icon('ban'), h('span', { style: { flex: '1 1 260px' } }));
+  const nothingNotice = h('div.notice.hidden', { role: 'status' }, icon('ban'), h('span', { style: { flex: '1 1 260px' } }));
   const hero = h('section.card.hero',
     h('div.row', stateChip, h('span.spacer'), cycleText),
     dongleRow,
@@ -100,6 +101,7 @@ export function listenView(root) {
     driverHint,
     methodHint,
     rangeNotice,
+    nothingNotice,
     others,
     h('div.col', { style: { gap: '4px' } },
       h('div.meter', meterFill, meterMark),
@@ -397,8 +399,16 @@ export function listenView(root) {
     methodHint.classList.toggle('hidden', !other);
     if (other) methodHint.textContent = t('The receiver did not open with {method}. Stop the scanner and try {other} under SDR device → Access method.', { method: methodLabel(here.method), other: methodLabel(other.method) });
     renderRangeNotice(live);
-    mount(stateChip, h('span.dot'), live.stopping ? t('Stopping…') : stateLabel(live.state));
-    const [primary, ...rest] = live.frequencies || [];
+    // Running with nothing to visit: say so and why (outside the antenna range has its own notice).
+    const nothing = live.running && live.nothing_to_scan;
+    nothingNotice.classList.toggle('hidden', !nothing || !!(live.uncovered || []).length);
+    if (nothing) {
+      nothingNotice.querySelector('span').textContent = nothing === 'blacklist'
+        ? t('Everything selected here is on the blacklist. Remove it from the list under Channels → Blacklist.')
+        : t('No band or channel is selected right now. Choose one under "What to scan" or check the schedule.');
+    }
+    mount(stateChip, h('span.dot'), live.stopping ? t('Stopping…') : nothing ? t('Nothing to scan') : stateLabel(live.state));
+    const [primary, ...rest] = nothing ? [] : live.frequencies || [];
     const active = live.state === 'SIGNAL_DETECTED' || live.state === 'LINGER';
     if (primary) {
       mount(freqEl, fmtChannel(primary[0]), h('small', 'MHz'));

@@ -175,7 +175,7 @@ function shell() {
       live && live.addon
         ? h('span.chip.good.live', h('span.dot'), t('Add-on running'))
         : h('span.chip', { class: running ? (signal ? 'good live' : 'accent') : '' }, h('span.dot'),
-          running ? (live.stopping ? t('Stopping…') : signal ? t('Signal') : t('Scanning')) : t('Stopped')),
+          running ? (live.stopping ? t('Stopping…') : signal ? t('Signal') : live.nothing_to_scan ? t('Nothing to scan') : t('Scanning')) : t('Stopped')),
       h('button.icon', {
         class: liveAudio.playing ? 'on' : '', title: liveAudio.playing ? t('Stop listening') : t('Listen live'),
         onclick: () => liveAudio.toggle().catch(errorToast),
@@ -193,6 +193,10 @@ function shell() {
     notifySeq = live.notify_seq;
     try { (await api.get(`/api/notify/recent?since=${since}`)).items.slice(-3).forEach((i) => toast(`${i.title}: ${i.message}`)); } catch { /* the list shows it */ }
   });
+  // Sound back on (or the network back) after the server resumed scanning: hold the clicked window again.
+  liveAudio.ontap = (tap) => {
+    if (S.tapHeldReceiver === tap.receiver) api.post('/api/scanner/hold', { enabled: true, receiver: tap.receiver, auto: true }).catch(() => {});
+  };
   liveAudio.onchange = () => { updateStatus(); emit('audio'); };
   updateStatus();
 

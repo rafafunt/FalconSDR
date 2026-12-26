@@ -332,6 +332,7 @@ class _SpectrumWorker:
 _MAX_MONITOR_TAPS = 8
 _TAP_QUEUE_SIZE = 50
 _TAP_RELEASE_GRACE_S = 3.0
+_TAP_RELEASE_ASKED_S = 1.0  # "Release" was pressed and the closed stream is noticed only now
 
 
 class _MonitorTap:
@@ -574,6 +575,8 @@ class ScannerEngine(threading.Thread):
         self._hold_auto = False  # True only when Hold was started by click-to-listen
         self._tap_release_grace_s = _TAP_RELEASE_GRACE_S
         self._tap_release_timer: threading.Timer | None = None
+        self._tap_release_asked = float("-inf")  # monotonic: when a page last pressed "Release"
+        self.nothing_to_scan = ""  # "empty" / "blacklist" while there is no window to visit (the page says why)
 
         self._applied_gain_mode = ""
         self._applied_gain_db = None
@@ -656,11 +659,24 @@ class ScannerEngine(threading.Thread):
                     self._hold_auto = False  # manual Hold upgrades an auto-hold
             else:
                 if auto and (self._taps or not self._hold_auto):
+                    self._tap_release_asked = time.monotonic()  # its own stream may not be gone yet
                     return
                 self._hold_auto = False
             self._hold = enabled
+            if enabled and self._hold_auto and not self._taps:
+                self._arm_tap_release_locked()  # the listener never came, or has already left
             state = self._hold
         self.signals.hold_changed.emit(state)
+
+    def _arm_tap_release_locked(self) -> None:
+        """Ends an auto-hold nobody listens to, after a grace period (changing the modulation reopens the stream)."""
+        if self._tap_release_timer is not None:
+            self._tap_release_timer.cancel()
+        asked = time.monotonic() - self._tap_release_asked < _TAP_RELEASE_ASKED_S
+        timer = threading.Timer(0.0 if asked else self._tap_release_grace_s, self._release_auto_hold)
+        timer.daemon = True
+        self._tap_release_timer = timer
+        timer.start()
 
     def _release_auto_hold(self) -> None:
         self.set_hold(False, auto=True)
@@ -720,12 +736,7 @@ class ScannerEngine(threading.Thread):
                         del self._taps[key]
                     break
             if not self._taps and self._hold and self._hold_auto:
-                if self._tap_release_timer is not None:
-                    self._tap_release_timer.cancel()
-                timer = threading.Timer(self._tap_release_grace_s, self._release_auto_hold)
-                timer.daemon = True
-                self._tap_release_timer = timer
-                timer.start()
+                self._arm_tap_release_locked()
 
     def _close_all_taps(self) -> None:
         """Signals every active waterfall listener that this engine has stopped."""
@@ -1679,11 +1690,10 @@ class ScannerEngine(threading.Thread):
         entries = [(f, self._slots[f].name) for f in order]
         if not entries and self._cur_window is not None:
             window = self._cur_window
-            if len(window.freqs) == 1:
-                label = self._channel_name_map.get(window.freqs[0], "")
+            if len(window.freqs) == 1:  # the frequency as entered - the tuner sits a little beside it
+                entries = [(window.freqs[0], self._channel_name_map.get(window.freqs[0], ""))]
             else:
-                label = tr("{count} channels in window").format(count=len(window.freqs))
-            entries = [(window.center_hz, label)]
+                entries = [(window.center_hz, tr("{count} channels in window").format(count=len(window.freqs)))]
         self.signals.freq_changed.emit(entries)
 
     def _main_loop(self) -> None:
@@ -1704,8 +1714,12 @@ class ScannerEngine(threading.Thread):
                 self._checkpoint_once("first CALCULATE_NEXT_FREQ")
                 window = self._next_window()
                 if window is None:
+                    with self._lock:
+                        planned = self._default_lane.windows or any(lane.windows for lane in self._priority_lanes)
+                    self.nothing_to_scan = "blacklist" if planned else "empty"
                     time.sleep(0.3)
                     continue
+                self.nothing_to_scan = ""
                 self._cur_window = window
                 self._maybe_apply_antenna(window)
                 self._emit_freqs()  # no slots active here (guaranteed - see below) -> shows the window placeholder

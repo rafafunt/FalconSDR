@@ -5504,3 +5504,12 @@ msgstr "Jak mówią piloci (8,33)"
 
 msgid "126.800 and 126.805 are the same radio channel. “As entered” shows what you typed, and 126.800 for a channel the scanner finds by itself. “As pilots say (8.33)” shows that one as 126.805, usual in Europe. Channels you typed yourself keep their name."
 msgstr "126.800 i 126.805 to ten sam kanał radiowy. „Tak, jak wpisano” pokazuje to, co wpisano, a kanał znaleziony przez skaner jako 126.800. „Jak mówią piloci (8,33)” pokazuje go jako 126.805, co w Europie jest typowe. Kanały wpisane przez Ciebie zachowują swoją nazwę."
+
+msgid "Nothing to scan"
+msgstr "Nie ma czego skanować"
+
+msgid "Everything selected here is on the blacklist. Remove it from the list under Channels → Blacklist."
+msgstr "Wszystko, co tu wybrano, jest na czarnej liście. Usuń to z listy w Kanały → Czarna lista."
+
+msgid "No band or channel is selected right now. Choose one under \"What to scan\" or check the schedule."
+msgstr "Teraz nie jest wybrane żadne pasmo ani kanał. Wybierz coś w „Co skanować” albo sprawdź harmonogram."
