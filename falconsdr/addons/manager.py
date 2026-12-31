@@ -54,7 +54,7 @@ class AddonSpec:
 CATALOG: tuple[AddonSpec, ...] = (
     AddonSpec("acars", "ACARS", "builtin",
               "Reads aircraft text messages (ACARS, 131.5-131.9 MHz) from the channels the scanner stops on, instead of recording their buzz.",
-              "FalconSDR, GPL-3.0-or-later", modulation=Modulation.AM, frequencies="acars_frequencies_hz", experimental=True),
+              "FalconSDR, GPL-3.0-or-later", modulation=Modulation.AM, frequencies="acars_frequencies_hz"),
     AddonSpec("aprs", "APRS", "builtin",
               "Reads amateur-radio position reports, weather and messages (APRS, 144.800 MHz) from the channels the scanner stops on.",
               "FalconSDR, GPL-3.0-or-later", modulation=Modulation.NFM, frequencies="aprs_frequencies_hz"),

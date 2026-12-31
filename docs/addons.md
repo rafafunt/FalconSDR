@@ -104,9 +104,7 @@ Add-ons page wins over both.
 
 ## Roadmap
 
-Done: shell (Add-ons page, Messages page), APRS, ACARS (experimental: synthetic tests only; real
-bursts from the receiver's recordings could not be validated because they went through noise
-reduction and MP3), rtl_433 and VDL2 as supervised external programs, presets.
+Done: shell (Add-ons page, Messages page), APRS, ACARS, rtl_433 and VDL2 as supervised external programs, presets.
 
 Next, in order of value: a shared map (Leaflet, APRS positions first); VDL2/ACARS enrichment (airports
 from OurAirports, learned fixes, reception range); installing external programs from their authors
