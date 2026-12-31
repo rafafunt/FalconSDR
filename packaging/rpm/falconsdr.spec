@@ -1,5 +1,5 @@
 Name:           falconsdr
-Version:        1.11.2
+Version:        1.13.0
 Release:        1%{?dist}
 Summary:        Wideband SDR radio scanner (self-contained build)
 License:        GPL-3.0-or-later
@@ -30,10 +30,11 @@ Requires(post): /usr/bin/udevadm
 %description
 Scans the radio bands you choose and records audio only
 for transmissions the scanner actually stops on. Recordings are searchable,
-scored for speech and can be transcribed; decoders for ACARS, APRS, VDL2,
-rtl_433 sensors and wM-Bus meters, notifications with the recording attached
-(ntfy, Telegram, Discord, Slack, Teams, PagerDuty, webhooks, MQTT), a
-schedule and several receivers at once are built in.
+scored for speech and can be transcribed; optional AI noise reduction (GTCRN),
+decoders for ACARS, APRS, TETRA, SSTV/CW/RTTY/PSK, VDL2, rtl_433 sensors and
+wM-Bus meters, notifications with the recording attached (ntfy, Telegram,
+Discord, Slack, Teams, PagerDuty, webhooks, MQTT), a schedule and several
+receivers at once are built in.
 
 The interface runs in the web browser (http://127.0.0.1:8765), which the
 app opens on start; other devices on the network can use it too when run
@@ -130,6 +131,9 @@ fi
 %{_modprobedir}/blacklist-rtl-dvb.conf
 
 %changelog
+* Thu Dec 31 2026 rafafunt - 1.13.0-1
+- 1.13.0: GTCRN neural AI noise reduction add-on (523 KB 16 kHz ONNX model); Raspberry Pi RAM/CPU optimization (halved RSS, faster index & stats); UX/UI overhaul across Listen, Recordings, Schedule, Settings, Add-ons, Channels and Messages; full light-mode Listen readout & waterfall; regional 12/24h clock auto-detection; Blacklist parity with Memory List + Add-ons blacklist warning; responsive pagination, mobile mini-player & Recordings content/duration/worst-quality filters; outer IQ skirt channel detection without edge boost; compact live Decoded messages card on Listen; ACARS/APRS/VDL2/TETRA/ham message formatting & ACARS graduation.
+
 * Sat Dec 26 2026 rafafunt - 1.11.2-1
 - 1.11.2: restore missing ANALOG_MODS list in the click-to-listen spectrum bar (fixes empty bar and ReferenceError when changing modulation).
 

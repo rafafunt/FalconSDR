@@ -30,8 +30,8 @@ headless receiver you listen to from any phone or PC on your network.
 - Priority weights for bands and channels, and a short "recency boost" that
   revisits a frequency right after it was active, to catch the reply.
 - Per-band overrides: trigger level, gain, hold time, squelch, noise reduction.
-- Blacklist for carriers and interference, one click from the live view.
-- AM, FM (wide), NFM, WFM and SSB; software or hardware gain control.
+- Blacklist with the same tools as Memory List (folders, custom margin, enable/disable, search, status filter, CSV import/export), plus one-click lockout from Listen.
+- AM, FM (wide), NFM, WFM and SSB; software or hardware gain control; strong signals in the outer IQ edge of a window are caught too.
 - Several receivers at once (experimental): the scan plan is split between
   them in proportion to their capture widths, and an optional **antenna range**
   keeps a dongle on a 2 m antenna to 144-146 MHz.
@@ -40,43 +40,46 @@ headless receiver you listen to from any phone or PC on your network.
   Encrypted calls stay muted.
 
 **Add-ons** (all optional)
-- Decoders for what the scanner already receives: **ACARS**, **APRS** and
-  **TETRA** (clear-mode, experimental) built in, amateur-radio **SSTV** pictures
-  (with a live preview and a gallery), **CW**, **RTTY** and **PSK31/63** text
-  (experimental) built in too, plus **VDL2** (dumpvdl2),
-  **rtl_433** sensors (weather stations, thermometers, tyre pressure, meters,
-  door and alarm sensors…) and **wM-Bus meters** (water, heat, gas, electricity)
-  as separate programs — all working on every supported SDR. Everything decoded
-  lands on the **Messages** page with search, filters, a map link and statistics.
+- **AI noise reduction (GTCRN):** ultra-lightweight 523 KB neural speech enhancer (native 16 kHz, MIT, one-click install from Add-ons) that strips AM/FM/SSB radio static to near silence on live audio and recordings while keeping weak voices intact.
+- Decoders for what the scanner already receives: **ACARS** (with ARINC 620 categories, coordinates/map, flight level, ICAO routes and multi-block reassembly), **APRS** (symbols, weather, speed/altitude, aprs.fi), **TETRA** (clear-mode, experimental) built in, amateur-radio **SSTV** pictures (with live preview and gallery), **CW**, **RTTY** and **PSK31/63** text (experimental, with callsign/Maidenhead/QRZ parsing) built in too, plus **VDL2** (dumpvdl2), **rtl_433** sensors and **wM-Bus meters** as separate programs — all working on every supported SDR. Everything lands in **Messages** (plus a compact live card right on Listen) with search, filters, distance from home and statistics.
 - **Notifications** with rules ("speech on 145.500", "a word in a transcript", "a sensor
   below 0 °C", "a receiver lost") to ntfy, Telegram, Discord, Slack, Microsoft Teams,
   PagerDuty, any webhook with your own JSON template (Gotify, Pushover, Signal...) or MQTT -
   with the recording attached, the transcript, a link to listen, quiet hours and summaries. Nothing is sent until you add a channel.
-- **Backup of the settings** (Settings → Backup): bands, Memory List, presets, schedule, add-ons
+- **Backup of the settings** (Settings → Backup of the settings): bands, Memory List, presets, schedule, add-ons
   and notifications in one file, checked before it is restored; keys are left out unless you ask.
-- A **schedule** per receiver: scan some bands in some hours, run an add-on in
-  others. Details: [docs/addons.md](docs/addons.md).
+- A **schedule** per receiver: scan some bands in some hours, turn on built-in
+  decoders (ACARS, APRS, TETRA, SSTV, CW, RTTY, PSK) alongside voice scanning, or
+  run an external add-on in others. Details: [docs/addons.md](docs/addons.md).
 
 **Listening and recording**
-- Live audio in the browser with a frequency display, signal level and live
-  spectrum; voice is levelled so a weak and a strong station
-  sound alike. Works on phones, with lock-screen controls.
-- Skip, skip + blacklist, solo a band, listen to a single frequency.
+- Live audio in the browser with a frequency display, signal level, live
+  spectrum/waterfall and a compact live **Decoded messages** card; voice is
+  levelled so weak and strong stations sound alike. Works on phones with
+  lock-screen controls and a collapsible mini-player.
+- Click the live spectrum/waterfall to listen to a frequency right away (with
+  modulation selection; scanning resumes when you leave), skip, skip + blacklist,
+  or solo a band.
 - One file per transmission (WAV or MP3), named by time and frequency, with a
   hold time that keeps call and reply together. Squelch, noise reduction, a cap
   on simultaneous recordings, manual recording and raw IQ (SigMF).
 - Automatic cleanup by age or disk space, keeping favorites.
 
 **Recordings library**
-- Browse by frequency, band or language; search by frequency, channel name,
-  date or transcript; filter by time and quality.
+- Fast paginated browsing (100,000+ recordings, Raspberry Pi friendly) by
+  frequency, band or language; search by frequency, channel name, date,
+  transcript or note; filter by time (including a specific day), content
+  (transcript, note, speech/noise), minimum duration and quality, plus
+  worst-quality sort.
 - A quality score that tells speech from noise and data bursts, a waveform,
-  click-to-seek playback with auto-advance, favorites, bulk actions, ZIP
-  download.
+  click-to-seek playback with auto-advance, favorites, notes, bulk actions, ZIP
+  and CSV export.
 - Flight replay for aviation recordings: one click opens FlightRadar24 or
   ADS-B Exchange at the moment of the recording around your location.
-- Statistics for a day, week, month or everything: busiest frequencies and bands, the hours of the
-  week, what was heard for the first time, and a page of its own for every frequency.
+- Statistics for 24 h, 7, 30 or 90 days, everything, or a custom date range:
+  busiest frequencies and bands, the hours of the week, what was heard for the
+  first time, a page of its own for every frequency, and CSV export (including
+  for add-on statistics).
 - Optional speech-to-text with [Whisper](https://github.com/SYSTRAN/faster-whisper),
   installed from the app; it can run on a faster computer than the one
   scanning ([what it needs](#transcription-needs-more-than-scanning)).
@@ -89,7 +92,7 @@ headless receiver you listen to from any phone or PC on your network.
 - *Settings → Receiver health* shows lost samples and other signs of trouble;
   *Test the receiver* measures it and *Report a problem* opens a GitHub issue
   with the report filled in.
-- Optional access password; light and dark theme; English and Polish.
+- Optional access password; light and dark theme; 12- and 24-hour clock; English and Polish.
 
 ## Hardware
 
@@ -389,6 +392,7 @@ in `THIRD-PARTY-LICENSES.txt` (ffmpeg there is a GPLv3 build; `libhackrf` and
 `libairspy` are BSD-3-Clause, `libusb` LGPL-2.1).
 
 Not bundled, fetched only on the user's request from their publishers:
+GTCRN neural noise reduction (`gtcrn_simple.onnx`, MIT, via `onnxruntime`),
 transcription (faster-whisper, CTranslate2 and the default model
 `Systran/faster-whisper-large-v3`, all MIT; the optional English aviation model
 `jacktol/whisper-medium.en-fine-tuned-for-ATC-faster-whisper`), the digital
