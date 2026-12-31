@@ -355,7 +355,7 @@ export function decodersCard(box, onRender = null) {
       if (!a.can_install) return null;
       return st.running ? h('span.chip.accent.live', h('span.dot'), t('Installing…'))
         : h('button', { onclick: () => act('/api/addons/install', { id: a.id }) }, icon('download'),
-          external ? t('Install') : a.kind === 'audio' ? t('Build add-on') : t('Build decoder'));
+          (external || a.kind === 'audio') ? t('Install') : t('Build decoder'));
     }
     if (!external) {
       return toggle(a.enabled ? t('On') : t('Off'), a.enabled, (v) => {
@@ -406,16 +406,11 @@ export function decodersCard(box, onRender = null) {
       const o = a.options || {};
       if (a.enabled) {
         top.push(h('p.faint.small', { style: { margin: 0 } },
-          t('Replaces the built-in noise reduction for live audio and recordings. Adjust overall strength in Listen → Audio.')));
+          t('Replaces the built-in noise reduction for live audio and recordings. Recommended strength in Listen → Audio: 85–100% (100% = silent pauses).')));
       }
       more.push(
-        setting(t('Profile'), t('Balanced preserves weak voices cleanly; Strong lowers the background floor further on very noisy channels.'),
-          select([['balanced', t('Balanced (recommended)')], ['strong', t('Strong')]], o.profile || 'balanced',
-            (v) => setOption(a, 'profile', v), { style: { width: 'auto' } })),
-        setting(t('Carrier auto-notch'), t('Automatically detects and suppresses persistent whistles, heterodynes and carrier hum.'),
-          toggle('', o.notch !== false, (v) => setOption(a, 'notch', v))),
-        setting(t('AM impulse de-clicker'), t('Suppresses short static pops and crackles before spectral filtering.'),
-          toggle('', o.declick !== false, (v) => setOption(a, 'declick', v))),
+        setting(t('Voice bandpass filter (300–3400 Hz)'), t('Cuts sub-300 Hz carrier hum/CTCSS rumble and >3.4 kHz hiss before the neural model. Recommended for AM/NFM/SSB voice.'),
+          toggle('', o.bandpass !== false, (v) => setOption(a, 'bandpass', v))),
         fold(`${a.id}-advanced`, t('Advanced'),
           h('p.faint.small', { style: { margin: '6px 0' } }, t('Found: {path}', { path: a.program })),
           pathSetting(a),
@@ -477,7 +472,7 @@ export function decodersCard(box, onRender = null) {
 
   // By what one wants to receive, not by how the decoder is built.
   const GROUPS = () => [
-    [t('Audio processing'), ['nr_mmse']],
+    [t('Audio processing'), ['nr_gtcrn']],
     [t('Sensors and meters'), ['rtl_433', 'wmbusmeters']],
     [t('Amateur radio'), ['aprs', 'sstv', 'cw', 'rtty', 'psk']],
     [t('Aircraft'), ['acars', 'vdl2']],

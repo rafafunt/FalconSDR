@@ -85,9 +85,10 @@ CATALOG: tuple[AddonSpec, ...] = (
     AddonSpec("psk", "PSK31 / PSK63", "builtin",
               "Reads amateur keyboard chats in PSK31 and PSK63.",
               "FalconSDR, GPL-3.0-or-later", frequencies="psk_frequencies_hz", exe=("falconsdr-ham", "falconsdr-ham.exe"), experimental=True),
-    AddonSpec("nr_mmse", "Advanced noise reduction (MMSE-LSA)", "audio",
-              "Fast Rust radio noise reducer (Ephraim-Malah MMSE-LSA, speech-presence noise tracker, auto-notch and AM de-clicker). Replaces the built-in noise reduction for live audio and recordings when switched on.",
-              "FalconSDR, GPL-3.0-or-later", exe=("libfalconsdr_nr.so", "libfalconsdr_nr.dylib", "falconsdr_nr.dll")),
+    AddonSpec("nr_gtcrn", "Advanced noise reduction (GTCRN AI)", "audio",
+              "Ultra-lightweight neural speech enhancer (GTCRN, 523 KB, native 16 kHz). Strips AM/FM radio static to near silence while preserving weak voices on live audio and recordings.",
+              "GTCRN: MIT, ONNX Runtime: MIT", homepage="https://github.com/Xiaobin-Rong/gtcrn",
+              exe=("gtcrn_simple.onnx",)),
 )
 SPECS = {s.id: s for s in CATALOG}
 
@@ -107,9 +108,9 @@ OPTION_DEFAULTS: dict[str, dict] = {
     "cw": {"demod": "auto", "wpm": "", "tone": "", "threshold": 45},
     "rtty": {"demod": "auto", "baud": "", "shift": "", "polarity": "auto", "tone": ""},
     "psk": {"demod": "auto", "mode": "auto", "tone": ""},
-    "nr_mmse": {"profile": "balanced", "notch": True, "declick": True},
+    "nr_gtcrn": {"bandpass": True},
 }
-_CHOICES = {"demod": ("auto", "NFM", "USB", "LSB"), "polarity": ("auto", "normal", "reverse"), "mode": ("auto", "31", "63"), "profile": ("balanced", "strong")}
+_CHOICES = {"demod": ("auto", "NFM", "USB", "LSB"), "polarity": ("auto", "normal", "reverse"), "mode": ("auto", "31", "63")}
 _AUTO_NUMBERS = {"wpm": (5, 60), "tone": (300, 2800), "baud": (40, 110), "shift": (60, 1000)}
 
 
@@ -180,7 +181,7 @@ def _validate_option(key: str, value):
         return "" if str(value).strip() == "" else _number(value, *_AUTO_NUMBERS[key], key)
     if key == "threshold":
         return int(_number(value, 20, 80, "threshold"))
-    if key in ("remotes", "notch", "declick"):
+    if key in ("remotes", "bandpass"):
         return bool(value)
     if key == "extra_decoders":
         if not isinstance(value, (list, tuple, set)):
@@ -281,10 +282,8 @@ def _install_hint(spec: AddonSpec) -> str:
         if installer.can_install("tetra"):
             return tr("FalconSDR can compile the bundled Rust TETRA decoder locally (needs cargo/rustc), or put falconsdr-tetra in {folder}.").format(folder=BIN_DIR / "tetra")
         return tr("Put falconsdr-tetra in {folder} or set its path below.").format(folder=BIN_DIR / "tetra")
-    if spec.id == "nr_mmse":
-        if installer.can_install("nr_mmse"):
-            return tr("FalconSDR can compile the bundled Rust MMSE-LSA noise reducer locally (needs cargo/rustc, zero external dependencies).").format()
-        return tr("Put {name} in {folder} or set its path below.").format(name=nr_addon.lib_filename(), folder=nr_addon.NR_BIN_DIR)
+    if spec.id == "nr_gtcrn":
+        return tr("FalconSDR downloads the 523 KB GTCRN model (verified by SHA-256) and installs onnxruntime automatically. Works on x86, Raspberry Pi ARM64, macOS and Windows.")
     if spec.id == "rtl_433":
         if installer.can_install("rtl_433"):
             return tr("FalconSDR can download the ready build the author publishes for this system.")
@@ -367,10 +366,10 @@ class AddonManager:
 
     def _sync_nr_runtime(self) -> None:
         cfg = self._config.addons
-        opts = clean_options("nr_mmse", cfg.options.get("nr_mmse", {}), {})
+        opts = clean_options("nr_gtcrn", cfg.options.get("nr_gtcrn", {}), {})
         nr_addon.sync_runtime(
-            enabled="nr_mmse" in cfg.enabled,
-            custom_path=str(cfg.paths.get("nr_mmse", "")),
+            enabled="nr_gtcrn" in cfg.enabled,
+            custom_path=str(cfg.paths.get("nr_gtcrn", "")),
             options=opts,
         )
 
@@ -484,9 +483,9 @@ class AddonManager:
         if addon_id == "tetra":
             exe = tetra_addon.tetra_executable(str(self._config.addons.paths.get("tetra", "")))
             return str(exe) if exe is not None else None
-        if addon_id == "nr_mmse":
-            lib = nr_addon.nr_library(str(self._config.addons.paths.get("nr_mmse", "")))
-            return str(lib) if lib is not None else None
+        if addon_id == "nr_gtcrn":
+            model = nr_addon.nr_model_path(str(self._config.addons.paths.get("nr_gtcrn", "")))
+            return str(model) if (model is not None and nr_addon.has_onnxruntime()) else None
         return find_program(spec.exe, str(self._config.addons.paths.get(addon_id, "")), addon_id) if spec.exe else None
 
     def status(self) -> list[dict]:
@@ -547,7 +546,7 @@ class AddonManager:
             cfg.extra_args = {**cfg.extra_args, addon_id: raw_extra}
         if "listen_to_data" in patch:
             cfg.listen_to_data = bool(patch["listen_to_data"])
-        if addon_id == "nr_mmse":
+        if addon_id == "nr_gtcrn":
             self._sync_nr_runtime()
         self._config.save()
 

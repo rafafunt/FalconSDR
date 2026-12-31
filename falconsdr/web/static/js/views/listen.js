@@ -585,7 +585,7 @@ export function listenView(root) {
         slider({ name: t('Hold after a transmission'), min: 0, max: 30000, step: 100, value: c.timing.linger_time_ms, format: (v) => `${(v / 1000).toFixed(1)} s`, oninput: (v) => patchConfig({ timing: { linger_time_ms: v } }) }),
         h('div.col', { style: { gap: '6px' } },
           toggle(t('Noise reduction'), c.noise_reduction.enabled, (v) => { patchConfig({ noise_reduction: { enabled: v } }); nr.input.disabled = !v; },
-            { hint: (c.addons && c.addons.enabled && c.addons.enabled.includes('nr_mmse')) ? t('MMSE-LSA (Rust) active — configured in Add-ons') : t('Adaptive filter for weak, noisy voice') }),
+            { hint: (c.addons && c.addons.enabled && c.addons.enabled.includes('nr_gtcrn')) ? t('GTCRN AI active — configured in Add-ons') : t('Adaptive filter for weak, noisy voice') }),
           nr),
         recencyBoost(c.recency_boost)));
     mount(quick,

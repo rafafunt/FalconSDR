@@ -6125,50 +6125,26 @@ msgstr "Pokaż więcej (+{n})"
 msgid "Audio processing"
 msgstr "Przetwarzanie dźwięku"
 
-msgid "Advanced noise reduction (MMSE-LSA)"
-msgstr "Zaawansowana redukcja szumów (MMSE-LSA)"
+msgid "Advanced noise reduction (GTCRN AI)"
+msgstr "Zaawansowana redukcja szumów (GTCRN AI)"
 
-msgid "Fast Rust radio noise reducer (Ephraim-Malah MMSE-LSA, speech-presence noise tracker, auto-notch and AM de-clicker). Replaces the built-in noise reduction for live audio and recordings when switched on."
-msgstr "Szybki radiowy odszumiacz w Ruście (Ephraim-Malah MMSE-LSA, detekcja obecności mowy SPP, automatyczny filtr notch i de-clicker AM). Po włączeniu zastępuje domyślną redukcję szumów w podsłuchu na żywo i w nagraniach."
+msgid "Ultra-lightweight neural speech enhancer (GTCRN, 523 KB, native 16 kHz). Strips AM/FM radio static to near silence while preserving weak voices on live audio and recordings."
+msgstr "Ultralekki neuronowy odszumiacz mowy (GTCRN, 523 KB, natywne 16 kHz). Usuwa szum radiowy AM/FM niemal do ciszy z zachowaniem słabych głosów w podsłuchu na żywo i w nagraniach."
 
-msgid "FalconSDR can compile the bundled Rust MMSE-LSA noise reducer locally (needs cargo/rustc, zero external dependencies)."
-msgstr "FalconSDR może skompilować wbudowany odszumiacz MMSE-LSA w Ruście lokalnie (wymaga cargo/rustc, brak zewnętrznych zależności)."
+msgid "FalconSDR downloads the 523 KB GTCRN model (verified by SHA-256) and installs onnxruntime automatically. Works on x86, Raspberry Pi ARM64, macOS and Windows."
+msgstr "FalconSDR pobiera model GTCRN (523 KB, weryfikacja SHA-256) i automatycznie instaluje onnxruntime. Działa na x86, Raspberry Pi ARM64, macOS i Windows."
 
-msgid "Put {name} in {folder} or set its path below."
-msgstr "Umieść plik {name} w folderze {folder} albo podaj jego ścieżkę poniżej."
+msgid "Could not install onnxruntime automatically."
+msgstr "Nie udało się automatycznie zainstalować onnxruntime."
 
-msgid "Noise reducer source code (nr-rs/) is not present in this installation."
-msgstr "Kod źródłowy odszumiacza (nr-rs/) nie jest obecny w tej instalacji."
+msgid "Replaces the built-in noise reduction for live audio and recordings. Recommended strength in Listen → Audio: 85–100% (100% = silent pauses)."
+msgstr "Zastępuje wbudowaną redukcję szumów w podsłuchu na żywo i w nagraniach. Zalecana siła w Nasłuch → Dźwięk: 85–100% (100% = ciche pauzy)."
 
-msgid "Build add-on"
-msgstr "Skompiluj dodatek"
+msgid "Voice bandpass filter (300–3400 Hz)"
+msgstr "Filtr pasmowy mowy (300–3400 Hz)"
 
-msgid "Replaces the built-in noise reduction for live audio and recordings. Adjust overall strength in Listen → Audio."
-msgstr "Zastępuje wbudowaną redukcję szumów w podsłuchu na żywo i w nagraniach. Ogólną siłę ustawisz w Nasłuch → Dźwięk."
+msgid "Cuts sub-300 Hz carrier hum/CTCSS rumble and >3.4 kHz hiss before the neural model. Recommended for AM/NFM/SSB voice."
+msgstr "Wycina buczenie nośnej/CTCSS poniżej 300 Hz oraz syk powyżej 3,4 kHz przed siecią neuronową. Zalecane dla głosu AM/NFM/SSB."
 
-msgid "Profile"
-msgstr "Profil"
-
-msgid "Balanced preserves weak voices cleanly; Strong lowers the background floor further on very noisy channels."
-msgstr "Zrównoważony najlepiej chroni słabe głosy; Mocny jeszcze głębiej wycisza tło na bardzo zaszumionych kanałach."
-
-msgid "Balanced (recommended)"
-msgstr "Zrównoważony (zalecany)"
-
-msgid "Strong"
-msgstr "Mocny"
-
-msgid "Carrier auto-notch"
-msgstr "Auto-notch nośnej"
-
-msgid "Automatically detects and suppresses persistent whistles, heterodynes and carrier hum."
-msgstr "Automatycznie wykrywa i tłumi stałe gwizdy, heterodyny i buczenie nośnej."
-
-msgid "AM impulse de-clicker"
-msgstr "De-clicker trzasków AM"
-
-msgid "Suppresses short static pops and crackles before spectral filtering."
-msgstr "Tłumi krótkie trzaski i zakłócenia impulsowe przed filtrowaniem widmowym."
-
-msgid "MMSE-LSA (Rust) active — configured in Add-ons"
-msgstr "Aktywny MMSE-LSA (Rust) — konfiguracja w Dodatkach"
+msgid "GTCRN AI active — configured in Add-ons"
+msgstr "Aktywny GTCRN AI — konfiguracja w Dodatkach"

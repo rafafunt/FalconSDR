@@ -51,5 +51,3 @@ tests/live_audio/out/
 # Rust TETRA decoder build output
 tetra-rs/target/
 ham-rs/target/
-nr-rs/target/
-nr-rs/Cargo.lock

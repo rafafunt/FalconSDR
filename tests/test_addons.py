@@ -2490,8 +2490,8 @@ class HamTest(unittest.TestCase):
         self.assertEqual(ended, [dec])
 
 
-class NrMmseAddonTest(unittest.TestCase):
-    """Rust MMSE-LSA noise reduction add-on: library loading, live switching, attenuation and manager integration."""
+class NrGtcrnAddonTest(unittest.TestCase):
+    """GTCRN neural noise reduction add-on: catalog, perceptual curve, streaming attenuation and live switching."""
 
     def tearDown(self) -> None:
         from falconsdr.addons import nr
@@ -2503,46 +2503,49 @@ class NrMmseAddonTest(unittest.TestCase):
         cfg = AppConfig()
         mgr = mgr_mod.AddonManager(cfg)
         status = {a["id"]: a for a in mgr.status()}
-        self.assertIn("nr_mmse", status)
-        a = status["nr_mmse"]
+        self.assertIn("nr_gtcrn", status)
+        a = status["nr_gtcrn"]
         self.assertEqual(a["kind"], "audio")
-        self.assertFalse(mgr.can_run("nr_mmse"))
-        self.assertFalse(mgr.can_decode("nr_mmse"))
+        self.assertFalse(mgr.can_run("nr_gtcrn"))
+        self.assertFalse(mgr.can_decode("nr_gtcrn"))
         self.assertIsNone(mgr.claim(125_450_000))
-        self.assertEqual(a["options"], {"profile": "balanced", "notch": True, "declick": True})
+        self.assertEqual(a["options"], {"bandpass": True})
 
         with mock.patch.object(cfg, "save"):
-            mgr.configure("nr_mmse", {"enabled": True, "options": {"profile": "strong", "notch": False, "declick": True}})
-        self.assertIn("nr_mmse", cfg.addons.enabled)
-        self.assertEqual(cfg.addons.options["nr_mmse"], {"profile": "strong", "notch": False, "declick": True})
-        with self.assertRaises(ValueError):
-            mgr.configure("nr_mmse", {"options": {"profile": "invalid"}})
-        if nr.is_nr_installed():
-            self.assertEqual(nr.active_backend_name(), "nr_mmse")
+            mgr.configure("nr_gtcrn", {"enabled": True, "options": {"bandpass": False}})
+        self.assertIn("nr_gtcrn", cfg.addons.enabled)
+        self.assertEqual(cfg.addons.options["nr_gtcrn"], {"bandpass": False})
+        # Perceptual dry mix curve: 100% -> 0.0 (no hiss leak), 80% < 0.04, 0% -> 1.0
+        self.assertEqual(nr.perceptual_dry_mix(1.0), 0.0)
+        self.assertLess(nr.perceptual_dry_mix(0.8), 0.04)
+        self.assertEqual(nr.perceptual_dry_mix(0.0), 1.0)
 
     def test_switchable_reducer_attenuates_noise_and_toggles_live(self) -> None:
         from falconsdr.addons import nr
-        if not nr.is_nr_installed():
-            self.skipTest("nr-rs library not built")
+        env_model = os.environ.get("FALCONSDR_GTCRN_TEST_MODEL", "")
+        model = nr.nr_model_path(env_model)
+        if model is None or not nr.has_onnxruntime():
+            self.skipTest("GTCRN model or onnxruntime not installed")
         rng = np.random.default_rng(42)
         noise = rng.normal(0.0, 0.12, RATE * 2).astype(np.float32)
+        noise[500] = np.nan
 
-        nr.sync_runtime(True, options={"profile": "balanced", "notch": True, "declick": True})
+        nr.sync_runtime(True, custom_path=str(model), options={"bandpass": True})
         red = nr.make_noise_reducer(RATE)
         self.addCleanup(red.close)
         chunks = [red.process(noise[i:i + 375], strength=1.0) for i in range(0, noise.size, 375)]
         out = np.concatenate(chunks)
         self.assertGreater(out.size, RATE)
         self.assertTrue(np.all(np.isfinite(out)))
-        in_rms = float(np.sqrt(np.mean(noise[RATE // 2:out.size] ** 2)))
+        in_rms = float(np.sqrt(np.mean(np.nan_to_num(noise)[RATE // 2:out.size] ** 2)))
         out_rms = float(np.sqrt(np.mean(out[RATE // 2:] ** 2)))
-        # Expect > 10 dB stationary noise suppression
-        self.assertLess(out_rms, in_rms * 0.32, f"in_rms={in_rms:.4f} out_rms={out_rms:.4f}")
-        self.assertIsNotNone(red._rust)
+        # Expect > 20 dB stationary noise suppression on pure white noise
+        self.assertLess(out_rms, in_rms * 0.10, f"in_rms={in_rms:.4f} out_rms={out_rms:.4f}")
+        self.assertIsNotNone(red._gtcrn)
 
         # Toggle off live: switches cleanly back to built-in Python NoiseReducer
         nr.sync_runtime(False)
-        out2 = red.process(noise[:1024], strength=0.75)
-        self.assertIsNone(red._rust)
+        out2 = red.process(np.nan_to_num(noise[:1024]), strength=0.75)
+        self.assertIsNone(red._gtcrn)
         self.assertIsNotNone(red._python)
         self.assertTrue(np.all(np.isfinite(out2)))
