@@ -1317,6 +1317,26 @@ class UpdatesTest(unittest.TestCase):
         started.assert_not_called()
         self.assertFalse((Path(os.environ["HOME"]) / "falconsdr-update" / self.ASSETS[4]["name"]).exists())
 
+    def test_windows_installer_uses_batch_file_without_cmd_quoting(self) -> None:
+        from unittest import mock
+        from falconsdr import updates
+        upd_dir = Path(os.environ["HOME"]) / "falconsdr update 100%"
+        upd_dir.mkdir(parents=True, exist_ok=True)
+        setup = upd_dir / "FalconSDR-1.12.0-windows-x64-setup.exe"
+        setup.write_bytes(b"MZ")
+        with mock.patch.object(updates.subprocess, "Popen") as popen:
+            updates._start_windows_installer(setup)
+        popen.assert_called_once()
+        cmd = popen.call_args.args[0]
+        self.assertEqual(cmd, ["cmd.exe", "/d", "/c", "update.cmd"])
+        self.assertEqual(popen.call_args.kwargs["cwd"], str(upd_dir.resolve()))
+        self.assertNotIn('\\"', updates.subprocess.list2cmdline(cmd))
+        bat_text = (upd_dir / "update.cmd").read_text(encoding="utf-8")
+        self.assertIn("chcp 65001 >nul", bat_text)
+        self.assertIn("100%%", bat_text)
+        self.assertIn("/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS", bat_text)
+        self.assertIn('explorer.exe', bat_text)
+
 
 
 class SdrplayTest(unittest.TestCase):

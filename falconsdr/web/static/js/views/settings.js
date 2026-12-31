@@ -825,7 +825,7 @@ export function settingsView(root, hash, scope = 'settings') {
             try { upd = await api.post('/api/updates/install'); } catch (e) { errorToast(e); return; }
             paintUpdates();
             clearInterval(updTimer);
-            updTimer = setInterval(() => loadUpdates(), 1000);   // progress; fails quietly once the program restarts
+            updTimer = setInterval(() => loadUpdates(), 400);    // progress; fails quietly while the app restarts
             timers.push(updTimer);
           },
         }, icon('download'), t('Install and restart')));

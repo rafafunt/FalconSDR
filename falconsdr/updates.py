@@ -254,10 +254,12 @@ class UpdateChecker:
             if kind == "appimage":
                 download.chmod(0o755)
                 os.replace(download, target)
+                time.sleep(0.6)          # let the UI poll show "Installing..." before we re-exec
                 restart_app()            # main.py re-execs $APPIMAGE, i.e. the new file
             else:
                 _start_windows_installer(download)
-                quit_app()               # the installer waits a moment for us, then starts the new version
+                time.sleep(0.8)          # let the UI poll show "Installing..." before the server shuts down
+                quit_app()               # update.cmd waits for this PID to exit, runs setup, then starts the new exe
         except Exception as exc:  # noqa: BLE001 - shown in Settings -> Updates, the running version stays
             self._set_install(state="error", error=str(exc))
 
@@ -279,11 +281,42 @@ class UpdateChecker:
 
 
 def _start_windows_installer(setup: Path) -> None:
-    """Inno Setup, silent but with its progress window, after this process has quit (it holds the files);
-    then the new version through explorer.exe like the Start menu does (gotcha 43)."""
+    """Run Inno Setup silently (showing its progress window) after this process exits,
+    then relaunch FalconSDR through explorer.exe like the Start menu does (gotcha 43).
+
+    Written to a local ``update.cmd`` and invoked via ``cmd.exe /d /c update.cmd``
+    with ``cwd=setup.parent``: passing quoted paths directly to ``cmd.exe /c`` causes
+    Python's ``list2cmdline`` to escape inner quotes as ``\\"``, which ``cmd.exe``
+    treats literally — failing to launch the installer and making ``explorer.exe``
+    open the Documents folder on the mangled path.
+    """
     exe = Path(sys.executable).resolve()
-    script = (f'ping -n 6 127.0.0.1 >nul & "{setup}" /SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS'
-              f' & explorer.exe "{exe}"')
+    setup_str = str(setup.resolve()).replace("%", "%%")
+    exe_str = str(exe).replace("%", "%%")
+    pid = os.getpid()
+    bat = setup.parent / "update.cmd"
+    bat.write_text(
+        "@echo off\n"
+        "chcp 65001 >nul\n"
+        "setlocal\n"
+        "for /L %%i in (1,1,20) do (\n"
+        f'  tasklist /FI "PID eq {pid}" /NH 2>nul | findstr /C:" {pid} " >nul || goto :install\n'
+        "  ping -n 2 127.0.0.1 >nul\n"
+        ")\n"
+        ":install\n"
+        f'"{setup_str}" /SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS\n'
+        "if errorlevel 1 exit /b 1\n"
+        f'if exist "{exe_str}" start "" "%SystemRoot%\\explorer.exe" "{exe_str}"\n',
+        encoding="utf-8",
+        newline="\r\n",
+    )
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    subprocess.Popen(["cmd.exe", "/c", script], creationflags=flags, close_fds=True,
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.Popen(
+        ["cmd.exe", "/d", "/c", bat.name],
+        cwd=str(bat.parent),
+        creationflags=flags,
+        close_fds=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
