@@ -9,6 +9,7 @@ serviced at once, each in its own _Slot.
 """
 from __future__ import annotations
 
+import bisect
 import datetime as dt
 import gc
 import math
@@ -1469,6 +1470,10 @@ class ScannerEngine(threading.Thread):
                                weight_by_freq.get(f, 0.0))
                 priority_lanes.append(_Lane(weight=lane_weight, windows=windows, is_range=False))
 
+        # A pooled window gets a band's overrides only if all its frequencies
+        # come from that band; a window spanning two bands uses global settings.
+        freq_to_band: dict[int, VfoRangeConfig] = {}
+
         # -- priority range-lanes: weighted bands, each sweeping its own
         # grid in its own internal rotation across turns. -------------------
         for vr in weighted_bands:
@@ -1482,6 +1487,7 @@ class ScannerEngine(threading.Thread):
             for f in freqs:
                 if f not in bw_map:
                     _claim(f, float(max(1, vr.step_hz)), band_mod, weight=vr.weight)
+                freq_to_band[f] = vr
             windows = plan_windows(freqs, sample_rate, max(1, vr.step_hz))
             # start == stop ("Single frequency" on Listen) is a point, not a
             # range - no edge to extend (gotcha 31).
@@ -1494,9 +1500,6 @@ class ScannerEngine(threading.Thread):
 
         # -- default lane: everything with weight 0, pooled together. -------
         default_freqs: list[int] = []
-        # A pooled window gets a band's overrides only if all its frequencies
-        # come from that band; a window spanning two bands uses global settings.
-        freq_to_band: dict[int, VfoRangeConfig] = {}
         # Real swept-band frequencies - the only edges _extend_edges() may extend.
         band_freqs: set[int] = set()
         for c in plain_channels:
@@ -1570,6 +1573,46 @@ class ScannerEngine(threading.Thread):
                     low=f"{low / 1e6:g}", high="..." if high >= OPEN_END_HZ else f"{high / 1e6:g}"))
         elif self._share[1] > 1:
             default_windows, priority_lanes = _partition_windows(default_windows, priority_lanes, group.index(self._share[0]), len(group))
+
+        # Include already-scanned channels that fall in each window's outer 5% IQ
+        # skirt (between USABLE_FRACTION/2 and Nyquist - channel_bw). Window spacing
+        # still keeps every channel in the clean inner 90% of its home window, while
+        # parked windows no longer miss strong edge transmissions visible on the waterfall.
+        own_rate = rates[self._share[0]]
+        all_pool = sorted(bw_map)
+        half_iq = own_rate / 2.0
+
+        def _attach_skirt_freqs(win_list: list[ScanWindow]) -> None:
+            for w in win_list:
+                lo_i = bisect.bisect_left(all_pool, int(w.center_hz - half_iq))
+                hi_i = bisect.bisect_right(all_pool, int(w.center_hz + half_iq))
+                if lo_i >= hi_i:
+                    continue
+                existing = set(w.freqs)
+                added = False
+                for f in all_pool[lo_i:hi_i]:
+                    if f in existing:
+                        continue
+                    guard = max(bw_map.get(f, 12_500.0), 12_500.0)
+                    if abs(f - w.center_hz) > half_iq - guard:
+                        continue
+                    owner = freq_to_band.get(f)
+                    if w.band is not None:
+                        if owner is not w.band:
+                            continue
+                    else:
+                        if ((owner.antenna or "") if owner is not None else "") != w.antenna:
+                            continue
+                    w.freqs.append(f)
+                    existing.add(f)
+                    added = True
+                if added:
+                    w.freqs.sort()
+
+        _attach_skirt_freqs(default_windows)
+        for lane in priority_lanes:
+            _attach_skirt_freqs(lane.windows)
+
         with self._lock:
             self._priority_lanes = priority_lanes
             self._default_lane = _Lane(weight=0.0, windows=default_windows, is_range=False)
@@ -2083,10 +2126,16 @@ class ScannerEngine(threading.Thread):
 
     def _apply_edge_compensation(self, powers: dict[int, float], center_hz: float) -> dict[int, float]:
         """Edge-corrected powers for triggering/the level meter only - logs and
-        metadata stay raw, or the correction would feed back into its own data."""
+        metadata stay raw, or the correction would feed back into its own data.
+        Outer-skirt channels past USABLE_FRACTION/2 stay unboosted so edge roll-off
+        never false-triggers while strong signals crossing the trigger line still catch."""
         if self._edge_compensation is None or not self._edge_compensation.has_data:
             return powers
-        return {f: v + self._correction_db(f - center_hz) for f, v in powers.items()}
+        usable_half = self.sample_rate_hz * USABLE_FRACTION / 2.0
+        return {
+            f: v + (self._correction_db(f - center_hz) if abs(f - center_hz) <= usable_half else 0.0)
+            for f, v in powers.items()
+        }
 
     # -- per-channel and per-band overrides ------------------------------
     # Precedence: Memory List channel override -> Band override -> Global setting.

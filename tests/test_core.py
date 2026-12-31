@@ -1613,6 +1613,38 @@ class LiveBandOverrideTest(unittest.TestCase):
         out = channel_powers_from_spectrum(spectrum, 100e6, [100_000_000, 100_050_000], {100_000_000: 12_500.0})
         self.assertEqual(set(out), {100_000_000, 100_050_000})
 
+    def test_outer_skirt_channels_monitored_without_edge_boost(self) -> None:
+        from types import SimpleNamespace
+        from falconsdr.channelizer import USABLE_FRACTION
+        from falconsdr.config import AppConfig, VfoRangeConfig
+        from falconsdr.scanner_engine import ScannerEngine
+
+        cfg = AppConfig()
+        cfg.device.sample_rate_hz = 2_400_000.0
+        cfg.bands = [VfoRangeConfig(id="air", label="air", start_hz=121_000_000, stop_hz=136_800_000, step_hz=8_333, enabled=True)]
+        eng = ScannerEngine(cfg, [], [])
+        eng._rebuild_windows()
+        wins = eng._default_lane.windows
+        self.assertGreaterEqual(len(wins), 6)
+        # Middle window must also monitor neighbouring same-band channels inside the outer 5% IQ skirt
+        mid = wins[len(wins) // 2]
+        usable_half = cfg.device.sample_rate_hz * USABLE_FRACTION / 2.0
+        half_iq = cfg.device.sample_rate_hz / 2.0
+        self.assertLess(min(mid.freqs), mid.center_hz - usable_half)
+        self.assertGreater(max(mid.freqs), mid.center_hz + usable_half)
+        # Must stay strictly clear of Nyquist by at least 12.5 kHz
+        self.assertGreaterEqual(min(mid.freqs), mid.center_hz - half_iq + 12_500)
+        self.assertLessEqual(max(mid.freqs), mid.center_hz + half_iq - 12_500)
+
+        # EdgeCompensation must boost inner channels but leave outer-skirt channels unboosted
+        fake_ec = SimpleNamespace(has_data=True, correction_db=lambda _off: 4.5)
+        eng._edge_compensation = fake_ec
+        inner_f = mid.center_hz + 500_000
+        skirt_f = mid.center_hz - int(usable_half + 60_000)
+        comp = eng._apply_edge_compensation({inner_f: -60.0, skirt_f: -60.0}, mid.center_hz)
+        self.assertAlmostEqual(comp[inner_f], -55.5)
+        self.assertAlmostEqual(comp[skirt_f], -60.0)
+
 
 class AmBlockEdgeTest(unittest.TestCase):
     """Demodulating in 30 ms blocks must equal demodulating the stream in one
