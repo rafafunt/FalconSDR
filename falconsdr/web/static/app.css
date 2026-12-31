@@ -796,6 +796,7 @@ button.band-pick.on span { opacity: .88; }
 }
 .switch.small { font-size: 13px; }
 .msg-detail { margin: 8px 0 0; padding: 8px 10px; background: var(--fill); border-radius: var(--radius-s); font: 12px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
+.msg-text-block { margin: 0; padding: 8px 10px; background: var(--fill); border-radius: var(--radius-s); font: 12.5px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
 .spectrum-wrap canvas { cursor: crosshair; }
 .spectrum-tip {
   position: absolute; pointer-events: none; z-index: 2; padding: 3px 8px; border-radius: 6px;

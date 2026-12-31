@@ -2549,3 +2549,35 @@ class NrGtcrnAddonTest(unittest.TestCase):
         self.assertIsNone(red._gtcrn)
         self.assertIsNotNone(red._python)
         self.assertTrue(np.all(np.isfinite(out2)))
+
+
+class AcarsEnrichTest(unittest.TestCase):
+    """ACARS structured enrichment: coordinates, flight level, route, and link-layer tagging."""
+
+    def test_enriches_real_position_route_and_link_patterns(self) -> None:
+        from falconsdr.addons.acars import enrich_acars
+        # Label 16 decimal position + altitude
+        e1 = enrich_acars({"label": "16", "text": "152148,37012,0005,1070,N 49.255,E 19.676"})
+        self.assertAlmostEqual(e1["lat"], 49.255, places=3)
+        self.assertAlmostEqual(e1["lon"], 19.676, places=3)
+        self.assertEqual(e1["altitude_ft"], 37012)
+        # Label B0 ARINC DDMM.m position
+        e2 = enrich_acars({"label": "B0", "text": "/EPWW.AFN/FMHQTR719,.A7-BAI,06A063,042430/FPON49445E020351,1"})
+        self.assertAlmostEqual(e2["lat"], 49.74167, places=3)
+        self.assertAlmostEqual(e2["lon"], 20.58500, places=3)
+        # Label H1 #M1BPOS + FL365
+        e3 = enrich_acars({"label": "H1", "text": "#M1BPOSN50104E021072,N50097E021074,054555,365,N50365E021006"})
+        self.assertAlmostEqual(e3["lat"], 50.17333, places=3)
+        self.assertAlmostEqual(e3["lon"], 21.12000, places=3)
+        self.assertEqual(e3["altitude_ft"], 36500)
+        # Route extraction without false-positive on normal English words
+        e4 = enrich_acars({"label": "H1", "text": "#10BSB0122BA_A6-EGM  OMDBEPWA375\n 49487"})
+        self.assertEqual(e4["route"], "OMDB → EPWA")
+        e5 = enrich_acars({"label": "37", "text": "59,G,EPWA,LRCL,25/-"})
+        self.assertEqual(e5["route"], "EPWA → LRCL")
+        e6 = enrich_acars({"label": "80", "text": "FLTWATCH:HELLO. CURRENTLY HAVE GPS INTF"})
+        self.assertNotIn("route", e6)
+        self.assertNotIn("layer", e6)
+        # Empty link pings tagged as link layer
+        self.assertEqual(enrich_acars({"label": "_?", "text": ""}).get("layer"), "link")
+        self.assertEqual(enrich_acars({"label": "Q0", "text": ""}).get("layer"), "link")

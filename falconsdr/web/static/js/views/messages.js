@@ -15,13 +15,111 @@ const VALID_RANGES = new Set(['300', '3600', '86400', '0']);
 const VALID_SORTS = new Set(['new', 'old', 'count']);
 const VALID_VIEWS = new Set(['items', 'who']);
 
-// How much of VDL2 to show: only ACARS messages (the text), those and other data frames, or everything
-// including the acknowledgements and polls that make up most of the traffic.
+// How much of VDL2/ACARS to show: only messages with real content, or link-layer pings/ACKs too.
 const LEVELS = () => [['acars', t('Messages')], ['data', t('Messages and data')], ['all', t('All frames')]];
+const ACARS_LEVELS = () => [['text', t('Messages')], ['all', t('All frames')]];
 export const vdl2Level = () => { try { return localStorage.getItem('vdl2Level') || 'acars'; } catch { return 'acars'; } };
-export const passes = (e) => e.kind !== 'vdl2' || vdl2Level() === 'all' || (vdl2Level() === 'data' ? e.layer !== 'link' : e.layer === 'acars');
+export const acarsLevel = () => { try { return localStorage.getItem('acarsLevel') || 'text'; } catch { return 'text'; } };
+export const isAcarsLink = (e) => e.kind === 'acars' && (e.layer === 'link' || (!e.text && ['_?', 'Q0', '5V'].includes(e.label || '')) || e.label === 'SA');
+export const passes = (e) => {
+  if (e.kind === 'vdl2') return vdl2Level() === 'all' || (vdl2Level() === 'data' ? e.layer !== 'link' : e.layer === 'acars');
+  if (e.kind === 'acars') return acarsLevel() === 'all' || !isAcarsLink(e);
+  return true;
+};
 export function levelControl(onchange) {
   return seg(LEVELS(), vdl2Level(), (v) => { try { localStorage.setItem('vdl2Level', v); } catch { /* private window */ } onchange(); });
+}
+function acarsLevelControl(onchange) {
+  return seg(ACARS_LEVELS(), acarsLevel(), (v) => { try { localStorage.setItem('acarsLevel', v); } catch { /* private window */ } onchange(); });
+}
+
+// Client-side ACARS enrichment so both newly decoded and older stored ACARS messages get
+// readable ARINC 620 labels, coordinates (OSM map link), flight levels, and ICAO routes.
+const _ACARS_POS_DEC = /(?:^|[^A-Z0-9])([NS])\s*(\d{1,2}\.\d{2,5})\s*[,/\s]+(?:LON\s*)?([EW])\s*(\d{1,3}\.\d{2,5})(?![0-9])/;
+const _ACARS_POS_DM = /(?:FPO|POS)([NS])(\d{2})(\d{2})(\d)([EW])(\d{3})(\d{2})(\d)/;
+const _ACARS_ALT_TAG = /\bALT\s+(\d{4,5})\b/;
+const _ACARS_ALT_CSV = /(?:^|[,/])\s*(\d{5})\s*(?:[,/]|$)/g;
+const _ACARS_ALT_POS = /,\d{6},(\d{3}),/;
+const _ACARS_ROUTE_CSV = /,G,([A-Z]{4}),([A-Z]{4}),/;
+const _ACARS_ROUTE_JOINED = /(?:^|[\s_])[A-Z0-9-]{4,8}\s*([A-Z]{4})([A-Z]{4})(?=\d{3,6})/;
+const _ICAO_FIRST = new Set('BCDEFGHKLMNOPRSTUVWYZ');
+
+function acarsCategory(label, text) {
+  const tx = text || '';
+  if (label === '80') return { name: t('Crew'), cls: 'good' };
+  if (['14', '16', '18', '58'].includes(label)) return { name: t('Position'), cls: 'accent' };
+  if (['21', '22', '24'].includes(label)) return { name: t('Ground'), cls: '' };
+  if (label === '37') return { name: t('Flight report'), cls: '' };
+  if (label === 'B0') return { name: t('AFN / CPDLC'), cls: 'accent' };
+  if (label === 'B6') return { name: 'ADS-C', cls: 'accent' };
+  if (label === 'SA') return { name: t('Media advisory'), cls: '' };
+  if (label === '_?') return { name: 'ACK', cls: '' };
+  if (label === 'Q0') return { name: t('Link test'), cls: '' };
+  if (label === '5V') return { name: t('Poll'), cls: '' };
+  if (label === 'H1') {
+    if (tx.startsWith('#CFB')) return { name: t('Faults (CFDS)'), cls: 'warn' };
+    if (tx.startsWith('#DFB')) return { name: t('Telemetry'), cls: '' };
+    if (tx.startsWith('#M1BPOS')) return { name: t('Position'), cls: 'accent' };
+    if (tx.startsWith('#M1BPRG')) return { name: t('Flight progress'), cls: 'accent' };
+    if (tx.startsWith('#M1B')) return { name: 'FMS', cls: '' };
+    if (tx.startsWith('#10B')) return { name: t('Telemetry'), cls: '' };
+  }
+  return null;
+}
+
+const acarsMetaCache = new WeakMap();
+function acarsMeta(e) {
+  if (e.kind !== 'acars' && e.kind !== 'vdl2') return null;
+  let m = acarsMetaCache.get(e);
+  if (m !== undefined) return m;
+  const text = e.text || '';
+  const label = e.label || '';
+  let lat = e.lat, lon = e.lon, alt = e.altitude_ft, route = e.route || '';
+  if (lat === undefined && text) {
+    const dm = _ACARS_POS_DEC.exec(text);
+    if (dm) {
+      const la = +dm[2] * (dm[1] === 'S' ? -1 : 1);
+      const lo = +dm[4] * (dm[3] === 'W' ? -1 : 1);
+      if (Math.abs(la) <= 90 && Math.abs(lo) <= 180) { lat = Math.round(la * 1e5) / 1e5; lon = Math.round(lo * 1e5) / 1e5; }
+    } else {
+      const pm = _ACARS_POS_DM.exec(text);
+      if (pm) {
+        const mLa = +pm[3] + +pm[4] / 10, mLo = +pm[7] + +pm[8] / 10;
+        if (mLa < 60 && mLo < 60) {
+          const la = (+pm[2] + mLa / 60) * (pm[1] === 'S' ? -1 : 1);
+          const lo = (+pm[6] + mLo / 60) * (pm[5] === 'W' ? -1 : 1);
+          if (Math.abs(la) <= 90 && Math.abs(lo) <= 180) { lat = Math.round(la * 1e5) / 1e5; lon = Math.round(lo * 1e5) / 1e5; }
+        }
+      }
+    }
+  }
+  if (alt === undefined && text) {
+    const am = _ACARS_ALT_TAG.exec(text);
+    if (am && +am[1] >= 1000 && +am[1] <= 60000) alt = +am[1];
+    else if (['16', '18', '58'].includes(label)) {
+      _ACARS_ALT_CSV.lastIndex = 0;
+      let cm;
+      while ((cm = _ACARS_ALT_CSV.exec(text))) {
+        const v = +cm[1];
+        if (v >= 5000 && v <= 50000) { alt = v; break; }
+      }
+    } else if (text.startsWith('#M1BPOS')) {
+      const pm = _ACARS_ALT_POS.exec(text);
+      if (pm && +pm[1] >= 50 && +pm[1] <= 550) alt = +pm[1] * 100;
+    }
+  }
+  if (!route && text) {
+    const rm = _ACARS_ROUTE_CSV.exec(text) || _ACARS_ROUTE_JOINED.exec(text);
+    if (rm && rm[1] !== rm[2] && _ICAO_FIRST.has(rm[1][0]) && _ICAO_FIRST.has(rm[2][0])) {
+      route = `${rm[1]} → ${rm[2]}`;
+    }
+  }
+  const fl = alt ? `FL${Math.round(alt / 100)}` : '';
+  const fir = label === 'B0' ? (text.match(/^\/([A-Z]{4})\.AFN/) || [])[1] || '' : '';
+  const cat = acarsCategory(label, text);
+  m = { lat, lon, alt, fl, route, fir, cat };
+  acarsMetaCache.set(e, m);
+  return m;
 }
 
 const pref = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v === '1'; } catch { return d; } };
@@ -60,7 +158,7 @@ const csvSafe = (val) => {
 };
 
 function cleanRawEvent(e) {
-  return Object.fromEntries(Object.entries(e).filter(([k]) => !['id', 'summary'].includes(k)));
+  return Object.fromEntries(Object.entries(e).filter(([k]) => !['id', 'summary', '_parts', '_partIds'].includes(k)));
 }
 
 function downloadBlob(text, mime, filename) {
@@ -141,8 +239,19 @@ function body(e) {
       ...(e.status || []).filter(newsworthy).slice(0, 3).map(statusChip), batteryChip(e)];
   }
   if ((e.kind === 'acars' || e.kind === 'vdl2') && (e.registration || e.text)) {
-    return [h('b', e.registration || ''), e.flight ? h('span.muted', e.flight) : null, e.label ? h('span.chip', e.label) : null,
-      e.text ? h('span.mono.msg-text', e.text) : null];
+    const m = acarsMeta(e);
+    const hasPos = m && m.lat !== undefined && m.lon !== undefined;
+    return [
+      h('b', e.registration || ''),
+      e.flight ? h('span.muted', e.flight) : null,
+      m && m.cat ? h('span.chip', { class: m.cat.cls, title: e.label ? `ARINC 620 [${e.label}]` : '' }, m.cat.name) : (e.label ? h('span.chip', e.label) : null),
+      m && m.route ? h('span.chip.mono', m.route) : null,
+      m && m.fl ? h('span.chip.mono', m.fl) : null,
+      m && m.fir ? h('span.chip.mono', m.fir) : null,
+      e._parts > 1 ? h('span.chip', t('{n} parts', { n: e._parts })) : null,
+      hasPos ? mapLink(m) : null,
+      e.text ? h('span.mono.msg-text', e.text.replace(/\s*\n\s*/g, ' · ')) : null,
+    ];
   }
   if (e.kind === 'vdl2') return [h('span.muted', `${e.src || '?'} → ${e.dst || '?'}`), h('span.chip', e.frame_type || '?')];
   if (e.kind === 'aprs') {
@@ -195,6 +304,10 @@ export function whoOf(e) {
 // What a message says, as a table a person can read. Everything else the decoder reported is in the raw data.
 function facts(e, count, times) {
   const time = (ts) => new Date(ts * 1000).toLocaleString();
+  const am = acarsMeta(e);
+  const posObj = e.lat !== undefined && e.lon !== undefined ? e : (am && am.lat !== undefined && am.lon !== undefined ? am : null);
+  const labelVal = (e.kind === 'acars' || e.kind === 'vdl2') && e.label
+    ? (am && am.cat ? `${e.label} — ${am.cat.name}` : e.label) : '';
   const rows = [
     [t('Received'), count > 1 ? t('{n} times: {list}', { n: count, list: times.map((x) => fmtTime(new Date(x * 1000).toISOString())).join(', ') }) : time(e.ts)],
     [t('Decoder'), NAMES()[e.addon] || e.addon],
@@ -202,10 +315,12 @@ function facts(e, count, times) {
     [t('Sender'), e.kind === 'sensor' ? deviceName(e) : whoOf(e)],
     [t('Recipient'), e.to || (e.kind === 'vdl2' || e.kind === 'tetra' ? e.dst : '')],
     [t('Flight'), e.flight],
-    [t('Message label'), e.kind === 'acars' || e.kind === 'vdl2' ? e.label : ''],
-    [t('Text'), e.text],
+    [t('Route'), am && am.route ? am.route : ''],
+    [t('Altitude'), am && am.fl ? `${am.fl} (${am.alt.toLocaleString()} ft)` : ''],
+    [t('Message label'), labelVal],
+    [t('Text'), e.text ? (e.text.includes('\n') ? h('pre.msg-text-block', e.text) : e.text) : ''],
     [t('Comment'), e.comment],
-    [t('Position'), e.lat !== undefined && e.lon !== undefined ? [`${(+e.lat).toFixed(5)}, ${(+e.lon).toFixed(5)} `, mapLink(e)] : ''],
+    [t('Position'), posObj ? [`${(+posObj.lat).toFixed(5)}, ${(+posObj.lon).toFixed(5)} `, mapLink(posObj)] : ''],
     ...(e.kind === 'sensor' ? readingsOf(e).map((r) => [t(r.label), readingText(r)]) : []),
     [t('Signal level'), typeof e.sig_level === 'number' ? `${e.sig_level.toFixed(1)} dB` : ''],
   ];
@@ -228,15 +343,56 @@ export function eventLine(e, count = 1, onPick = null) {
     ...parts, count > 1 ? h('span.chip.accent', `×${count}`) : null);
 }
 
+// Reassemble consecutive multi-block ACARS downlinks (same registration, label, and 3-char msg_no prefix
+// with ascending suffix A -> B -> C within 90 s), stripping the repeated 4-char sublabel (#CFB/#DFB/#10B/#M1B).
+const _ACARS_SUB = /^#(?:CFB|DFB|M1B|10B)/;
+function reassembleAcars(events) {
+  const out = [];
+  const active = new Map(); // "reg|label|prefix" -> { ev, lastSuffix }
+  for (const e of events) {
+    if (e.kind === 'acars' && e.registration && e.label && e.msg_no && /^[A-Z0-9]{3}[A-Z]$/.test(e.msg_no) && e.text) {
+      const prefix = e.msg_no.slice(0, 3);
+      const suffix = e.msg_no[3];
+      const key = `${e.registration}|${e.label}|${prefix}`;
+      const prev = active.get(key);
+      if (prev && e.ts - prev.ev.ts <= 90 && suffix > prev.lastSuffix) {
+        let piece = e.text;
+        const sub = prev.ev.text.match(_ACARS_SUB);
+        if (sub && piece.startsWith(sub[0])) piece = piece.slice(sub[0].length);
+        const mergedText = prev.ev.text + (prev.ev.text.endsWith('\n') || piece.startsWith('\n') ? '' : '') + piece;
+        prev.ev = {
+          ...prev.ev,
+          id: e.id,
+          ts: e.ts,
+          text: mergedText,
+          summary: `${prev.ev.registration} ${prev.ev.flight || ''} [${prev.ev.label}] ${mergedText.replace(/\s*\n\s*/g, ' ')}`.trim(),
+          _parts: (prev.ev._parts || 1) + 1,
+          _partIds: [...(prev.ev._partIds || [prev.ev.id]), e.id],
+        };
+        prev.lastSuffix = suffix;
+        out[prev.idx] = prev.ev;
+        continue;
+      }
+      const entry = { ev: e, lastSuffix: suffix, idx: out.length };
+      active.set(key, entry);
+      out.push(e);
+      continue;
+    }
+    out.push(e);
+  }
+  return out;
+}
+
 // -- grouping --------------------------------------------------------------------------------------------
 export function fold(events) {
+  const merged = reassembleAcars(events);
   const open = new Map();
   const groups = [];
-  for (const e of events) {   // oldest first
+  for (const e of merged) {   // oldest first
     const key = `${e.addon}|${e.summary}|${e.image || ''}`;      // two pictures in one mode are not a repeat
     const g = open.get(key);
-    if (g && e.ts - g.last.ts <= REPEAT_WINDOW_S) { g.count += 1; g.last = e; g.times.push(e.ts); g.ids.push(e.id); continue; }
-    const fresh = { last: e, count: 1, times: [e.ts], ids: [e.id] };
+    if (g && e.ts - g.last.ts <= REPEAT_WINDOW_S) { g.count += 1; g.last = e; g.times.push(e.ts); g.ids.push(...(e._partIds || [e.id])); continue; }
+    const fresh = { last: e, count: 1, times: [e.ts], ids: [...(e._partIds || [e.id])] };
     open.set(key, fresh);
     groups.push(fresh);
   }
@@ -442,7 +598,10 @@ export function messagesView(root, hash = location.hash) {
     }
     freqSel.classList.toggle('hidden', freqs.length < 2);
     const hasVdl2 = rows.some((r) => r.kind === 'vdl2') && (!filter || filter === 'vdl2');
-    mount(levelRow, hasVdl2 ? h('div.row', h('span.small.muted', 'VDL2'), levelControl(draw)) : null);
+    const hasAcars = rows.some((r) => r.kind === 'acars') && (!filter || filter === 'acars');
+    mount(levelRow,
+      hasAcars ? h('div.row', h('span.small.muted', 'ACARS'), acarsLevelControl(() => { resetLimit(); draw(); })) : null,
+      hasVdl2 ? h('div.row', h('span.small.muted', 'VDL2'), levelControl(() => { resetLimit(); draw(); })) : null);
     foldBox.classList.toggle('hidden', filter === 'rtl_433' || filter === 'wmbusmeters' || view === 'who');
     const n = rows.filter((e) => e.ts * 1000 <= clearedAt).length;
     mount(hidden, n ? h('p.small.muted', { style: { margin: '8px 0 0' } }, t('{n} earlier messages are hidden.', { n }), ' ',
@@ -569,10 +728,12 @@ export function messagesView(root, hash = location.hash) {
     const who = whoOf(e);
     const copyVal = e.text || e.comment || e.summary || '';
     const freqKey = e.freq_hz ? freqSelKey(e.freq_hz) : '';
+    const reg = (e.kind === 'acars' || e.kind === 'vdl2') && e.registration ? e.registration.replace(/[^A-Za-z0-9-]/g, '') : '';
     return h('div.row.wrap.msg-actions',
       copyVal ? h('button.ghost.small', { onclick: () => copyText(copyVal) }, icon('text'), t('Copy text')) : null,
       h('button.ghost.small', { onclick: () => copyText(JSON.stringify(cleanRawEvent(e), null, 2)) }, icon('copy'), t('Copy JSON')),
       who && query !== who.toLowerCase() ? h('button.ghost.small', { onclick: () => pick(who) }, t('Only this sender')) : null,
+      reg ? h('a.btn.ghost.small', { href: `https://www.flightradar24.com/data/aircraft/${encodeURIComponent(reg.toLowerCase())}`, target: '_blank', rel: 'noopener' }, 'Flightradar24') : null,
       freqKey ? h('a.btn.ghost.small', { href: `#/recordings?sel=${encodeURIComponent(freqKey)}` }, icon('library'), t('Open recordings')) : null,
       freqKey ? h('a.btn.ghost.small', { href: `#/stats?sel=${encodeURIComponent(freqKey)}` }, icon('stats'), t('Statistics')) : null);
   }

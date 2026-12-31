@@ -9,6 +9,8 @@ once and the one whose preamble matches wins. (Checked on real bursts recorded a
 tone-to-bit mappings an earlier version tried never gave a valid parity or CRC, this one decodes them.)"""
 from __future__ import annotations
 
+import re
+
 import numpy as np
 
 from .tone import BitClock, ToneDiscriminator
@@ -76,6 +78,80 @@ class _Frame:
         return None
 
 
+_RE_POS_DEC = re.compile(
+    r"(?<![A-Z0-9])([NS])\s*(\d{1,2}\.\d{2,5})\s*[,/\s]+(?:LON\s*)?([EW])\s*(\d{1,3}\.\d{2,5})(?![0-9])"
+)
+_RE_POS_DM = re.compile(
+    r"(?:FPO|POS)([NS])(\d{2})(\d{2})(\d)([EW])(\d{3})(\d{2})(\d)"
+)
+_RE_ALT_TAG = re.compile(r"\bALT\s+(\d{4,5})\b")
+_RE_ALT_CSV = re.compile(r"(?:^|[,/])\s*(\d{5})\s*(?:[,/]|$)")
+_RE_ALT_POS = re.compile(r",\d{6},(\d{3}),")
+_RE_ROUTE_CSV = re.compile(r",G,([A-Z]{4}),([A-Z]{4}),")
+_RE_ROUTE_JOINED = re.compile(r"(?:^|[\s_])[A-Z0-9-]{4,8}\s*([A-Z]{4})([A-Z]{4})(?=\d{3,6})")
+_ICAO_PREFIXES = frozenset("BCDEFGHKLMNOPRSTUVWYZ")
+
+
+def enrich_acars(fields: dict) -> dict:
+    """Extract structured coordinates, flight level, route and category from ACARS text."""
+    text = fields.get("text") or ""
+    label = fields.get("label") or ""
+    if not text:
+        if label in ("_?", "Q0", "5V"):
+            fields["layer"] = "link"
+        return fields
+    if label == "SA":
+        fields["layer"] = "link"
+
+    # Coordinates: decimal degrees (labels 14, 16, 18, 58) or ARINC DDMM.m (B0 AFN, H1 #M1BPOS)
+    m = _RE_POS_DEC.search(text)
+    if m:
+        lat = float(m.group(2)) * (-1.0 if m.group(1) == "S" else 1.0)
+        lon = float(m.group(4)) * (-1.0 if m.group(3) == "W" else 1.0)
+        if -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0:
+            fields["lat"] = round(lat, 5)
+            fields["lon"] = round(lon, 5)
+    else:
+        m = _RE_POS_DM.search(text)
+        if m:
+            mm_lat = int(m.group(3)) + int(m.group(4)) / 10.0
+            mm_lon = int(m.group(7)) + int(m.group(8)) / 10.0
+            if mm_lat < 60.0 and mm_lon < 60.0:
+                lat = (int(m.group(2)) + mm_lat / 60.0) * (-1.0 if m.group(1) == "S" else 1.0)
+                lon = (int(m.group(6)) + mm_lon / 60.0) * (-1.0 if m.group(5) == "W" else 1.0)
+                if -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0:
+                    fields["lat"] = round(lat, 5)
+                    fields["lon"] = round(lon, 5)
+
+    # Flight level / altitude
+    alt_m = _RE_ALT_TAG.search(text)
+    if alt_m:
+        alt = int(alt_m.group(1))
+        if 1000 <= alt <= 60000:
+            fields["altitude_ft"] = alt
+    elif label in ("16", "18", "58"):
+        for cm in _RE_ALT_CSV.finditer(text):
+            alt = int(cm.group(1))
+            if 5000 <= alt <= 50000:
+                fields["altitude_ft"] = alt
+                break
+    elif text.startswith("#M1BPOS"):
+        pm = _RE_ALT_POS.search(text)
+        if pm:
+            fl = int(pm.group(1))
+            if 50 <= fl <= 550:
+                fields["altitude_ft"] = fl * 100
+
+    # Route (ICAO airport pair, conservative patterns to avoid false positives on English words)
+    rm = _RE_ROUTE_CSV.search(text) or _RE_ROUTE_JOINED.search(text)
+    if rm:
+        dep, arr = rm.group(1), rm.group(2)
+        if dep != arr and dep[0] in _ICAO_PREFIXES and arr[0] in _ICAO_PREFIXES:
+            fields["route"] = f"{dep} → {arr}"
+
+    return fields
+
+
 def parse_block(chars: bytes) -> dict:
     """Fields of a block: ``chars`` are the characters between SOH and the suffix (parity bit included)."""
     text7 = bytes(c & 0x7F for c in chars)
@@ -99,7 +175,7 @@ def parse_block(chars: bytes) -> dict:
             out["flight"] = body[4:10].decode("ascii", "replace").strip()
             body = body[10:]
         out["text"] = body.decode("ascii", "replace").replace("\r", "").strip("\n")
-    return out
+    return enrich_acars(out)
 
 
 class AcarsDecoder:

@@ -6199,3 +6199,42 @@ msgstr "Zwiń"
 
 msgid "Expand"
 msgstr "Rozwiń"
+
+msgid "Crew"
+msgstr "Załoga"
+
+msgid "Ground"
+msgstr "Naziemny"
+
+msgid "Flight report"
+msgstr "Raport lotu"
+
+msgid "AFN / CPDLC"
+msgstr "AFN / CPDLC"
+
+msgid "Media advisory"
+msgstr "Zmiana łącza"
+
+msgid "Link test"
+msgstr "Test łącza"
+
+msgid "Poll"
+msgstr "Odpytanie"
+
+msgid "Faults (CFDS)"
+msgstr "Usterki (CFDS)"
+
+msgid "Telemetry"
+msgstr "Telemetria"
+
+msgid "Flight progress"
+msgstr "Postęp lotu"
+
+msgid "{n} parts"
+msgstr "{n} części"
+
+msgid "Route"
+msgstr "Trasa"
+
+msgid "Altitude"
+msgstr "Wysokość"
