@@ -408,8 +408,14 @@ function dtParts(iso) {
   return { d, opts };
 }
 
-// The chosen 12/24-hour clock (prefs.clock), for every time the app writes.
-const clockOpts = () => ({ auto: {}, 24: { hourCycle: 'h23' }, 12: { hourCycle: 'h12' } })[prefs.clock];
+// Auto clock follows the browser/OS regional locale (so European users with an English UI still get 24-hour time
+// instead of US AM/PM forced by bare "en"). Manual 24/12 overrides in Settings always win.
+const regionHour12 = () => {
+  try { return !!new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12; }
+  catch { return false; }
+};
+const isTwelveHour = () => prefs.clock === '12' || (prefs.clock === 'auto' && regionHour12());
+const clockOpts = () => ({ hourCycle: isTwelveHour() ? 'h12' : 'h23' });
 
 export function fmtTime(iso, withSeconds = true) {
   const { d, opts } = dtParts(iso);
@@ -423,8 +429,7 @@ export function fmtHm(hm) {
 }
 // A full hour on a chart, where there is no room for "09:00 PM": "21:00" or "9p"; `bare` = "21" (a column per hour).
 export function fmtHour(hour, bare = false) {
-  const twelve = prefs.clock === '12' || (prefs.clock === 'auto' && new Intl.DateTimeFormat(lang, { hour: 'numeric' }).resolvedOptions().hour12);
-  if (twelve) return `${hour % 12 || 12}${hour % 24 < 12 ? 'a' : 'p'}`;
+  if (isTwelveHour()) return `${hour % 12 || 12}${hour % 24 < 12 ? 'a' : 'p'}`;
   return bare ? String(hour) : `${String(hour).padStart(2, '0')}:00`;
 }
 

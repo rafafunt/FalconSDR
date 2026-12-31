@@ -44,6 +44,11 @@ channel (weight -1 in the primary choice).
   The scanner leaves an SSB channel when the signal drops, so for long QSOs or a whole SSTV picture give the add-on a receiver of its own, or
   scan few bands with a longer hold time. `--generate` makes test signals. On the air so far (RTL-SDR Blog V4, an airband ground plane): CW contacts on 80 m and the DWD weather
   RTTY on 4583 kHz (50 Bd, 450 Hz) were partly read, both weak; SSTV and PSK only from generated signals.
+* `addons/nr.py` - optional neural noise reduction add-on (`nr_gtcrn`), backed by GTCRN (Grouped Temporal
+  Convolutional Recurrent Network, MIT, Copyright (c) 2024 Rong Xiaobin, `https://github.com/Xiaobin-Rong/gtcrn`)
+  running via ONNX Runtime (MIT). The 523 KB `gtcrn_simple.onnx` model is never bundled in FalconSDR: one click
+  in the Add-ons page downloads the pinned commit (`9202557caa57...`), verifies its SHA-256, and installs
+  `onnxruntime` if needed. Full license notice: `packaging/licenses/gtcrn-MIT.txt`.
 * `addons/events.py` - `EventHub`: a ring in memory plus one JSON-lines file per day (`CONFIG_DIR/addons`).
 * `addons/external.py` - `ExternalRunner` (process, stdout lines, stderr tail) and the parsers of what
   rtl_433 and dumpvdl2 print.
@@ -62,10 +67,11 @@ FalconSDR is GPL-3.0-or-later. The rule is **separate programs, fetched by the u
   becomes more intimate than JSON lines).
 * Obligations (licence text, source offer) start only when *we distribute* a program. Nothing is bundled.
   If one ever is: keep its licence, say where its source is, ship it as a separate file.
-* Checked on GitHub (2026-11-16): dumpvdl2 GPL-3.0, libacars MIT, rtl_433 GPL-2.0, readsb GPL-3.0,
+* Checked on GitHub (2026-11-16, updated 2026-12-31): dumpvdl2 GPL-3.0, libacars MIT, rtl_433 GPL-2.0, readsb GPL-3.0,
   dump1090-fa GPL-2.0, tar1090 GPL-2.0-or-later, acarsdec LGPL-2 (upstream README) / GPL-2.0 (fork),
-  ACARS Hub GPL-3.0, acars_router MIT, Leaflet BSD-2-Clause. Not bundling anything also means none of
-  these needs a notice in `THIRD-PARTY-LICENSES`.
+  ACARS Hub GPL-3.0, acars_router MIT, Leaflet BSD-2-Clause, GTCRN MIT (`Copyright (c) 2024 Rong Xiaobin`,
+  see `packaging/licenses/gtcrn-MIT.txt`), ONNX Runtime MIT. Both MIT licenses are fully compatible with
+  GPL-3.0-or-later; the GTCRN model is fetched on demand (pinned SHA-256) and never bundled.
 * **No code is copied from another decoder.** ACARS and APRS are written from the public format
   descriptions; `aprslib` was used once, in a throwaway environment, only to cross-check positions.
   rtl_433's device decoders are its value and GPL-2.0: do not port them.
