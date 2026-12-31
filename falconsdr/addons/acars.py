@@ -85,10 +85,10 @@ _RE_POS_DM = re.compile(
     r"(?:FPO|POS)([NS])(\d{2})(\d{2})(\d)([EW])(\d{3})(\d{2})(\d)"
 )
 _RE_ALT_TAG = re.compile(r"\bALT\s+(\d{4,5})\b")
-_RE_ALT_CSV = re.compile(r"(?:^|[,/])\s*(\d{5})\s*(?:[,/]|$)")
+_RE_ALT_CSV = re.compile(r"(?:^|[,/])\s*(\d{5})\s*(?=[,/]|$)")
 _RE_ALT_POS = re.compile(r",\d{6},(\d{3}),")
 _RE_ROUTE_CSV = re.compile(r",G,([A-Z]{4}),([A-Z]{4}),")
-_RE_ROUTE_JOINED = re.compile(r"(?:^|[\s_])[A-Z0-9-]{4,8}\s*([A-Z]{4})([A-Z]{4})(?=\d{3,6})")
+_RE_ROUTE_JOINED = re.compile(r"(?:^|[\s_])[A-Z0-9-]{4,8}\s+([A-Z]{4})([A-Z]{4})(?=\d{3,6})")
 _ICAO_PREFIXES = frozenset("BCDEFGHKLMNOPRSTUVWYZ")
 
 

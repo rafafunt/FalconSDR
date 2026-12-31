@@ -621,20 +621,14 @@ class Library:
             return rec.quality is not None and rec.quality.readable and rec.quality.speech_prob < 0.35
         return True
 
-    def _select(self, sel: Iterable[str], q: str, since: Optional[float], until: Optional[float],
-                min_quality: float, content: str = "", min_duration: float = 0.0) -> list[tuple[str, Recording]]:
-        has_sel, bands, freqs_hz, langs, fav = self._parse_sel(sel)
-        q = q.strip().lower()
-        names = self._freq_names() if q else {}
+    def _iter_filtered(self, by_time: list[tuple[str, Recording]], lo: int, hi: int,
+                       has_sel: bool, bands, freqs_hz, langs, fav: bool,
+                       q_clean: str, names: dict[int, str], min_quality: float,
+                       content: str, min_duration: float, *, reverse: bool = False):
         freq_cache: dict[int, str] = {}
-        tokens = tuple(q.split()) if q else ()
-        by_time, ts_arr, _, n = self._ensure_time_index()
-        lo = bisect_left(ts_arr, since, 0, n) if since is not None else 0
-        hi = bisect_right(ts_arr, until, lo, n) if until is not None else n
-        if not has_sel and not q and min_quality <= 0 and not content and min_duration <= 0:
-            return by_time[lo:hi]
-        out = []
-        for i in stats.with_breaks(range(lo, hi)):
+        tokens = tuple(q_clean.split()) if q_clean else ()
+        indices = range(hi - 1, lo - 1, -1) if reverse else range(lo, hi)
+        for i in stats.with_breaks(indices):
             rel, rec = by_time[i]
             if has_sel:
                 lang = rec.transcript.language if rec.transcript and rec.transcript.language else ""
@@ -647,10 +641,23 @@ class Library:
                 continue
             if min_duration > 0 and (rec.quality is None or rec.quality.duration_sec < min_duration):
                 continue
-            if q and not self._matches_query(rec, q, freq_cache, names, tokens):
+            if q_clean and not self._matches_query(rec, q_clean, freq_cache, names, tokens):
                 continue
-            out.append((rel, rec))
-        return out
+            yield i, rel, rec
+
+    def _select(self, sel: Iterable[str], q: str, since: Optional[float], until: Optional[float],
+                min_quality: float, content: str = "", min_duration: float = 0.0) -> list[tuple[str, Recording]]:
+        has_sel, bands, freqs_hz, langs, fav = self._parse_sel(sel)
+        q_clean = q.strip().lower()
+        names = self._freq_names() if q_clean else {}
+        by_time, ts_arr, _, n = self._ensure_time_index()
+        lo = bisect_left(ts_arr, since, 0, n) if since is not None else 0
+        hi = bisect_right(ts_arr, until, lo, n) if until is not None else n
+        if not has_sel and not q_clean and min_quality <= 0 and not content and min_duration <= 0:
+            return by_time[lo:hi]
+        return [(rel, rec) for _, rel, rec in self._iter_filtered(
+            by_time, lo, hi, has_sel, bands, freqs_hz, langs, fav,
+            q_clean, names, min_quality, content, min_duration)]
 
     def item(self, rel: str, rec: Recording, names: dict[int, str]) -> dict:
         qm = rec.quality
@@ -722,8 +729,6 @@ class Library:
                 "items": [self.item(rel, rec, names) for rel, rec in page],
             }
 
-        freq_cache: dict[int, str] = {}
-        tokens = tuple(q_clean.split()) if q_clean else ()
         total = 0
         total_bytes = 0
         page: list[tuple[str, Recording]] = []
@@ -731,22 +736,10 @@ class Library:
 
         if not metric_sort:
             # Already in timestamp order: scan in desired direction without sorting or allocating all matches.
-            indices = range(lo, hi) if sort == "old" else range(hi - 1, lo - 1, -1)
-            for i in stats.with_breaks(indices):
-                rel, rec = by_time[i]
-                if has_sel:
-                    lang = rec.transcript.language if rec.transcript and rec.transcript.language else ""
-                    if not ((fav and rec.is_favorite) or rec.freq_hz in freqs_hz or lang in langs
-                            or any(lo_b <= rec.freq_hz <= hi_b for lo_b, hi_b in bands)):
-                        continue
-                if min_quality > 0 and (rec.quality is None or rec.quality.quality_score < min_quality):
-                    continue
-                if content and not self._matches_content(rec, content):
-                    continue
-                if min_duration > 0 and (rec.quality is None or rec.quality.duration_sec < min_duration):
-                    continue
-                if q_clean and not self._matches_query(rec, q_clean, freq_cache, names, tokens):
-                    continue
+            for _, rel, rec in self._iter_filtered(
+                by_time, lo, hi, has_sel, bands, freqs_hz, langs, fav,
+                q_clean, names, min_quality, content, min_duration, reverse=(sort != "old"),
+            ):
                 if offset <= total < end_offset:
                     page.append((rel, rec))
                 total += 1
@@ -754,21 +747,10 @@ class Library:
         elif end_offset <= 2000:
             # Top-K min-heap avoids O(N log N) full sort of 140k items for quality/duration sorts.
             heap: list[tuple[float, int, str, Recording]] = []
-            for i in stats.with_breaks(range(lo, hi)):
-                rel, rec = by_time[i]
-                if has_sel:
-                    lang = rec.transcript.language if rec.transcript and rec.transcript.language else ""
-                    if not ((fav and rec.is_favorite) or rec.freq_hz in freqs_hz or lang in langs
-                            or any(lo_b <= rec.freq_hz <= hi_b for lo_b, hi_b in bands)):
-                        continue
-                if min_quality > 0 and (rec.quality is None or rec.quality.quality_score < min_quality):
-                    continue
-                if content and not self._matches_content(rec, content):
-                    continue
-                if min_duration > 0 and (rec.quality is None or rec.quality.duration_sec < min_duration):
-                    continue
-                if q_clean and not self._matches_query(rec, q_clean, freq_cache, names, tokens):
-                    continue
+            for i, rel, rec in self._iter_filtered(
+                by_time, lo, hi, has_sel, bands, freqs_hz, langs, fav,
+                q_clean, names, min_quality, content, min_duration,
+            ):
                 total += 1
                 total_bytes += rec.size
                 if end_offset > 0:

@@ -371,8 +371,7 @@ export function recordingsView(root, hash = location.hash) {
     F.page = clamped;
     freshNotice.classList.add('hidden');
     syncUrl(true);
-    await reload(true);
-    if (dead || !items.length) return;
+    if (!(await reload(true)) || dead || !items.length) return;
     if (openEdge === 'first') open(items[0]);
     else if (openEdge === 'last') open(items[items.length - 1]);
   }
@@ -411,7 +410,7 @@ export function recordingsView(root, hash = location.hash) {
     renderBulk();
     if (!items.length && !lastRes) list.replaceChildren(h('div.empty', t('Loading…')));
     else list.classList.add('stale');
-    await load(scrollTop);
+    return load(scrollTop);
   }
 
   async function load(scrollTop = false) {
@@ -420,7 +419,7 @@ export function recordingsView(root, hash = location.hash) {
     paging = true;
     try {
       const res = await api.get('/api/library' + qs(params({ sort: F.sort, offset, limit: PAGE })));
-      if (dead || seq !== loadSeq) return;
+      if (dead || seq !== loadSeq) return false;
       const totalPages = Math.max(1, Math.ceil(res.total / PAGE));
       if (F.page > totalPages) {
         F.page = totalPages;
@@ -445,8 +444,10 @@ export function recordingsView(root, hash = location.hash) {
         const scroller = root.closest('main');
         if (scroller) scroller.scrollTo({ top: 0, behavior: 'smooth' });
       }
+      return true;
     } catch (e) {
       if (!dead && seq === loadSeq) { list.classList.remove('stale'); errorToast(e); }
+      return false;
     } finally {
       if (seq === loadSeq) paging = false;
     }

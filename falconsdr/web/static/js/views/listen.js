@@ -4,7 +4,7 @@ import { NETWORK, isNetwork, groupDevices, groupOf, groupOfExtra, heldGroups, is
 import { airbandChannel, api, confirmDialog, errorToast, fmtChannel, fmtExact, fmtMHz, fmtTime, h, icon, modal, mount, select, seg, slider, t, toast, toggle } from '../core.js';
 import { BOOST_STEPS_DB, liveAudio } from '../live-audio.js';
 import { S, cfg, confirmRecording, loadSettings, on, patchConfig, setFastPolling } from '../state.js';
-import { NAMES, eventLine, fold, levelControl, passes, whoOf } from './messages.js';
+import { NAMES, eventLine, fold, isAcarsLink, levelControl, passes, whoOf } from './messages.js';
 import { analog, askCustomRange, askSingleFrequency, bandEditor, bandRange, clearOverrides, hasOverrides, isDigitalMod, knownAntennas, modulationAt, presetBand, presetPicker, saveFrequencyDialog, supportsAntennaSwitch } from './bands.js';
 
 // Windows needs the WinUSB driver on the dongle (SDR++, SDR# and friends need the
@@ -245,10 +245,12 @@ export function listenView(root) {
   const BUILTIN_MSG_DECODERS = new Set(['acars', 'aprs', 'tetra', 'sstv', 'cw', 'rtty', 'psk']);
   const LIVE_MSG_WINDOW_S = 3600;
   let liveMsgTimer = null;
+  let liveMsgBusy = false;
   let liveMsgLastId = 0;
   let liveMsgInitialDone = false;
   let liveMsgEvents = [];
   let liveMsgFlashId = 0;
+  let liveMsgRenderKey = '';
   let liveMsgCollapsed = (() => { try { return localStorage.getItem('listenMsgsCollapsed') === '1'; } catch { return false; } })();
 
   const liveMsgCount = h('span.chip');
@@ -275,18 +277,19 @@ export function listenView(root) {
     const en = (cfg().addons && cfg().addons.enabled) || [];
     return en.some((id) => BUILTIN_MSG_DECODERS.has(id));
   };
-  const isTickerWorthy = (e) => {
-    if (!BUILTIN_MSG_DECODERS.has(e.addon)) return false;
-    // Skip empty ACARS protocol pings/ACKs on the compact live ticker (all frames remain in Messages).
-    if (e.addon === 'acars' && !e.text && ['_?', 'Q0', '5V'].includes(e.label || '')) return false;
-    return true;
-  };
+  const isTickerWorthy = (e) => BUILTIN_MSG_DECODERS.has(e.addon) && !isAcarsLink(e);
 
   function drawLiveMsgs(animateNew = false) {
     const paused = !!(S.live && S.live.addon) && !(S.live && S.live.running);
+    const hasDec = hasBuiltinDecoder();
     const since = Date.now() / 1000 - LIVE_MSG_WINDOW_S;
-    const recent = liveMsgEvents.filter((e) => e.ts >= since && isTickerWorthy(e));
-    const show = !paused && hasBuiltinDecoder() && recent.length > 0;
+    const recent = hasDec ? liveMsgEvents.filter((e) => e.ts >= since && isTickerWorthy(e)) : [];
+    const show = !paused && hasDec && recent.length > 0;
+    const groups = show && !liveMsgCollapsed ? fold(recent).slice(-5).reverse() : [];
+    const key = `${show ? 1 : 0}|${liveMsgCollapsed ? 1 : 0}|${recent.length}|${groups.map((g) => `${g.last.id}:${g.count}`).join(',')}`;
+    if (!animateNew && key === liveMsgRenderKey) return;
+    liveMsgRenderKey = key;
+
     liveMsgsCard.classList.toggle('hidden', !show);
     if (!show) return;
     liveMsgsCard.classList.toggle('collapsed', liveMsgCollapsed);
@@ -300,7 +303,6 @@ export function listenView(root) {
     liveMsgList.classList.remove('hidden');
     const flashAfter = animateNew ? liveMsgFlashId : 0;
     liveMsgFlashId = liveMsgLastId;
-    const groups = fold(recent).slice(-5).reverse();
     mount(liveMsgList, ...groups.map((g) => {
       const e = g.last;
       const who = whoOf(e);
@@ -308,19 +310,28 @@ export function listenView(root) {
         ? `#/messages?addon=${encodeURIComponent(e.addon)}&q=${encodeURIComponent(who)}`
         : `#/messages?addon=${encodeURIComponent(e.addon)}`;
       const isFresh = flashAfter > 0 && e.id > flashAfter;
-      return h('a.live-msg-row', { href: target, class: isFresh ? 'fresh' : '' }, eventLine(e, g.count));
+      const openTarget = () => { location.hash = target; };
+      return h('div.live-msg-row', {
+        role: 'link',
+        tabindex: 0,
+        class: isFresh ? 'fresh' : '',
+        onclick: (ev) => { if (!ev.target.closest('a, button')) openTarget(); },
+        onkeydown: (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && !ev.target.closest('a, button')) { ev.preventDefault(); openTarget(); } },
+      }, eventLine(e, g.count));
     }));
   }
 
   async function pollLiveMsgs() {
-    if (dead || !hasBuiltinDecoder()) return;
+    if (dead || liveMsgBusy || document.hidden || !hasBuiltinDecoder()) return;
+    liveMsgBusy = true;
     try {
       const r = await api.get(`/api/addons/events?since=${liveMsgLastId}`);
       if (dead) return;
-      if (r.events && r.events.length) {
+      const incoming = (r.events || []).filter((e) => e.id > liveMsgLastId);
+      if (incoming.length) {
         const prevMax = liveMsgLastId;
-        liveMsgLastId = r.events[r.events.length - 1].id;
-        liveMsgEvents = liveMsgEvents.concat(r.events.filter((e) => BUILTIN_MSG_DECODERS.has(e.addon))).slice(-300);
+        liveMsgLastId = incoming[incoming.length - 1].id;
+        liveMsgEvents = liveMsgEvents.concat(incoming.filter((e) => BUILTIN_MSG_DECODERS.has(e.addon))).slice(-300);
         const animate = liveMsgInitialDone;
         liveMsgFlashId = animate ? prevMax : liveMsgLastId;
         liveMsgInitialDone = true;
@@ -330,6 +341,7 @@ export function listenView(root) {
         drawLiveMsgs(false);
       }
     } catch { /* retry on next tick */ }
+    finally { liveMsgBusy = false; }
   }
 
   function syncLiveMsgsPolling() {
@@ -608,8 +620,7 @@ export function listenView(root) {
         specRecvBox.dataset.val = cur;
         mount(specRecvBox, select(opts, cur, (v) => {
           S.spectrumReceiver = v === 'auto' ? null : +v;
-          let dead = false;
-  setFastPolling(true);
+          setFastPolling(true);
         }, { style: { width: 'auto' }, 'aria-label': t('Waterfall receiver') }));
       }
     } else if (specRecvBox.childElementCount) {

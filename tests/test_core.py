@@ -226,7 +226,9 @@ class LibraryTest(_LibCase):
         r1 = "2026-10-01/2026-10-01_12-00-00_130875.wav"
         r2 = "2026-10-01/2026-10-01_12-01-00_130875.wav"
         r3 = "2026-10-01/2026-10-01_12-02-00_130875.wav"
-        for rel in (r1, r2, r3):
+        r4 = "2026-10-01/2026-10-01_12-03-00_130875.wav"
+        r5 = "2026-10-01/2026-10-01_12-04-00_130875.wav"
+        for rel in (r1, r2, r3, r4, r5):
             _wav(self.root, rel)
         self.lib.rescan()
         # r1: clear speech, transcript, long (10s), high quality (85)
@@ -237,14 +239,23 @@ class LibraryTest(_LibCase):
         self.lib._recs[r2].note = "interference"
         # r3: medium speech, no transcript, 4.0s, quality 45
         self.lib._recs[r3].quality = QualityMetrics(200.0, 1200.0, 20.0, 0.0, 45.0, 4.0, speech_prob=0.6)
+        # r4: unanalyzed (quality=None); r5: unreadable quality metrics
+        self.lib._recs[r4].quality = None
+        self.lib._recs[r5].quality = QualityMetrics(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, readable=False, speech_prob=0.0)
 
         self.assertEqual([i["id"] for i in self.lib.query(content="transcript")["items"]], [r1])
-        self.assertEqual(set(self.lib.ids(content="no_transcript")), {r2, r3})
+        self.assertEqual(set(self.lib.ids(content="no_transcript")), {r2, r3, r4, r5})
         self.assertEqual([i["id"] for i in self.lib.query(content="note")["items"]], [r2])
         self.assertEqual(set(self.lib.ids(content="speech")), {r1, r3})
         self.assertEqual([i["id"] for i in self.lib.query(content="noise")["items"]], [r2])
         self.assertEqual(set(self.lib.ids(min_duration=3.0)), {r1, r3})
-        self.assertEqual([i["id"] for i in self.lib.query(sort="worst")["items"]], [r2, r3, r1])
+        # Worst-first puts readable lowest scores first, unanalyzed/unreadable last (newest first tie-break)
+        self.assertEqual([i["id"] for i in self.lib.query(sort="worst")["items"]], [r2, r3, r1, r5, r4])
+        csv_lines = [ln for ln in self.lib.export_csv(sort="worst").splitlines()[1:] if ln]
+        self.assertEqual(len(csv_lines), 5)
+        self.assertIn("12:01:00", csv_lines[0])
+        self.assertIn("12:02:00", csv_lines[1])
+        self.assertIn("12:00:00", csv_lines[2])
 
     def test_a_folder_with_an_open_recording_is_read_again_next_time(self) -> None:
         c = _wav(self.root, "2026-10-03/2026-10-03_12-00-00_130875.wav")
@@ -1170,6 +1181,15 @@ class StaticJsTest(unittest.TestCase):
         if not node:
             self.skipTest("node not installed")
         script = Path(__file__).resolve().parent / "test_channels_csv.mjs"
+        res = subprocess.run([node, str(script)], capture_output=True, text=True, check=False)
+        self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+
+    def test_messages_formatting_helpers(self) -> None:
+        import shutil, subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        script = Path(__file__).resolve().parent / "test_messages_format.mjs"
         res = subprocess.run([node, str(script)], capture_output=True, text=True, check=False)
         self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
 

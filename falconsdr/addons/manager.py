@@ -315,18 +315,22 @@ def summarize(event: dict) -> str:
         return f"{event.get('mode', '')}{part}"
     if kind == "tetra":
         sub = event.get("subtype", "")
+        slot_no = event.get("timeslot")
+        if slot_no is None:
+            raw_ts = event.get("ts")
+            slot_no = raw_ts if isinstance(raw_ts, int) and 1 <= raw_ts <= 4 else 1
         if sub == "sync":
-            return f"SYNC · MCC {event.get('mcc', 0)} / MNC {event.get('mnc', 0)} · CC {event.get('cc', 0)} · TS {event.get('ts', 1)}"
+            return f"SYNC · MCC {event.get('mcc', 0)} / MNC {event.get('mnc', 0)} · CC {event.get('cc', 0)} · TS {slot_no}"
         if sub == "sysinfo":
             enc = "Encrypted" if event.get("encrypted") else "Clear"
             return f"SYSINFO · MCC {event.get('mcc', 0)} / MNC {event.get('mnc', 0)} · LA {event.get('la', 0)} · {enc}"
         if sub == "call":
             ev = event.get("event", "call")
             who = f"GSSI {event.get('gssi', 0)}" + (f" ← ISSI {event.get('issi')}" if event.get("issi") else "")
-            return f"Call {ev} · {who} · TS {event.get('ts', 1)}"
+            return f"Call {ev} · {who} · TS {slot_no}"
         if sub == "encrypted":
             who = f"GSSI {event.get('gssi', 0)}" if event.get("gssi") else "Encrypted call"
-            return f"Encrypted · {who} · TS {event.get('ts', 1)} (muted)"
+            return f"Encrypted · {who} · TS {slot_no} (muted)"
         if sub == "sds":
             return f"SDS · {event.get('src', 0)} → {event.get('dst', 0)}: {event.get('text', '')}".strip()
         if sub == "lip":
@@ -362,15 +366,16 @@ class AddonManager:
         self._runs: dict[str, dict] = {}
         self.last_error = ""
         self.schedule_failed: set[str] = set()      # add-ons the schedule tried and could not start (Controller keeps it)
-        self._sync_nr_runtime()
+        self.sync_nr_runtime()
 
-    def _sync_nr_runtime(self) -> None:
+    def sync_nr_runtime(self) -> None:
         cfg = self._config.addons
         opts = clean_options("nr_gtcrn", cfg.options.get("nr_gtcrn", {}), {})
         nr_addon.sync_runtime(
             enabled="nr_gtcrn" in cfg.enabled,
             custom_path=str(cfg.paths.get("nr_gtcrn", "")),
             options=opts,
+            warm=True,
         )
 
     @property
@@ -547,7 +552,7 @@ class AddonManager:
         if "listen_to_data" in patch:
             cfg.listen_to_data = bool(patch["listen_to_data"])
         if addon_id == "nr_gtcrn":
-            self._sync_nr_runtime()
+            self.sync_nr_runtime()
         self._config.save()
 
     # -- built-in decoders on scanner slots --------------------------------------------------------

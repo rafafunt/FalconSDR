@@ -1581,6 +1581,7 @@ class ScannerEngine(threading.Thread):
         own_rate = rates[self._share[0]]
         all_pool = sorted(bw_map)
         half_iq = own_rate / 2.0
+        range_lo, range_hi = ranges[self._share[0]]
 
         def _attach_skirt_freqs(win_list: list[ScanWindow]) -> None:
             for w in win_list:
@@ -1589,9 +1590,18 @@ class ScannerEngine(threading.Thread):
                 if lo_i >= hi_i:
                     continue
                 existing = set(w.freqs)
+                # Track band objects already present in a mixed / bandless window by id()
+                # (VfoRangeConfig is unhashable) so unrelated bands with their own overrides
+                # are never pulled into a Memory List or mixed window.
+                if w.band is None:
+                    win_band_ids = {id(freq_to_band[wf]) for wf in w.freqs if wf in freq_to_band}
+                    win_has_mem = any(wf not in freq_to_band for wf in w.freqs)
+                else:
+                    win_band_ids = set()
+                    win_has_mem = False
                 added = False
                 for f in all_pool[lo_i:hi_i]:
-                    if f in existing:
+                    if f in existing or f < range_lo or f > range_hi:
                         continue
                     guard = max(bw_map.get(f, 12_500.0), 12_500.0)
                     if abs(f - w.center_hz) > half_iq - guard:
@@ -1602,6 +1612,11 @@ class ScannerEngine(threading.Thread):
                             continue
                     else:
                         if ((owner.antenna or "") if owner is not None else "") != w.antenna:
+                            continue
+                        if owner is not None:
+                            if id(owner) not in win_band_ids:
+                                continue
+                        elif not win_has_mem:
                             continue
                     w.freqs.append(f)
                     existing.add(f)
@@ -2119,23 +2134,21 @@ class ScannerEngine(threading.Thread):
         self._tick_report_at = now
 
     def _correction_db(self, offset_hz: float) -> float:
-        """0 dB until there is a correction curve (edge_compensation.py)."""
+        """0 dB until there is a correction curve (edge_compensation.py), and
+        always 0 dB for outer-skirt channels past USABLE_FRACTION/2 so roll-off
+        noise is never boosted during trigger, active-slot hold, or metadata."""
         if self._edge_compensation is None:
+            return 0.0
+        if abs(offset_hz) > self.sample_rate_hz * USABLE_FRACTION / 2.0:
             return 0.0
         return self._edge_compensation.correction_db(offset_hz)
 
     def _apply_edge_compensation(self, powers: dict[int, float], center_hz: float) -> dict[int, float]:
         """Edge-corrected powers for triggering/the level meter only - logs and
-        metadata stay raw, or the correction would feed back into its own data.
-        Outer-skirt channels past USABLE_FRACTION/2 stay unboosted so edge roll-off
-        never false-triggers while strong signals crossing the trigger line still catch."""
+        metadata stay raw, or the correction would feed back into its own data."""
         if self._edge_compensation is None or not self._edge_compensation.has_data:
             return powers
-        usable_half = self.sample_rate_hz * USABLE_FRACTION / 2.0
-        return {
-            f: v + (self._correction_db(f - center_hz) if abs(f - center_hz) <= usable_half else 0.0)
-            for f, v in powers.items()
-        }
+        return {f: v + self._correction_db(f - center_hz) for f, v in powers.items()}
 
     # -- per-channel and per-band overrides ------------------------------
     # Precedence: Memory List channel override -> Band override -> Global setting.
@@ -2218,7 +2231,11 @@ class ScannerEngine(threading.Thread):
         if now - self._last_floor_log.get(window.center_hz, 0.0) < _FLOOR_LOG_INTERVAL_S:
             return
         self._last_floor_log[window.center_hz] = now
-        powers = channel_powers_dbfs(iq, sample_rate, window.center_hz, window.freqs, self._channel_bw_map)
+        usable_half = sample_rate * USABLE_FRACTION / 2.0
+        usable_freqs = [f for f in window.freqs if abs(f - window.center_hz) <= usable_half]
+        if not usable_freqs:
+            return
+        powers = channel_powers_dbfs(iq, sample_rate, window.center_hz, usable_freqs, self._channel_bw_map)
         self._calibration_log.log_floor(
             window.center_hz, sample_rate, self._calibration_key(self._applied_gain_mode), self._applied_gain_db, powers,
         )
@@ -2504,7 +2521,7 @@ class ScannerEngine(threading.Thread):
             "linger_time_ms": self._effective_linger_time_ms(window, freq_hz),
             "noise_reduction_enabled": nr_enabled,
             "noise_reduction_strength": nr_strength,
-            "noise_reduction_engine": nr_addon.active_backend_name() if nr_enabled else "off",
+            "noise_reduction_engine": slot.noise_reducer.engine_name if nr_enabled else "off",
             "opened_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
         }
 

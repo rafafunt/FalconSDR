@@ -20,11 +20,60 @@
   --green: #1e7b34;  --green-fill: #34c759;
   --red: #d70015;    --red-fill: #ff3b30;  --red-solid: #d70015;  /* white text on it: 5.5:1 */
   --orange: #c93400; --orange-fill: #ff9500;
-  --instrument: #0b0d10;    /* always dark: the radio display and spectrum */
+  --instrument: #0b0d10;    /* dark-mode avionics instrument surface */
   --instrument-line: #23272e;
   --amber: #ffb340;
   --purple: #8944ab;
   --amber-dim: #8a6a33;
+  /* Listen instrument stack tokens (light mode defaults; dark overrides below) */
+  --inst-card-bg: var(--surface);
+  --inst-card-shadow: var(--shadow);
+  --inst-card-fg: var(--label);
+  --inst-card-pad: 18px 20px;
+  --inst-panel-bg: color-mix(in srgb, var(--fill) 45%, transparent);
+  --inst-panel-border: 1px solid var(--separator);
+  --inst-panel-pad: 16px 18px;
+  --inst-panel-radius: var(--radius);
+  --inst-panel-gap: 10px;
+  --inst-freq: #b84a00;
+  --inst-freq-shadow: none;
+  --inst-unit: var(--secondary);
+  --inst-sub: var(--secondary);
+  --inst-muted: var(--secondary);
+  --inst-meter-bg: var(--separator);
+  --inst-meter-fill: linear-gradient(90deg, #0066cc, #0ea5e9 60%, #1e7b34 85%, #d97706);
+  --inst-meter-mark: #d97706;
+  --inst-spec-bg: #f6f7fb;
+  --inst-spec-border: 1px solid var(--separator);
+  --inst-spec-radius: var(--radius);
+  --inst-tip-bg: rgba(255, 255, 255, .94);
+  --inst-tip-fg: var(--label);
+  --inst-tip-border: var(--separator);
+  --inst-tip-shadow: var(--shadow);
+  --inst-sep: var(--tertiary);
+  --inst-chip-bg: var(--fill);
+  --inst-chip-fg: var(--secondary);
+  --inst-chip-good-fg: var(--green);
+  --inst-chip-good-bg: color-mix(in srgb, var(--green-fill) 15%, transparent);
+  --inst-chip-warn-fg: var(--orange);
+  --inst-chip-warn-bg: color-mix(in srgb, var(--orange-fill) 15%, transparent);
+  --inst-chip-bad-fg: var(--red);
+  --inst-chip-bad-bg: color-mix(in srgb, var(--red-fill) 13%, transparent);
+  --inst-chip-accent-fg: var(--accent);
+  --inst-chip-accent-bg: var(--accent-tint);
+  --inst-btn-bg: var(--fill);
+  --inst-btn-fg: var(--label);
+  --inst-btn-hover: var(--fill-strong);
+  --inst-btn-primary-bg: var(--accent-fill);
+  --inst-btn-danger-bg: color-mix(in srgb, var(--red-fill) 14%, transparent);
+  --inst-btn-danger-fg: var(--red);
+  --inst-btn-on-bg: var(--accent-tint);
+  --inst-btn-on-fg: var(--accent);
+  --inst-btn-rec-bg: color-mix(in srgb, var(--red-fill) 18%, transparent);
+  --inst-input-bg: var(--fill);
+  --inst-input-hover: var(--fill-strong);
+  --inst-tuner-bg: color-mix(in srgb, var(--fill) 45%, transparent);
+  --inst-tuner-border: var(--separator);
   /* add-ons in charts: this order was checked for colour blindness, neighbours included (AGENTS.md, Statistics) */
   --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
   --shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 4px 16px rgba(0, 0, 0, .05);
@@ -41,6 +90,23 @@
   --green: #30d158; --green-fill: #30d158; --red: #ff453a; --red-fill: #ff453a; --orange: #ff9f0a; --orange-fill: #ff9f0a;
   --purple: #bf5af2;
   --instrument: #0b0d10; --instrument-line: #262a31;
+  --inst-card-bg: var(--instrument); --inst-card-shadow: inset 0 0 0 1px var(--instrument-line); --inst-card-fg: #e8e8ea; --inst-card-pad: 20px 22px;
+  --inst-panel-bg: transparent; --inst-panel-border: 0; --inst-panel-pad: 0; --inst-panel-radius: 0; --inst-panel-gap: 14px;
+  --inst-freq: var(--amber); --inst-freq-shadow: 0 0 18px rgba(255, 179, 64, .28); --inst-unit: var(--amber-dim); --inst-sub: #c7c7cc; --inst-muted: #8e8e93;
+  --inst-meter-bg: var(--instrument-line); --inst-meter-fill: linear-gradient(90deg, #2c5c8a, #64d2ff 60%, #30d158 85%, #ff9f0a); --inst-meter-mark: #ff9f0a;
+  --inst-spec-bg: #050709; --inst-spec-border: 0; --inst-spec-radius: 8px;
+  --inst-tip-bg: rgba(10, 14, 24, .88); --inst-tip-fg: #f1f5f9; --inst-tip-border: rgba(148, 163, 184, .3); --inst-tip-shadow: none;
+  --inst-sep: #5a5a60;
+  --inst-chip-bg: rgba(255,255,255,.08); --inst-chip-fg: #c7c7cc;
+  --inst-chip-good-fg: #30d158; --inst-chip-good-bg: rgba(48,209,88,.14);
+  --inst-chip-warn-fg: #ff9f0a; --inst-chip-warn-bg: rgba(255,159,10,.14);
+  --inst-chip-bad-fg: #ff453a; --inst-chip-bad-bg: rgba(255,69,58,.14);
+  --inst-chip-accent-fg: #64d2ff; --inst-chip-accent-bg: rgba(100,210,255,.12);
+  --inst-btn-bg: rgba(255,255,255,.09); --inst-btn-fg: #f5f5f7; --inst-btn-hover: rgba(255,255,255,.15);
+  --inst-btn-primary-bg: #0071e3; --inst-btn-danger-bg: rgba(255,69,58,.18); --inst-btn-danger-fg: #ff6961;
+  --inst-btn-on-bg: rgba(10,132,255,.25); --inst-btn-on-fg: #64d2ff; --inst-btn-rec-bg: rgba(255,69,58,.22);
+  --inst-input-bg: rgba(255,255,255,.10); --inst-input-hover: rgba(255,255,255,.16);
+  --inst-tuner-bg: var(--instrument); --inst-tuner-border: var(--instrument-line);
   --shadow: none; color-scheme: dark;
   --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
 }
@@ -52,6 +118,23 @@
     --green: #30d158; --green-fill: #30d158; --red: #ff453a; --red-fill: #ff453a; --orange: #ff9f0a; --orange-fill: #ff9f0a;
     --purple: #bf5af2;
     --instrument: #0b0d10; --instrument-line: #262a31;
+    --inst-card-bg: var(--instrument); --inst-card-shadow: inset 0 0 0 1px var(--instrument-line); --inst-card-fg: #e8e8ea; --inst-card-pad: 20px 22px;
+    --inst-panel-bg: transparent; --inst-panel-border: 0; --inst-panel-pad: 0; --inst-panel-radius: 0; --inst-panel-gap: 14px;
+    --inst-freq: var(--amber); --inst-freq-shadow: 0 0 18px rgba(255, 179, 64, .28); --inst-unit: var(--amber-dim); --inst-sub: #c7c7cc; --inst-muted: #8e8e93;
+    --inst-meter-bg: var(--instrument-line); --inst-meter-fill: linear-gradient(90deg, #2c5c8a, #64d2ff 60%, #30d158 85%, #ff9f0a); --inst-meter-mark: #ff9f0a;
+    --inst-spec-bg: #050709; --inst-spec-border: 0; --inst-spec-radius: 8px;
+    --inst-tip-bg: rgba(10, 14, 24, .88); --inst-tip-fg: #f1f5f9; --inst-tip-border: rgba(148, 163, 184, .3); --inst-tip-shadow: none;
+    --inst-sep: #5a5a60;
+    --inst-chip-bg: rgba(255,255,255,.08); --inst-chip-fg: #c7c7cc;
+    --inst-chip-good-fg: #30d158; --inst-chip-good-bg: rgba(48,209,88,.14);
+    --inst-chip-warn-fg: #ff9f0a; --inst-chip-warn-bg: rgba(255,159,10,.14);
+    --inst-chip-bad-fg: #ff453a; --inst-chip-bad-bg: rgba(255,69,58,.14);
+    --inst-chip-accent-fg: #64d2ff; --inst-chip-accent-bg: rgba(100,210,255,.12);
+    --inst-btn-bg: rgba(255,255,255,.09); --inst-btn-fg: #f5f5f7; --inst-btn-hover: rgba(255,255,255,.15);
+    --inst-btn-primary-bg: #0071e3; --inst-btn-danger-bg: rgba(255,69,58,.18); --inst-btn-danger-fg: #ff6961;
+    --inst-btn-on-bg: rgba(10,132,255,.25); --inst-btn-on-fg: #64d2ff; --inst-btn-rec-bg: rgba(255,69,58,.22);
+    --inst-input-bg: rgba(255,255,255,.10); --inst-input-hover: rgba(255,255,255,.16);
+    --inst-tuner-bg: var(--instrument); --inst-tuner-border: var(--instrument-line);
     --shadow: none; color-scheme: dark;
     --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
   }
@@ -271,100 +354,50 @@ td.pick input, th.pick input { width: 18px; height: 18px; cursor: pointer; }
    Light mode: crisp white cards with airy light inset panels matching .addon-card
    (for both frequency readout and spectrum/waterfall). Dark mode: full dark
    instrument cards as the signature avionics COM stack. */
-.hero { padding: 18px 20px; gap: 14px; }
+.hero { background: var(--inst-card-bg); color: var(--inst-card-fg); box-shadow: var(--inst-card-shadow); padding: var(--inst-card-pad); gap: 14px; }
 .hero-display {
-  background: color-mix(in srgb, var(--fill) 45%, transparent); color: var(--label);
-  border: 1px solid var(--separator); border-radius: var(--radius); padding: 16px 18px;
-  display: flex; flex-direction: column; gap: 10px;
+  background: var(--inst-panel-bg); color: var(--inst-card-fg);
+  border: var(--inst-panel-border); border-radius: var(--inst-panel-radius); padding: var(--inst-panel-pad);
+  display: flex; flex-direction: column; gap: var(--inst-panel-gap);
 }
+.hero-display .chip { background: var(--inst-chip-bg); color: var(--inst-chip-fg); }
+.hero-display .chip.good { color: var(--inst-chip-good-fg); background: var(--inst-chip-good-bg); }
+.hero-display .chip.warn { color: var(--inst-chip-warn-fg); background: var(--inst-chip-warn-bg); }
+.hero-display .chip.bad { color: var(--inst-chip-bad-fg); background: var(--inst-chip-bad-bg); }
+.hero-display .chip.accent { color: var(--inst-chip-accent-fg); background: var(--inst-chip-accent-bg); }
 .hero-display .state { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
 .hero-display .freq {
-  font: 600 clamp(40px, 8vw, 68px)/1 var(--mono); letter-spacing: -.02em; color: #b84a00;
-  font-variant-numeric: tabular-nums;
+  font: 600 clamp(40px, 8vw, 68px)/1 var(--mono); letter-spacing: -.02em; color: var(--inst-freq);
+  text-shadow: var(--inst-freq-shadow); font-variant-numeric: tabular-nums;
 }
-.hero-display .freq small { font-size: .3em; color: var(--secondary); margin-left: 8px; font-weight: 500; letter-spacing: .04em; }
-.hero-display .freq-name { font-size: 16px; color: var(--secondary); min-height: 22px; margin-top: 6px; }
+.hero-display .freq small { font-size: .3em; color: var(--inst-unit); margin-left: 8px; font-weight: 500; letter-spacing: .04em; text-shadow: none; }
+.hero-display .freq-name { font-size: 16px; color: var(--inst-sub); min-height: 22px; margin-top: 6px; }
 .hero-display .others { display: flex; flex-wrap: wrap; gap: 6px; min-height: 0; }
-.hero-display .others .chip b { color: #b84a00; }
-.meter { position: relative; height: 6px; border-radius: 3px; background: var(--separator); overflow: visible; }
-.meter .fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 3px; background: linear-gradient(90deg, #0066cc, #0ea5e9 60%, #1e7b34 85%, #d97706); transition: width .18s linear; }
-.meter .mark { position: absolute; top: -4px; bottom: -4px; width: 2px; border-radius: 1px; background: #d97706; }
-.meter-legend { display: flex; justify-content: space-between; font: 11px var(--mono); color: var(--secondary); }
+.hero-display .others .chip b { color: var(--inst-freq); }
+.meter { position: relative; height: 6px; border-radius: 3px; background: var(--inst-meter-bg); overflow: visible; }
+.meter .fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 3px; background: var(--inst-meter-fill); transition: width .18s linear; }
+.meter .mark { position: absolute; top: -4px; bottom: -4px; width: 2px; border-radius: 1px; background: var(--inst-meter-mark); }
+.meter-legend { display: flex; justify-content: space-between; font: 11px var(--mono); color: var(--inst-muted); }
+.hero .faint, .hero .muted { color: var(--inst-muted); }
+.hero button { background: var(--inst-btn-bg); color: var(--inst-btn-fg); }
+.hero button:hover { background: var(--inst-btn-hover); }
+.hero button.primary { background: var(--inst-btn-primary-bg); color: #fff; }
+.hero button.danger { background: var(--inst-btn-danger-bg); color: var(--inst-btn-danger-fg); }
+.hero button.on { background: var(--inst-btn-on-bg); color: var(--inst-btn-on-fg); }
+.hero button.recbtn.on { background: var(--inst-btn-rec-bg); color: var(--inst-btn-danger-fg); }
+.hero button.ghost { background: transparent; color: var(--inst-muted); }
+.hero select, .hero input[type="text"], .hero input[type="number"] { background: var(--inst-input-bg); color: var(--inst-btn-fg); }
+.hero select:hover { background: var(--inst-input-hover); }
 .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .controls .big { min-width: 132px; }
-.volume { display: flex; align-items: center; gap: 8px; color: var(--secondary); }
+.volume { display: flex; align-items: center; gap: 8px; color: var(--inst-muted); }
 .volume input { width: 100px; accent-color: var(--accent); padding: 0; background: none; min-height: 0; }
 
-.spectrum-card { background: var(--surface); box-shadow: var(--shadow); color: var(--label); }
-.spectrum-wrap { position: relative; border-radius: var(--radius); overflow: hidden; background: #f6f7fb; border: 1px solid var(--separator); }
+.spectrum-card { background: var(--inst-card-bg); box-shadow: var(--inst-card-shadow); color: var(--inst-card-fg); }
+.spectrum-card .faint, .spectrum-card .spectrum-axis { color: var(--inst-muted); }
+.spectrum-wrap { position: relative; border-radius: var(--inst-spec-radius); overflow: hidden; background: var(--inst-spec-bg); border: var(--inst-spec-border); }
 .spectrum-wrap canvas { display: block; width: 100%; }
-.spectrum-axis { display: flex; justify-content: space-between; font: 11px var(--mono); color: var(--secondary); }
-
-:root[data-theme="dark"] .hero { background: var(--instrument); color: #e8e8ea; box-shadow: inset 0 0 0 1px var(--instrument-line); padding: 20px 22px; }
-:root[data-theme="dark"] .hero-display { background: transparent; color: #e8e8ea; border: 0; padding: 0; border-radius: 0; gap: 14px; }
-:root[data-theme="dark"] .hero-display .chip { background: rgba(255,255,255,.08); color: #c7c7cc; }
-:root[data-theme="dark"] .hero-display .chip.good { color: #30d158; background: rgba(48,209,88,.14); }
-:root[data-theme="dark"] .hero-display .chip.warn { color: #ff9f0a; background: rgba(255,159,10,.14); }
-:root[data-theme="dark"] .hero-display .chip.bad { color: #ff453a; background: rgba(255,69,58,.14); }
-:root[data-theme="dark"] .hero-display .chip.accent { color: #64d2ff; background: rgba(100,210,255,.12); }
-:root[data-theme="dark"] .hero-display .freq { color: var(--amber); text-shadow: 0 0 18px rgba(255, 179, 64, .28); }
-:root[data-theme="dark"] .hero-display .freq small { color: var(--amber-dim); text-shadow: none; }
-:root[data-theme="dark"] .hero-display .freq-name { color: #c7c7cc; }
-:root[data-theme="dark"] .hero-display .others .chip b { color: var(--amber); }
-:root[data-theme="dark"] .meter { background: var(--instrument-line); }
-:root[data-theme="dark"] .meter .fill { background: linear-gradient(90deg, #2c5c8a, #64d2ff 60%, #30d158 85%, #ff9f0a); }
-:root[data-theme="dark"] .meter .mark { background: #ff9f0a; }
-:root[data-theme="dark"] .meter-legend { color: #8e8e93; }
-:root[data-theme="dark"] .hero .faint, :root[data-theme="dark"] .hero .muted { color: #8e8e93; }
-:root[data-theme="dark"] .hero button { background: rgba(255,255,255,.09); color: #f5f5f7; }
-:root[data-theme="dark"] .hero button:hover { background: rgba(255,255,255,.15); }
-:root[data-theme="dark"] .hero button.primary { background: #0071e3; color: #fff; }
-:root[data-theme="dark"] .hero button.danger { background: rgba(255,69,58,.18); color: #ff6961; }
-:root[data-theme="dark"] .hero button.on { background: rgba(10,132,255,.25); color: #64d2ff; }
-:root[data-theme="dark"] .hero button.recbtn.on { background: rgba(255,69,58,.22); color: #ff6961; }
-:root[data-theme="dark"] .hero button.ghost { background: transparent; color: #8e8e93; }
-:root[data-theme="dark"] .hero select, :root[data-theme="dark"] .hero input[type="text"], :root[data-theme="dark"] .hero input[type="number"] { background: rgba(255,255,255,.10); color: #f5f5f7; color-scheme: dark; }
-:root[data-theme="dark"] .hero select:hover { background: rgba(255,255,255,.16); }
-:root[data-theme="dark"] .hero .switch input:not(:checked) { background: #3a3a3c; }
-:root[data-theme="dark"] .hero .volume { color: #8e8e93; }
-:root[data-theme="dark"] .hero .volume input { accent-color: #0a84ff; }
-:root[data-theme="dark"] .spectrum-card { background: var(--instrument); box-shadow: inset 0 0 0 1px var(--instrument-line); color: #e8e8ea; }
-:root[data-theme="dark"] .spectrum-card .faint, :root[data-theme="dark"] .spectrum-card .spectrum-axis { color: #8e8e93; }
-:root[data-theme="dark"] .spectrum-wrap { background: #050709; border: 0; border-radius: 8px; }
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .hero { background: var(--instrument); color: #e8e8ea; box-shadow: inset 0 0 0 1px var(--instrument-line); padding: 20px 22px; }
-  :root:not([data-theme="light"]) .hero-display { background: transparent; color: #e8e8ea; border: 0; padding: 0; border-radius: 0; gap: 14px; }
-  :root:not([data-theme="light"]) .hero-display .chip { background: rgba(255,255,255,.08); color: #c7c7cc; }
-  :root:not([data-theme="light"]) .hero-display .chip.good { color: #30d158; background: rgba(48,209,88,.14); }
-  :root:not([data-theme="light"]) .hero-display .chip.warn { color: #ff9f0a; background: rgba(255,159,10,.14); }
-  :root:not([data-theme="light"]) .hero-display .chip.bad { color: #ff453a; background: rgba(255,69,58,.14); }
-  :root:not([data-theme="light"]) .hero-display .chip.accent { color: #64d2ff; background: rgba(100,210,255,.12); }
-  :root:not([data-theme="light"]) .hero-display .freq { color: var(--amber); text-shadow: 0 0 18px rgba(255, 179, 64, .28); }
-  :root:not([data-theme="light"]) .hero-display .freq small { color: var(--amber-dim); text-shadow: none; }
-  :root:not([data-theme="light"]) .hero-display .freq-name { color: #c7c7cc; }
-  :root:not([data-theme="light"]) .hero-display .others .chip b { color: var(--amber); }
-  :root:not([data-theme="light"]) .meter { background: var(--instrument-line); }
-  :root:not([data-theme="light"]) .meter .fill { background: linear-gradient(90deg, #2c5c8a, #64d2ff 60%, #30d158 85%, #ff9f0a); }
-  :root:not([data-theme="light"]) .meter .mark { background: #ff9f0a; }
-  :root:not([data-theme="light"]) .meter-legend { color: #8e8e93; }
-  :root:not([data-theme="light"]) .hero .faint, :root:not([data-theme="light"]) .hero .muted { color: #8e8e93; }
-  :root:not([data-theme="light"]) .hero button { background: rgba(255,255,255,.09); color: #f5f5f7; }
-  :root:not([data-theme="light"]) .hero button:hover { background: rgba(255,255,255,.15); }
-  :root:not([data-theme="light"]) .hero button.primary { background: #0071e3; color: #fff; }
-  :root:not([data-theme="light"]) .hero button.danger { background: rgba(255,69,58,.18); color: #ff6961; }
-  :root:not([data-theme="light"]) .hero button.on { background: rgba(10,132,255,.25); color: #64d2ff; }
-  :root:not([data-theme="light"]) .hero button.recbtn.on { background: rgba(255,69,58,.22); color: #ff6961; }
-  :root:not([data-theme="light"]) .hero button.ghost { background: transparent; color: #8e8e93; }
-  :root:not([data-theme="light"]) .hero select, :root:not([data-theme="light"]) .hero input[type="text"], :root:not([data-theme="light"]) .hero input[type="number"] { background: rgba(255,255,255,.10); color: #f5f5f7; color-scheme: dark; }
-  :root:not([data-theme="light"]) .hero select:hover { background: rgba(255,255,255,.16); }
-  :root:not([data-theme="light"]) .hero .switch input:not(:checked) { background: #3a3a3c; }
-  :root:not([data-theme="light"]) .hero .volume { color: #8e8e93; }
-  :root:not([data-theme="light"]) .hero .volume input { accent-color: #0a84ff; }
-  :root:not([data-theme="light"]) .spectrum-card { background: var(--instrument); box-shadow: inset 0 0 0 1px var(--instrument-line); color: #e8e8ea; }
-  :root:not([data-theme="light"]) .spectrum-card .faint, :root:not([data-theme="light"]) .spectrum-card .spectrum-axis { color: #8e8e93; }
-  :root:not([data-theme="light"]) .spectrum-wrap { background: #050709; border: 0; border-radius: 8px; }
-}
+.spectrum-axis { display: flex; justify-content: space-between; font: 11px var(--mono); color: var(--inst-muted); }
 
 /* list rows used for bands, settings, computers */
 .band { border-top: 1px solid var(--separator); padding: 10px 0; display: flex; flex-direction: column; gap: 10px; }
@@ -437,7 +470,7 @@ button.day.on { color: var(--on-accent); background: var(--accent-fill); }
 .filter-chip svg.ic { width: 13px; height: 13px; }
 .kbd-hint { font-size: 12px; opacity: .8; }
 .sched-card.disabled { opacity: .68; }
-.narrow-only { display: none !important; }
+@media (min-width: 681px) { .narrow-only { display: none !important; } }
 .rec {
   display: grid; grid-template-columns: 20px 112px minmax(0, 1fr) 56px 44px 36px; gap: 12px; align-items: center;
   padding: 10px 8px; border-top: 1px solid var(--separator); cursor: pointer;
@@ -617,7 +650,7 @@ table.freqs tr.pick:hover td a { color: var(--accent); }
 .freqs .count .mono { text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 480px) { .kpis > .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; } }
 @media (max-width: 860px) { .heat-bands { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 680px) { .wide-only { display: none !important; } .narrow-only { display: block !important; } th, td { padding: 8px 5px; } .freqs .count { grid-template-columns: 1fr; gap: 4px; } .freqs .count .mono { text-align: left; } .plot { height: 140px; } .heat .cell { height: 18px; } }
+@media (max-width: 680px) { .wide-only { display: none !important; } th, td { padding: 8px 5px; } .freqs .count { grid-template-columns: 1fr; gap: 4px; } .freqs .count .mono { text-align: left; } .plot { height: 140px; } .heat .cell { height: 18px; } }
 .usage { height: 8px; border-radius: 4px; background: var(--fill); overflow: hidden; display: flex; }
 .usage span { display: block; height: 100%; }
 
@@ -769,43 +802,31 @@ button.band-pick.on span { opacity: .88; }
   border-radius: var(--radius-s); color: var(--label); text-decoration: none;
   transition: background-color .12s;
 }
+.live-msg-row {
+  cursor: pointer;
+}
 .live-msg-row:first-child { border-top: 0; }
 .live-msg-row:hover { background: var(--fill); text-decoration: none; }
+.live-msg-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .live-msg-row .msg-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
 .live-msg-row.fresh { animation: liveMsgFlash 1.8s ease-out; }
 @keyframes liveMsgFlash { from { background: var(--accent-tint); } to { background: transparent; } }
-.addon-tuner { background: color-mix(in srgb, var(--fill) 45%, transparent); color: var(--label); border: 1px solid var(--separator); border-radius: var(--radius); padding: 14px 18px; display: flex; flex-direction: column; gap: 6px; }
-.addon-tuner .freq { font: 600 clamp(36px, 7vw, 56px)/1 var(--mono); letter-spacing: -.02em; color: #b84a00; font-variant-numeric: tabular-nums; }
-.addon-tuner .freq small { font-size: .32em; color: var(--secondary); margin-left: 6px; font-weight: 500; letter-spacing: .04em; }
+.addon-tuner { background: var(--inst-tuner-bg); color: var(--inst-card-fg); border: 1px solid var(--inst-tuner-border); border-radius: var(--radius); padding: 14px 18px; display: flex; flex-direction: column; gap: 6px; }
+.addon-tuner .faint { color: var(--inst-muted); }
+.addon-tuner .chip { background: var(--inst-chip-bg); color: var(--inst-chip-fg); }
+.addon-tuner .freq { font: 600 clamp(36px, 7vw, 56px)/1 var(--mono); letter-spacing: -.02em; color: var(--inst-freq); text-shadow: var(--inst-freq-shadow); font-variant-numeric: tabular-nums; }
+.addon-tuner .freq small { font-size: .32em; color: var(--inst-unit); margin-left: 6px; font-weight: 500; letter-spacing: .04em; text-shadow: none; }
 .addon-tuner .addon-freqs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
 .addon-tuner .addon-freqs .freq { font-size: clamp(24px, 4.5vw, 38px); }
-.addon-tuner .addon-freqs .sep { color: var(--tertiary); font: 600 22px/1 var(--mono); }
-:root[data-theme="dark"] .addon-tuner { background: var(--instrument); color: #e8e8ea; border-color: var(--instrument-line); }
-:root[data-theme="dark"] .addon-tuner .faint { color: #8e8e93; }
-:root[data-theme="dark"] .addon-tuner .chip { background: rgba(255,255,255,.08); color: #c7c7cc; }
-:root[data-theme="dark"] .addon-tuner .freq { color: var(--amber); text-shadow: 0 0 18px rgba(255, 179, 64, .26); }
-:root[data-theme="dark"] .addon-tuner .freq small { color: var(--amber-dim); text-shadow: none; }
-:root[data-theme="dark"] .addon-tuner .addon-freqs .sep { color: #5a5a60; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .addon-tuner { background: var(--instrument); color: #e8e8ea; border-color: var(--instrument-line); }
-  :root:not([data-theme="light"]) .addon-tuner .faint { color: #8e8e93; }
-  :root:not([data-theme="light"]) .addon-tuner .chip { background: rgba(255,255,255,.08); color: #c7c7cc; }
-  :root:not([data-theme="light"]) .addon-tuner .freq { color: var(--amber); text-shadow: 0 0 18px rgba(255, 179, 64, .26); }
-  :root:not([data-theme="light"]) .addon-tuner .freq small { color: var(--amber-dim); text-shadow: none; }
-  :root:not([data-theme="light"]) .addon-tuner .addon-freqs .sep { color: #5a5a60; }
-}
+.addon-tuner .addon-freqs .sep { color: var(--inst-sep); font: 600 22px/1 var(--mono); }
 .switch.small { font-size: 13px; }
 .msg-detail { margin: 8px 0 0; padding: 8px 10px; background: var(--fill); border-radius: var(--radius-s); font: 12px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
 .msg-text-block { margin: 0; padding: 8px 10px; background: var(--fill); border-radius: var(--radius-s); font: 12.5px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
 .spectrum-wrap canvas { cursor: crosshair; }
 .spectrum-tip {
   position: absolute; pointer-events: none; z-index: 2; padding: 3px 8px; border-radius: 6px;
-  background: rgba(255, 255, 255, .94); color: var(--label); border: 1px solid var(--separator); box-shadow: var(--shadow);
+  background: var(--inst-tip-bg); color: var(--inst-tip-fg); border: 1px solid var(--inst-tip-border); box-shadow: var(--inst-tip-shadow);
   font: 600 12px var(--mono); white-space: nowrap; max-width: 70%; overflow: hidden; text-overflow: ellipsis;
-}
-:root[data-theme="dark"] .spectrum-tip { background: rgba(10, 14, 24, .88); color: #f1f5f9; border-color: rgba(148, 163, 184, .3); box-shadow: none; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .spectrum-tip { background: rgba(10, 14, 24, .88); color: #f1f5f9; border-color: rgba(148, 163, 184, .3); box-shadow: none; }
 }
 .spectrum-bar { margin-top: 8px; }
 button.chip { cursor: pointer; font: inherit; }

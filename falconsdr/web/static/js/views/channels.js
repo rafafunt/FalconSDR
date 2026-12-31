@@ -451,7 +451,7 @@ export function channelsView(root) {
 
   function channelRow(ch, idx, list, onToggle) {
     const save = () => saveChannels(S.settings.channels);
-    const custom = sortState.memory.key === 'custom' && !query.trim();
+    const custom = sortState.memory.key === 'custom' && !query.trim() && memStatus === 'all';
     const freqKey = freqSelKey(ch.freq_hz);
     const mobileMeta = [modLabel(ch.modulation), ch.weight ? `W ${ch.weight}` : '', hasChannelOverrides(ch) ? t('custom') : ''].filter(Boolean).join(' · ');
     const tr = h('tr', {

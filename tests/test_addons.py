@@ -2548,16 +2548,82 @@ class NrGtcrnAddonTest(unittest.TestCase):
         out2 = red.process(np.nan_to_num(noise[:1024]), strength=0.75)
         self.assertIsNone(red._gtcrn)
         self.assertIsNotNone(red._python)
+        self.assertEqual(red.engine_name, "builtin")
         self.assertTrue(np.all(np.isfinite(out2)))
+
+    def test_mock_gtcrn_streaming_nan_fallback_and_checksum(self) -> None:
+        import io
+        from falconsdr.addons import nr
+
+        class _IdentitySess:
+            def __init__(self, mode: str = "id") -> None:
+                self.mode = mode
+
+            def run(self, _out, feeds):
+                mix = feeds["mix"]
+                if self.mode == "nan":
+                    mix = np.full_like(mix, np.nan)
+                elif self.mode == "boom":
+                    raise RuntimeError("simulated onnx crash")
+                return mix, feeds["conv_cache"], feeds["tra_cache"], feeds["inter_cache"]
+
+        # 1. Exact COLA reconstruction & short chunks at 16 kHz with identity mock session
+        red = nr.GtcrnNoiseReducer(16_000, _IdentitySess("id"), bandpass=False)
+        t = np.arange(4096, dtype=np.float32) / 16_000.0
+        sig = (0.4 * np.sin(2.0 * np.pi * 1000.0 * t)).astype(np.float32)
+        chunks = [red.process(sig[i:i + 123], strength=1.0) for i in range(0, sig.size, 123)]
+        out = np.concatenate(chunks)
+        self.assertGreater(out.size, 3000)
+        self.assertTrue(np.all(np.isfinite(out)))
+        # After 1-frame startup latency, identity STFT/ISTFT matches input closely
+        err = float(np.max(np.abs(out[512:2560] - sig[512:2560])))
+        self.assertLess(err, 1e-4)
+
+        # 2. NaN from ONNX resets state and returns finite dry audio instead of poisoning OLA forever
+        nan_red = nr.GtcrnNoiseReducer(16_000, _IdentitySess("nan"), bandpass=False)
+        nan_out = nan_red.process(sig[:1024], strength=1.0)
+        self.assertTrue(np.all(np.isfinite(nan_out)))
+        self.assertTrue(np.all(np.isfinite(nan_red._ola)))
+
+        # 3. Runtime inference exception in SwitchableNoiseReducer falls back to built-in instead of crashing scanner
+        with tempfile.TemporaryDirectory() as td:
+            fake_model = Path(td) / "gtcrn_simple.onnx"
+            fake_model.write_bytes(b"fake")
+            boom_sess = _IdentitySess("boom")
+            with mock.patch.object(nr, "has_onnxruntime", return_value=True), \
+                 mock.patch.object(nr, "_get_cached_session", return_value=boom_sess), \
+                 mock.patch.object(nr, "_load_session", return_value=boom_sess):
+                nr.sync_runtime(True, custom_path=str(fake_model), options={"bandpass": False})
+                sw = nr.make_noise_reducer(16_000)
+                self.assertEqual(sw.engine_name, "nr_gtcrn")
+                res = sw.process(sig[:1024], strength=0.8)
+                self.assertEqual(sw.engine_name, "builtin")
+                self.assertTrue(np.all(np.isfinite(res)))
+
+        # 4. Installer rejects checksum mismatch and leaves no model or .tmp file behind
+        with tempfile.TemporaryDirectory() as td:
+            bin_dir = Path(td) / "nr_gtcrn"
+            with mock.patch.object(nr, "NR_BIN_DIR", bin_dir), \
+                 mock.patch.object(nr, "has_onnxruntime", return_value=True), \
+                 mock.patch.object(nr, "_urlopen", return_value=io.BytesIO(b"corrupt-model")):
+                nr._install_state.update(running=True, log=[], error="", hint="")
+                nr._install_thread()
+            st = nr.install_state()
+            self.assertIn("checksum mismatch", st["error"].lower())
+            self.assertFalse((bin_dir / nr.GTCRN_FILENAME).exists())
+            self.assertFalse((bin_dir / "gtcrn_simple.onnx.tmp").exists())
 
 
 class AcarsEnrichTest(unittest.TestCase):
     """ACARS structured enrichment: coordinates, flight level, route, and link-layer tagging."""
 
     def test_enriches_real_position_route_and_link_patterns(self) -> None:
+        import json
         from falconsdr.addons.acars import enrich_acars
-        # Label 16 decimal position + altitude
-        e1 = enrich_acars({"label": "16", "text": "152148,37012,0005,1070,N 49.255,E 19.676"})
+        from falconsdr.addons.external import parse_vdl2
+        from falconsdr.addons.manager import summarize
+        # Label 16 decimal position + altitude (including adjacent 5-digit fields like 01234,37012)
+        e1 = enrich_acars({"label": "16", "text": "152148,01234,37012,0005,1070,N 49.255,E 19.676"})
         self.assertAlmostEqual(e1["lat"], 49.255, places=3)
         self.assertAlmostEqual(e1["lon"], 19.676, places=3)
         self.assertEqual(e1["altitude_ft"], 37012)
@@ -2570,14 +2636,24 @@ class AcarsEnrichTest(unittest.TestCase):
         self.assertAlmostEqual(e3["lat"], 50.17333, places=3)
         self.assertAlmostEqual(e3["lon"], 21.12000, places=3)
         self.assertEqual(e3["altitude_ft"], 36500)
-        # Route extraction without false-positive on normal English words
+        # Route extraction without false-positive on normal English words or glued digits
         e4 = enrich_acars({"label": "H1", "text": "#10BSB0122BA_A6-EGM  OMDBEPWA375\n 49487"})
         self.assertEqual(e4["route"], "OMDB → EPWA")
         e5 = enrich_acars({"label": "37", "text": "59,G,EPWA,LRCL,25/-"})
         self.assertEqual(e5["route"], "EPWA → LRCL")
-        e6 = enrich_acars({"label": "80", "text": "FLTWATCH:HELLO. CURRENTLY HAVE GPS INTF"})
+        e6 = enrich_acars({"label": "80", "text": "FLTWATCH:HELLO. COMMUNICATION123 REGISTRATION456"})
         self.assertNotIn("route", e6)
         self.assertNotIn("layer", e6)
         # Empty link pings tagged as link layer
         self.assertEqual(enrich_acars({"label": "_?", "text": ""}).get("layer"), "link")
         self.assertEqual(enrich_acars({"label": "Q0", "text": ""}).get("layer"), "link")
+        # VDL2 ACARS payload also gets enriched server-side
+        vdl_line = json.dumps({"vdl2": {"freq": 136975000, "avlc": {
+            "src": {"addr": "48ad01"}, "dst": {"addr": "2196f7"}, "frame_type": "I",
+            "acars": {"reg": ".SP-LVA", "label": "16", "flight": "LO001", "msg_text": "01234,35000,N 52.100,E 20.900"},
+        }}})
+        vdl_ev, _ = parse_vdl2(vdl_line)
+        self.assertEqual(vdl_ev["altitude_ft"], 35000)
+        self.assertAlmostEqual(vdl_ev["lat"], 52.1, places=3)
+        # TETRA timeslot does not collide with EventHub Unix timestamp
+        self.assertIn("TS 3", summarize({"kind": "tetra", "subtype": "call", "timeslot": 3, "ts": 1767210623.5, "gssi": 100}))

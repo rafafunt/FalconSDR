@@ -301,9 +301,11 @@ def parse_vdl2(line: str) -> tuple[dict, str] | None:
     event = {"kind": "vdl2", "layer": layer, "freq_hz": v.get("freq"), "src": src, "dst": dst, "frame_type": avlc.get("frame_type"),
              "sig_level": v.get("sig_level"), "fields": {k: acars[k] for k in acars}}
     if acars:
+        from .acars import enrich_acars
         reg = str(acars.get("reg") or "").lstrip(".")
         event.update(registration=reg, label=acars.get("label"), flight=acars.get("flight"),
                      text=acars.get("msg_text"))
+        enrich_acars(event)
         summary = " ".join(x for x in (event["registration"], str(event.get("flight") or ""), f"[{acars.get('label') or ''}]") if x)
         if acars.get("msg_text"):
             summary += " " + str(acars["msg_text"]).replace("\n", " ")[:120]

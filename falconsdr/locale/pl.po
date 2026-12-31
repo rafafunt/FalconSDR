@@ -6137,8 +6137,8 @@ msgstr "FalconSDR pobiera model GTCRN (523 KB, weryfikacja SHA-256) i automatycz
 msgid "Could not install onnxruntime automatically."
 msgstr "Nie udało się automatycznie zainstalować onnxruntime."
 
-msgid "Replaces the built-in noise reduction for live audio and recordings. Recommended strength in Listen → Audio: 85–100% (100% = silent pauses)."
-msgstr "Zastępuje wbudowaną redukcję szumów w podsłuchu na żywo i w nagraniach. Zalecana siła w Nasłuch → Dźwięk: 85–100% (100% = ciche pauzy)."
+msgid "Replaces the built-in noise reduction for live audio and recordings. Recommended strength in Listen → Receiver → Scan timing and filters: 85–100% (100% = silent pauses)."
+msgstr "Zastępuje wbudowaną redukcję szumów w podsłuchu na żywo i w nagraniach. Zalecana siła w Nasłuch → Odbiornik → Czasy skanowania i filtry: 85–100% (100% = ciche pauzy)."
 
 msgid "Voice bandpass filter (300–3400 Hz)"
 msgstr "Filtr pasmowy mowy (300–3400 Hz)"
@@ -6292,3 +6292,21 @@ msgstr "Ton"
 
 msgid "Weather"
 msgstr "Pogoda"
+
+msgid "Airplane"
+msgstr "Samolot"
+
+msgid "{list} MHz is on the Blacklist, so this add-on cannot receive it."
+msgstr "{list} MHz jest na czarnej liście, więc ten dodatek nie może jej odebrać."
+
+msgid "Unblock"
+msgstr "Odblokuj"
+
+msgid "Unblocked on the Blacklist."
+msgstr "Odblokowano na czarnej liście."
+
+msgid "Restart FalconSDR to finish removing packages, then install again."
+msgstr "Uruchom ponownie FalconSDR, aby dokończyć usuwanie pakietów, a następnie zainstaluj ponownie."
+
+msgid "Could not create a Python virtual environment for onnxruntime."
+msgstr "Nie udało się utworzyć środowiska wirtualnego Pythona dla onnxruntime."

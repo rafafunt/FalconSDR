@@ -38,10 +38,10 @@ function acarsLevelControl(onchange) {
 const _ACARS_POS_DEC = /(?:^|[^A-Z0-9])([NS])\s*(\d{1,2}\.\d{2,5})\s*[,/\s]+(?:LON\s*)?([EW])\s*(\d{1,3}\.\d{2,5})(?![0-9])/;
 const _ACARS_POS_DM = /(?:FPO|POS)([NS])(\d{2})(\d{2})(\d)([EW])(\d{3})(\d{2})(\d)/;
 const _ACARS_ALT_TAG = /\bALT\s+(\d{4,5})\b/;
-const _ACARS_ALT_CSV = /(?:^|[,/])\s*(\d{5})\s*(?:[,/]|$)/g;
+const _ACARS_ALT_CSV = /(?:^|[,/])\s*(\d{5})\s*(?=[,/]|$)/g;
 const _ACARS_ALT_POS = /,\d{6},(\d{3}),/;
 const _ACARS_ROUTE_CSV = /,G,([A-Z]{4}),([A-Z]{4}),/;
-const _ACARS_ROUTE_JOINED = /(?:^|[\s_])[A-Z0-9-]{4,8}\s*([A-Z]{4})([A-Z]{4})(?=\d{3,6})/;
+const _ACARS_ROUTE_JOINED = /(?:^|[\s_])[A-Z0-9-]{4,8}\s+([A-Z]{4})([A-Z]{4})(?=\d{3,6})/;
 const _ICAO_FIRST = new Set('BCDEFGHKLMNOPRSTUVWYZ');
 
 function acarsCategory(label, text) {
@@ -68,7 +68,7 @@ function acarsCategory(label, text) {
 }
 
 const acarsMetaCache = new WeakMap();
-function acarsMeta(e) {
+export function acarsMeta(e) {
   if (e.kind !== 'acars' && e.kind !== 'vdl2') return null;
   let m = acarsMetaCache.get(e);
   if (m !== undefined) return m;
@@ -125,12 +125,17 @@ function acarsMeta(e) {
 // Distance and 8-point compass bearing from home location (if configured).
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const compassOf = (deg) => COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
-function distFromHome(lat, lon) {
-  const loc = cfg().location;
-  if (!loc || (!loc.home_lat && !loc.home_lon) || lat === undefined || lon === undefined) return '';
+export const hasCoords = (o) => !!(o && o.lat != null && o.lon != null && Number.isFinite(+o.lat) && Number.isFinite(+o.lon));
+export function distFromHome(lat, lon, loc = cfg().location) {
+  if (!loc || loc.home_lat == null || loc.home_lon == null) return '';
+  const hLat = +loc.home_lat, hLon = +loc.home_lon;
+  if (!Number.isFinite(hLat) || !Number.isFinite(hLon) || (hLat === 0 && hLon === 0)) return '';
+  if (lat == null || lon == null) return '';
+  const tLat = +lat, tLon = +lon;
+  if (!Number.isFinite(tLat) || !Number.isFinite(tLon)) return '';
   const toRad = (d) => (d * Math.PI) / 180;
-  const lat1 = toRad(loc.home_lat), lon1 = toRad(loc.home_lon);
-  const lat2 = toRad(+lat), lon2 = toRad(+lon);
+  const lat1 = toRad(hLat), lon1 = toRad(hLon);
+  const lat2 = toRad(tLat), lon2 = toRad(tLon);
   const dlat = lat2 - lat1, dlon = lon2 - lon1;
   const a = Math.sin(dlat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dlon / 2) ** 2;
   const km = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
@@ -145,11 +150,11 @@ function distFromHome(lat, lon) {
 // APRS symbols (primary / overlay tables -> readable station kind).
 const APRS_SYMBOLS = () => ({
   '/>': t('Car'), '/-': t('House'), '/_': t('Weather station'), '/#': t('Digipeater'), '\\#': t('Digipeater'),
-  '/O': t('Balloon'), '/^': t('Aircraft'), '\\^': t('Aircraft'), '/S': t('Satellite'), '/&': 'IGate', '\\&': 'IGate',
+  '/O': t('Balloon'), '/^': t('Airplane'), '\\^': t('Airplane'), '/S': t('Satellite'), '/&': 'IGate', '\\&': 'IGate',
   '/r': t('Repeater'), '/k': t('Truck'), '/b': t('Bicycle'), '/[': t('Hiker'), '/Y': t('Boat'),
   '/a': t('Ambulance'), '/f': t('Fire'), '/!': t('Police'),
 });
-function aprsWeatherParts(e) {
+export function aprsWeatherParts(e) {
   const w = e.weather || (e.type === 'weather' ? e : null);
   if (!w) return [];
   const out = [];
@@ -174,12 +179,19 @@ const TETRA_MCC = {
   268: 'PT', 270: 'LU', 272: 'IE', 284: 'BG', 286: 'TR', 293: 'SI', 302: 'CA', 310: 'US', 311: 'US',
   505: 'AU', 530: 'NZ',
 };
-const tetraMccLabel = (mcc) => (TETRA_MCC[mcc] ? `MCC ${mcc} (${TETRA_MCC[mcc]})` : `MCC ${mcc}`);
+export const tetraMccLabel = (mcc) => (TETRA_MCC[mcc] ? `MCC ${mcc} (${TETRA_MCC[mcc]})` : `MCC ${mcc}`);
+// EventHub overwrites event.ts with Unix epoch seconds; read timeslot from e.timeslot or fall back to summary ("TS N") for older logs.
+export const tetraTimeslot = (e) => {
+  if (Number.isInteger(e.timeslot) && e.timeslot >= 1 && e.timeslot <= 4) return e.timeslot;
+  if (Number.isInteger(e.ts) && e.ts >= 1 && e.ts <= 4) return e.ts;
+  const m = /\bTS\s+([1-4])\b/.exec(e.summary || '');
+  return m ? Number(m[1]) : 1;
+};
 
 // Amateur radio (CW / RTTY / PSK): callsign and Maidenhead grid locator extraction.
 const _HAM_CALL_DE = /\b(?:DE|CQ(?:\s+DX)?)\s+([A-Z0-9]{1,2}\d[A-Z]{1,4}(?:\/[A-Z0-9]{1,4})?)\b/;
 const _HAM_GRID = /\b([A-R]{2}\d{2}(?:[a-xA-X]{2})?)\b/;
-function maidenheadToLatLon(grid) {
+export function maidenheadToLatLon(grid) {
   const g = grid.toUpperCase();
   if (!/^[A-R]{2}\d{2}([A-X]{2})?$/.test(g)) return null;
   let lon = (g.charCodeAt(0) - 65) * 20 - 180 + Number(g[2]) * 2;
@@ -315,8 +327,11 @@ const batteryChip = (e) => {
 const deviceName = (e) => `${e.model}${e.device_id !== undefined && e.device_id !== null ? ` #${e.device_id}` : ''}${e.channel !== undefined && e.channel !== null ? ` · ${t('ch')} ${e.channel}` : ''}`;
 
 // -- one line --------------------------------------------------------------------------------------------
-const mapLink = (e) => (e.lat !== undefined && e.lon !== undefined
-  ? h('a', { href: `https://www.openstreetmap.org/?mlat=${e.lat}&mlon=${e.lon}#map=12/${e.lat}/${e.lon}`, target: '_blank', rel: 'noopener', onclick: (ev) => ev.stopPropagation() }, t('Map')) : null);
+const mapLink = (e) => {
+  if (!hasCoords(e)) return null;
+  const lat = Number(e.lat), lon = Number(e.lon);
+  return h('a', { href: `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=12/${lat}/${lon}`, target: '_blank', rel: 'noopener', onclick: (ev) => ev.stopPropagation() }, t('Map'));
+};
 
 const APRS_TYPE = () => ({ position: t('position'), 'position (Mic-E)': t('position'), status: t('status'), message: t('message'), weather: t('weather'), object: t('object') });
 
@@ -327,7 +342,7 @@ function body(e) {
   }
   if ((e.kind === 'acars' || e.kind === 'vdl2') && (e.registration || e.text)) {
     const m = acarsMeta(e);
-    const hasPos = m && m.lat !== undefined && m.lon !== undefined;
+    const hasPos = hasCoords(m);
     const dist = hasPos ? distFromHome(m.lat, m.lon) : '';
     return [
       h('b', e.registration || ''),
@@ -346,11 +361,12 @@ function body(e) {
   if (e.kind === 'aprs') {
     const sym = e.symbol ? APRS_SYMBOLS()[e.symbol] || '' : '';
     const wx = aprsWeatherParts(e);
-    const dist = e.lat !== undefined ? distFromHome(e.lat, e.lon) : '';
+    const hasPos = hasCoords(e);
+    const dist = hasPos ? distFromHome(e.lat, e.lon) : '';
     const spd = typeof e.speed_kn === 'number' && e.speed_kn > 0
       ? `${Math.round(e.speed_kn * 1.852)} km/h${typeof e.course === 'number' ? ' ' + compassOf(e.course) : ''}` : '';
     const alt = typeof e.altitude_m === 'number' ? `${e.altitude_m} m` : '';
-    const where = e.lat !== undefined ? `${(+e.lat).toFixed(4)}, ${(+e.lon).toFixed(4)}` : '';
+    const where = hasPos ? `${(+e.lat).toFixed(4)}, ${(+e.lon).toFixed(4)}` : '';
     return [
       h('b', e.source),
       sym ? h('span.chip', sym) : (e.type ? h('span.muted', APRS_TYPE()[e.type] || e.type) : null),
@@ -364,13 +380,14 @@ function body(e) {
   }
   if (e.kind === 'text') {
     const hm = hamMeta(e);
-    const dist = hm && hm.lat !== undefined ? distFromHome(hm.lat, hm.lon) : '';
+    const hasPos = hasCoords(hm);
+    const dist = hasPos ? distFromHome(hm.lat, hm.lon) : '';
     return [
-      h('span.chip', e.mode),
       hm && hm.call ? h('b', hm.call) : null,
+      h('span.chip', e.mode),
       hm && hm.grid ? h('span.chip.mono', hm.grid) : null,
       dist ? h('span.chip.mono', dist) : null,
-      hm && hm.lat !== undefined ? mapLink(hm) : null,
+      hasPos ? mapLink(hm) : null,
       h('span.mono.msg-text', e.text),
     ];
   }
@@ -379,8 +396,9 @@ function body(e) {
   }
   if (e.kind === 'tetra') {
     const sub = e.subtype || '';
+    const slot = tetraTimeslot(e);
     if (sub === 'sync') {
-      return [h('b', `${tetraMccLabel(e.mcc)} / MNC ${e.mnc}`), h('span.chip', `CC ${e.cc}`), h('span.muted', `TS ${e.ts || 1}`)];
+      return [h('b', `${tetraMccLabel(e.mcc)} / MNC ${e.mnc}`), h('span.chip', `CC ${e.cc}`), h('span.muted', `TS ${slot}`)];
     }
     if (sub === 'sysinfo') {
       return [h('b', `${tetraMccLabel(e.mcc)} / MNC ${e.mnc}`), h('span.chip', `LA ${e.la}`),
@@ -388,19 +406,20 @@ function body(e) {
     }
     if (sub === 'call') {
       return [h('b', `GSSI ${e.gssi || 0}`), e.issi ? h('span.muted', `← ISSI ${e.issi}`) : null,
-        h('span.chip.good', e.event || 'call'), h('span.muted', `TS ${e.ts || 1}`)];
+        h('span.chip.good', e.event || 'call'), h('span.muted', `TS ${slot}`)];
     }
     if (sub === 'encrypted') {
       return [h('b', e.gssi ? `GSSI ${e.gssi}` : t('Encrypted')), h('span.chip.warn', t('Encrypted (muted)')),
-        h('span.muted', `TS ${e.ts || 1}`)];
+        h('span.muted', `TS ${slot}`)];
     }
     if (sub === 'sds') {
       return [h('b', `ISSI ${e.src || 0}`), h('span.muted', `→ ${e.dst || 0}`), h('span.chip.accent', 'SDS'),
         e.text ? h('span.mono.msg-text', e.text) : null];
     }
     if (sub === 'lip') {
-      const dist = e.lat !== undefined ? distFromHome(e.lat, e.lon) : '';
-      const where = e.lat !== undefined ? `${(+e.lat).toFixed(4)}, ${(+e.lon).toFixed(4)}` : '';
+      const hasPos = hasCoords(e);
+      const dist = hasPos ? distFromHome(e.lat, e.lon) : '';
+      const where = hasPos ? `${(+e.lat).toFixed(4)}, ${(+e.lon).toFixed(4)}` : '';
       return [h('b', `ISSI ${e.src || 0}`), h('span.chip.accent', 'LIP'),
         dist ? h('span.chip.mono', dist) : null,
         where ? h('span.mono.small.muted', where) : null, mapLink(e)];
@@ -425,8 +444,7 @@ function facts(e, count, times) {
   const time = (ts) => new Date(ts * 1000).toLocaleString();
   const am = acarsMeta(e);
   const hm = hamMeta(e);
-  const posObj = e.lat !== undefined && e.lon !== undefined ? e
-    : (am && am.lat !== undefined && am.lon !== undefined ? am : (hm && hm.lat !== undefined ? hm : null));
+  const posObj = hasCoords(e) ? e : (hasCoords(am) ? am : (hasCoords(hm) ? hm : null));
   const dist = posObj ? distFromHome(posObj.lat, posObj.lon) : '';
   const wx = e.kind === 'aprs' ? aprsWeatherParts(e) : [];
   const labelVal = (e.kind === 'acars' || e.kind === 'vdl2') && e.label
@@ -480,7 +498,7 @@ export function eventLine(e, count = 1, onPick = null) {
 // Reassemble consecutive multi-block ACARS downlinks (same registration, label, and 3-char msg_no prefix
 // with ascending suffix A -> B -> C within 90 s), stripping the repeated 4-char sublabel (#CFB/#DFB/#10B/#M1B).
 const _ACARS_SUB = /^#(?:CFB|DFB|M1B|10B)/;
-function reassembleAcars(events) {
+export function reassembleAcars(events) {
   const out = [];
   const active = new Map(); // "reg|label|prefix" -> { ev, lastSuffix }
   for (const e of events) {
@@ -493,7 +511,7 @@ function reassembleAcars(events) {
         let piece = e.text;
         const sub = prev.ev.text.match(_ACARS_SUB);
         if (sub && piece.startsWith(sub[0])) piece = piece.slice(sub[0].length);
-        const mergedText = prev.ev.text + (prev.ev.text.endsWith('\n') || piece.startsWith('\n') ? '' : '') + piece;
+        const mergedText = prev.ev.text + piece;
         prev.ev = {
           ...prev.ev,
           id: e.id,

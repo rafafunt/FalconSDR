@@ -2,7 +2,7 @@
 // and rtl_433 / VDL2 (external programs that take the receiver for themselves). Transcription and digital
 // voice live on the same page (settings.js, scope 'addons').
 import { api, errorToast, fmtExact, h, icon, select, t, toast, toggle } from '../core.js';
-import { S, cfg, loadSettings, patchConfigNow } from '../state.js';
+import { S, cfg, loadSettings, patchConfigNow, saveBlacklist } from '../state.js';
 import { newBand } from './bands.js';
 import { HAM } from './ham.js';
 
@@ -14,6 +14,18 @@ const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 // Is this frequency inside a scanned band or a Memory List channel? (A schedule may still switch it off.)
 const scanned = (hz) => cfg().bands.some((b) => b.enabled !== false && hz >= b.start_hz - 5000 && hz <= b.stop_hz + 5000)
   || (S.settings.channels || []).some((c) => c.enabled !== false && Math.abs(c.freq_hz - hz) <= 5000);
+
+// Is this frequency actively blocked by the Blacklist?
+const blacklisted = (hz) => (S.settings.blacklist || []).some(
+  (b) => b.enabled !== false && Math.abs(b.freq_hz - hz) <= (b.margin_hz ?? 5000),
+);
+async function unblockAddonFreqs(freqs) {
+  const next = (S.settings.blacklist || []).map((b) => (
+    b.enabled !== false && freqs.some((f) => Math.abs(b.freq_hz - f) <= (b.margin_hz ?? 5000))
+      ? { ...b, enabled: false } : b
+  ));
+  return saveBlacklist(next);
+}
 
 // The amateur decoders need the scanner on the very dial frequency when it is SSB: the tones move with it.
 const hamDemod = (a, hz) => (a.demods || [])[a.frequencies.indexOf(hz)] || 'NFM';
@@ -406,7 +418,7 @@ export function decodersCard(box, onRender = null) {
       const o = a.options || {};
       if (a.enabled) {
         top.push(h('p.faint.small', { style: { margin: 0 } },
-          t('Replaces the built-in noise reduction for live audio and recordings. Recommended strength in Listen → Audio: 85–100% (100% = silent pauses).')));
+          t('Replaces the built-in noise reduction for live audio and recordings. Recommended strength in Listen → Receiver → Scan timing and filters: 85–100% (100% = silent pauses).')));
       }
       more.push(
         setting(t('Voice bandpass filter (300–3400 Hz)'), t('Cuts sub-300 Hz carrier hum/CTCSS rumble and >3.4 kHz hiss before the neural model. Recommended for AM/NFM/SSB voice.'),
@@ -438,6 +450,12 @@ export function decodersCard(box, onRender = null) {
         top.push(h('div.notice', { role: 'status' }, icon('ban'),
           h('span', { style: { flex: '1 1 260px' } }, t('The scanner does not visit {list} MHz yet, so nothing can be decoded.', { list: missing.map(mhz).join(', ') })),
           h('button', { onclick: async () => { await addToScan(a); await loadSettings(); render(); } }, t('Add to scanned bands'))));
+      }
+      const blocked = a.enabled ? a.frequencies.filter((f) => blacklisted(f)) : [];
+      if (blocked.length) {
+        top.push(h('div.notice', { role: 'status' }, icon('ban'),
+          h('span', { style: { flex: '1 1 260px' } }, t('{list} MHz is on the Blacklist, so this add-on cannot receive it.', { list: blocked.map(mhz).join(', ') })),
+          h('button', { onclick: async () => { if (await unblockAddonFreqs(blocked)) { toast(t('Unblocked on the Blacklist.')); render(); } } }, t('Unblock'))));
       }
       if (a.enabled) {
         top.push(h('div.row.wrap', h('span.faint.small', t('Channels heard: {slots} · messages decoded: {events}', { slots: a.stats.slots, events: a.stats.events })),

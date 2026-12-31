@@ -1034,6 +1034,8 @@ class Controller:
             i18n.set_language(self.config.language)
         if "bands" in patch or "airband_names" in patch:
             self._name_channels()
+        if "addons" in patch:
+            self.addons.sync_nr_runtime()
         if "updates" in patch:
             self.updates.wake()      # switched on: check now, not in a minute
         if self.config.recording.output_dir != old_root:
@@ -1098,6 +1100,7 @@ class Controller:
         for f in fresh.__dataclass_fields__:
             setattr(self.config, f, getattr(fresh, f))
         self.config.save()
+        self.addons.sync_nr_runtime()
         self.set_channels([])
         self.set_blacklist([])
         military_presets.save_user_data([], set())
@@ -1125,6 +1128,7 @@ class Controller:
         for f in wanted.config.__dataclass_fields__:
             setattr(self.config, f, getattr(wanted.config, f))
         self.config.save()
+        self.addons.sync_nr_runtime()
         self._solo_band = None
         self.set_channels(wanted.channels)
         self.set_blacklist(wanted.blacklist)

@@ -410,11 +410,11 @@ function dtParts(iso) {
 
 // Auto clock follows the browser/OS regional locale (so European users with an English UI still get 24-hour time
 // instead of US AM/PM forced by bare "en"). Manual 24/12 overrides in Settings always win.
-const regionHour12 = () => {
+const REGION_HOUR12 = (() => {
   try { return !!new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12; }
   catch { return false; }
-};
-const isTwelveHour = () => prefs.clock === '12' || (prefs.clock === 'auto' && regionHour12());
+})();
+const isTwelveHour = () => prefs.clock === '12' || (prefs.clock === 'auto' && REGION_HOUR12);
 const clockOpts = () => ({ hourCycle: isTwelveHour() ? 'h12' : 'h23' });
 
 export function fmtTime(iso, withSeconds = true) {

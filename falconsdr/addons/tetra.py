@@ -259,7 +259,7 @@ class TetraSlotDecoder:
                 event = {
                     "kind": "tetra", "subtype": "sync",
                     "mcc": self.mcc, "mnc": self.mnc, "cc": self.cc,
-                    "ts": int(msg.get("ts", 1)), "cfo_hz": float(msg.get("cfo_hz", 0.0)),
+                    "timeslot": int(msg.get("ts", 1)), "cfo_hz": float(msg.get("cfo_hz", 0.0)),
                 }
             elif mtype == "sysinfo":
                 self.mcc = int(msg.get("mcc", self.mcc or 0))
@@ -287,7 +287,7 @@ class TetraSlotDecoder:
                 event = {
                     "kind": "tetra", "subtype": "call",
                     "event": str(msg.get("event", "")),
-                    "ts": int(msg.get("ts", 1)),
+                    "timeslot": int(msg.get("ts", 1)),
                     "gssi": gssi, "issi": issi,
                     "call_id": int(msg.get("call_id", 0)),
                     "mcc": int(msg.get("mcc", self.mcc or 0)),
@@ -300,7 +300,7 @@ class TetraSlotDecoder:
                     self.talkgroup = str(gssi)
                 event = {
                     "kind": "tetra", "subtype": "encrypted",
-                    "ts": int(msg.get("ts", 1)),
+                    "timeslot": int(msg.get("ts", 1)),
                     "gssi": gssi,
                     "issi": int(msg.get("issi", 0)),
                     "enc_mode": int(msg.get("enc_mode", 1)),
@@ -311,7 +311,7 @@ class TetraSlotDecoder:
             elif mtype == "sds":
                 event = {
                     "kind": "tetra", "subtype": "sds",
-                    "ts": int(msg.get("ts", 1)),
+                    "timeslot": int(msg.get("ts", 1)),
                     "dst": int(msg.get("dst", 0)),
                     "src": int(msg.get("src", 0)),
                     "pid": int(msg.get("pid", 0)),
@@ -322,7 +322,7 @@ class TetraSlotDecoder:
             elif mtype == "lip":
                 event = {
                     "kind": "tetra", "subtype": "lip",
-                    "ts": int(msg.get("ts", 1)),
+                    "timeslot": int(msg.get("ts", 1)),
                     "dst": int(msg.get("dst", 0)),
                     "src": int(msg.get("src", 0)),
                     "lat": float(msg.get("lat", 0.0)),
