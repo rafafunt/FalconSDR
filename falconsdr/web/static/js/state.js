@@ -71,16 +71,35 @@ export async function patchConfigNow(patch) {
 }
 
 export async function saveChannels(channels) {
+  const prev = S.settings.channels;
   S.settings.channels = channels;
   nameChannels();
   emit('channels');
-  try { await api.put('/api/channels', channels); } catch (e) { errorToast(e); }
+  try {
+    await api.put('/api/channels', channels);
+    return true;
+  } catch (e) {
+    S.settings.channels = prev;
+    nameChannels();
+    emit('channels');
+    errorToast(e);
+    return false;
+  }
 }
 
 export async function saveBlacklist(blacklist) {
+  const prev = S.settings.blacklist;
   S.settings.blacklist = blacklist;
   emit('blacklist');
-  try { await api.put('/api/blacklist', blacklist); } catch (e) { errorToast(e); }
+  try {
+    await api.put('/api/blacklist', blacklist);
+    return true;
+  } catch (e) {
+    S.settings.blacklist = prev;
+    emit('blacklist');
+    errorToast(e);
+    return false;
+  }
 }
 
 export function channelName(freqKhz) {

@@ -5,7 +5,7 @@ import { airbandChannel, api, confirmDialog, errorToast, fmtChannel, fmtExact, f
 import { BOOST_STEPS_DB, liveAudio } from '../live-audio.js';
 import { S, cfg, confirmRecording, loadSettings, on, patchConfig, setFastPolling } from '../state.js';
 import { NAMES, eventLine, fold, levelControl, passes } from './messages.js';
-import { analog, askCustomRange, askSingleFrequency, bandEditor, bandRange, clearOverrides, hasOverrides, isDigitalMod, knownAntennas, modulationAt, presetBand, presetPicker, supportsAntennaSwitch } from './bands.js';
+import { analog, askCustomRange, askSingleFrequency, bandEditor, bandRange, clearOverrides, hasOverrides, isDigitalMod, knownAntennas, modulationAt, presetBand, presetPicker, saveFrequencyDialog, supportsAntennaSwitch } from './bands.js';
 
 // Windows needs the WinUSB driver on the dongle (SDR++, SDR# and friends need the
 // same one, so most users already have it) - without it the device never opens.
@@ -72,13 +72,13 @@ export function listenView(root) {
   const cycleText = h('span.faint.small');
 
   const startBtn = h('button.big.primary', { onclick: () => toggleScan() });
-  const listenBtn = h('button.big', { onclick: () => liveAudio.toggle().catch(errorToast) });
+  const listenBtn = h('button.big', { title: t('Listen live (M)'), onclick: () => liveAudio.toggle().catch(errorToast) });
   const volume = h('input', { type: 'range', min: 0, max: 1.5, step: 0.05, value: liveAudio.volume, oninput: (e) => liveAudio.setVolume(+e.target.value), title: t('Volume') });
   const boost = select(BOOST_STEPS_DB.map((db) => [db, db ? `+${db} dB` : t('No boost')]), liveAudio.boostDb, (v) => liveAudio.setBoost(+v),
     { style: { width: 'auto' }, title: t('Louder quiet voices on a phone or a weak speaker - loud peaks are still held back') });
-  const skipBtn = h('button', { onclick: () => command('skip'), title: t('Leave this frequency for now') }, icon('skip'), t('Skip'));
-  const blBtn = h('button', { onclick: () => command('blacklist'), title: t('Leave it and never stop on it again (adds it to the blacklist)') }, icon('ban'), t('Skip + blacklist'));
-  const holdBtn = h('button', { onclick: () => {
+  const skipBtn = h('button', { onclick: () => command('skip'), title: t('Leave this frequency for now (S)') }, icon('skip'), t('Skip'));
+  const blBtn = h('button', { onclick: () => command('blacklist'), title: t('Leave it and never stop on it again (adds it to the blacklist) (B)') }, icon('ban'), t('Skip + blacklist'));
+  const toggleHold = () => {
     const next = !(S.live && S.live.hold);
     if (!next) {
       if (liveAudio.tap) liveAudio.setTap(null);
@@ -88,7 +88,19 @@ export function listenView(root) {
       spectrum.redraw();
     }
     command('hold', { enabled: next });
-  }, title: t('Stay on this frequency - the scanner stops moving on') }, icon('pause'), t('Hold'));
+  };
+  const holdBtn = h('button', { onclick: toggleHold, title: t('Stay on this frequency - the scanner stops moving on (H)') }, icon('pause'), t('Hold'));
+  const saveFreqBtn = h('button', {
+    onclick: async () => {
+      const live = S.live;
+      const active = live && (live.state === 'SIGNAL_DETECTED' || live.state === 'LINGER');
+      const primary = live && live.running && active && !live.nothing_to_scan && (live.frequencies || [])[0];
+      if (!primary) return;
+      const saved = await saveFrequencyDialog(primary[0], { name: primary[1] || '' });
+      if (saved) { lastSpectrumBarKey = ''; renderSpectrumBar(); renderLive(); }
+    },
+    title: t('Add this frequency to the Memory List'),
+  }, icon('plus'), t('Save'));
   const recBtn = h('button.recbtn', { onclick: () => toggleManualRecord(), title: t('Continuous recording of what you hear, including silence') }, icon('record'), t('Record'));
   const iqBtn = h('button.ghost.small', { onclick: () => toggleRawIq(), title: t('Raw wideband IQ (SigMF) - about 19 MB per second') }, t('Raw IQ'));
   const autoRec = toggle(t('Auto-record transmissions'), cfg().recording.enabled, async (v, e) => {
@@ -112,8 +124,9 @@ export function listenView(root) {
     h('div.col', { style: { gap: '4px' } },
       h('div.meter', meterFill, meterMark),
       h('div.meter-legend', h('span', '-100'), levelText, h('span', '0 dBFS'))),
-    h('div.controls', startBtn, h('div.row', listenBtn, h('div.volume', icon('volume'), volume)), skipBtn, blBtn, holdBtn, recBtn),
-    h('div.row.wrap', autoRec, h('span.spacer'), h('span.faint.small', t('Boost')), boost, iqBtn));
+    h('div.controls', startBtn, h('div.row', listenBtn, h('div.volume', icon('volume'), volume)), skipBtn, blBtn, holdBtn, saveFreqBtn, recBtn),
+    h('div.row.wrap', autoRec, h('span.spacer'), h('span.faint.small', t('Boost')), boost, iqBtn),
+    h('div.faint.small.wide-only.kbd-hint', t('Keys: S skip · B blacklist · H hold · M listen')));
 
   // ---------------------------------------------------------- an external add-on (rtl_433, VDL2) holds the receiver
   // The scanner is paused then, and there is no spectrum (the program owns the dongle): show that, what the
@@ -295,6 +308,28 @@ export function listenView(root) {
     },
   });
 
+  function tapStepHz(hz, mod) {
+    if (mod === 'WFM' || (hz >= 87.5e6 && hz <= 108e6)) return 100000;
+    if (hz >= 118e6 && hz <= 137e6) return 25000 / 3;
+    if (hz < 30e6) return 1000;
+    return 12500;
+  }
+
+  function nudgeTap(dir) {
+    const tap = liveAudio.tap;
+    const live = S.live;
+    if (!tap || !live || !live.running) return;
+    const step = tapStepHz(tap.freq, tap.mod);
+    let nextHz = Math.round(tap.freq + dir * step);
+    const viewed = S.spectrumReceiver !== null ? S.spectrumReceiver : (live.spectrum_receiver ?? 0);
+    const sp = live.spectrum;
+    if (viewed === tap.receiver && sp && sp.f1 > sp.f0) nextHz = Math.max(Math.round(sp.f0), Math.min(Math.round(sp.f1), nextHz));
+    liveAudio.setTap({ ...tap, freq: nextHz });
+    lastSpectrumBarKey = '';
+    renderSpectrumBar();
+    spectrum.redraw();
+  }
+
   let lastSpectrumBarKey = '';
   function renderSpectrumBar() {
     const live = S.live;
@@ -320,12 +355,23 @@ export function listenView(root) {
     const parts = [];
     if (tap) {
       const who = `${fmtTuned(tap.freq)} MHz${info.name ? ` · ${info.name}` : ''}${multi ? ` (SDR ${tap.receiver + 1})` : ''}`;
+      const stepKhz = +(tapStepHz(tap.freq, tap.mod) / 1000).toFixed(2);
       parts.push(h('div.row.wrap', { style: { width: '100%' } },
         h('span.chip.accent', t('Listening')),
-        h('b.mono', who),
+        h('div.row', { style: { gap: '4px' } },
+          h('button.icon.ghost.small', { title: t('Step down ({k} kHz)', { k: stepKhz }), onclick: () => nudgeTap(-1) }, '−'),
+          h('b.mono', who),
+          h('button.icon.ghost.small', { title: t('Step up ({k} kHz)', { k: stepKhz }), onclick: () => nudgeTap(1) }, '+')),
         select(ANALOG_MODS.map((m) => [m, m]), tap.mod, (m) => { liveAudio.setTap({ ...tap, mod: m }); renderSpectrumBar(); }, { style: { width: 'auto' }, 'aria-label': t('Modulation') }),
+        h('button.ghost.small', {
+          title: t('Add this frequency to the Memory List'),
+          onclick: async () => {
+            const saved = await saveFrequencyDialog(tap.freq, { modulation: tap.mod, name: info.name });
+            if (saved) { lastSpectrumBarKey = ''; renderSpectrumBar(); spectrum.redraw(); }
+          },
+        }, icon('plus'), ' ', t('Save')),
         h('span.spacer'),
-        h('button.ghost.small', { onclick: () => releaseTap(true) }, icon('x'), ' ', t('Release'))));
+        h('button.ghost.small', { title: t('Release (Esc)'), onclick: () => releaseTap(true) }, icon('x'), ' ', t('Release'))));
     }
     if (isHeld && pausedWin > 0) {
       const what = pausedLabels.length ? pausedLabels.join(', ') : t('{n} other windows', { n: pausedWin });
@@ -347,7 +393,14 @@ export function listenView(root) {
   const quick = h('section.card');
   const device = h('section.card');
   const feed = h('div.feed');
-  const feedCard = h('section.card', h('div.card-head', h('h2', t('Activity'))), feed);
+  let feedQ = '';
+  const feedSearch = h('input.feed-search', {
+    type: 'search',
+    placeholder: t('Filter activity…'),
+    'aria-label': t('Filter activity…'),
+    oninput: (e) => { feedQ = e.target.value; lastFeedId = -1; renderFeed(); },
+  });
+  const feedCard = h('section.card', h('div.card-head.wrap', h('h2', t('Activity')), feedSearch), feed);
 
   mount(page, h('div.page-head', h('h1', t('Listen'))), h('div.grid.listen',
     h('div.col', { style: { gap: '16px' } }, addonPanel, hero, spectrumCard, bandsCard),
@@ -465,6 +518,7 @@ export function listenView(root) {
     startBtn.className = 'big ' + (live.running ? 'danger' : 'primary');
     startBtn.disabled = !!live.stopping;
     [skipBtn, blBtn, holdBtn, recBtn, iqBtn].forEach((b) => { b.disabled = !live.running; });
+    saveFreqBtn.disabled = !(live.running && active && primary);
     holdBtn.classList.toggle('on', !!live.hold);
     mount(holdBtn, icon(live.hold ? 'play' : 'pause'), live.hold ? t('Resume scanning') : t('Hold'));
     recBtn.classList.toggle('on', !!live.manual_recording);
@@ -474,7 +528,7 @@ export function listenView(root) {
     spectrum.draw(live.spectrum);
     renderSpectrumBar();
     gainSlider && gainSlider.input && (gainSlider.input.min = live.gain_range[0], gainSlider.input.max = live.gain_range[1]);
-    lockDevice(live.running);
+    lockDevice(live.running, live.state === 'RECONNECTING');
     renderFeed();
   }
 
@@ -483,13 +537,31 @@ export function listenView(root) {
     mount(listenBtn, icon(liveAudio.playing ? 'headphones' : 'mute'), liveAudio.playing ? t('Listening') : t('Listen'));
   }
 
+  function feedTextNodes(text) {
+    const out = [];
+    const re = /\b(\d{2,4}\.\d{3,5})\s*MHz\b/g;
+    let pos = 0, m;
+    while ((m = re.exec(text)) !== null) {
+      if (m.index > pos) out.push(text.slice(pos, m.index));
+      const mhz = m[1];
+      out.push(h('a.mono', { href: `#/recordings?q=${encodeURIComponent(mhz)}`, title: t('Open its recordings') }, m[0]));
+      pos = re.lastIndex;
+    }
+    if (pos < text.length) out.push(text.slice(pos));
+    return out.length ? out : [text];
+  }
+
   let lastFeedId = -1;
   function renderFeed() {
     const last = S.log.length ? S.log[S.log.length - 1].id : 0;
     if (last === lastFeedId) return;
     lastFeedId = last;
-    mount(feed, [...S.log].reverse().slice(0, 40).map((e) =>
-      h('div', h('time', fmtTime(new Date(e.time * 1000).toISOString())), h('span', e.text))));
+    feedSearch.classList.toggle('hidden', S.log.length < 4 && !feedQ);
+    const q = feedQ.trim().toLowerCase();
+    const entries = [...S.log].reverse().filter((e) => !q || e.text.toLowerCase().includes(q)).slice(0, 40);
+    mount(feed, entries.length
+      ? entries.map((e) => h('div', h('time', fmtTime(new Date(e.time * 1000).toISOString())), h('span', ...feedTextNodes(e.text))))
+      : [h('span.faint.small', q ? t('Nothing matches these filters.') : t('No activity yet.'))]);
   }
 
   // ---------------------------------------------------------- quick settings
@@ -569,6 +641,8 @@ export function listenView(root) {
   }
 
   let deviceInputs = [];
+  let deviceExpanded = null;  // null = auto (collapsed while scanning cleanly, open when stopped or on warning)
+  let lastDeviceRunning = null;
   function renderDevice() {
     const c = cfg();
     const devices = S.settings.devices;
@@ -577,6 +651,34 @@ export function listenView(root) {
     // One entry per physical receiver, and - when there is more than one way to open it - a second choice.
     const groups = groupDevices(devices);
     const myGroup = groups.find((g) => g.group === groupOf(here));
+    const missingNotice = missingReceiverNotice(devices);
+    const rspNotice = sdrplayNotice(devices);
+    const extra = c.device.extra_devices || [];
+    const hasTwice = extra.some((_, i) => isTwice(c.device, extra, i));
+    const running = !!(S.live && S.live.running);
+    const reconnecting = !!(S.live && S.live.state === 'RECONNECTING');
+    lastDeviceRunning = `${running}:${reconnecting}`;
+    const hasWarning = !!(missingNotice || rspNotice || hasTwice || reconnecting);
+    const isOpen = deviceExpanded !== null ? deviceExpanded : (!running || hasWarning);
+    const summaryLabel = stripMethod(myGroup ? myGroup.entries[0].label : (here ? here.label : c.device.driver || t('Receiver')));
+    const biasOn = !!c.device.bias_tee || extra.some((x) => x.bias_tee);
+    const toggleBtn = h('button.ghost.small', {
+      'aria-expanded': String(isOpen),
+      onclick: () => { deviceExpanded = !isOpen; renderDevice(); },
+    }, isOpen ? t('Hide') : t('Configure'));
+    if (!isOpen) {
+      deviceInputs = [];
+      mount(device,
+        h('div.card-head', h('h2', t('SDR device')), toggleBtn),
+        h('div.row.wrap.small', { style: { gap: '8px' } },
+          h('span', { style: { fontWeight: 500 } }, summaryLabel),
+          h('span.chip.mono', `${(c.device.sample_rate_hz / 1e6).toFixed(2)} MHz`),
+          extra.length ? h('span.chip', t('+{n} dongles', { n: extra.length })) : null,
+          biasOn ? h('span.chip.warn', 'Bias-T') : null,
+          c.device.range_start_hz || c.device.range_stop_hz ? h('span.chip.mono', `${c.device.range_start_hz ? fmtMHz(c.device.range_start_hz, 1) : '0'}–${c.device.range_stop_hz ? fmtMHz(c.device.range_stop_hz, 1) : '∞'} MHz`) : null),
+        running ? h('span.faint.small.lockhint', t('Stop the scanner to change the device or capture width.')) : null);
+      return;
+    }
     const patchDevice = (d) => {
       // Another dongle may sit on another antenna - its Bias-T starts off again.
       const patch = { driver: d.driver, device_args: d.args, bias_tee: false };
@@ -622,7 +724,6 @@ export function listenView(root) {
         : h('input', { value: c.device.antenna || '', placeholder: t('Driver default'), onchange: (e) => patchConfig({ device: { antenna: e.target.value.trim() } }) }))
       : null;
     // Experimental: more dongles scanning together - each takes its share of the capture windows.
-    const extra = c.device.extra_devices || [];
     // An extra dongle must be a specific one - and never a simulation next to real hardware (fake
     // transmissions in the library, part of the band no longer really listened to).
     const sim = c.device.driver === 'simulated';
@@ -680,7 +781,7 @@ export function listenView(root) {
     }, icon('refresh'));
     deviceInputs = [sel, ...(methods ? [methods] : []), ...(addr ? [addr] : []), bw, ...(antInput ? [antInput] : []), bias.querySelector('input'), add, refreshBtn, ...extraInputs];
     mount(device,
-      h('div.card-head', h('h2', t('SDR device')), refreshBtn),
+      h('div.card-head', h('h2', t('SDR device')), refreshBtn, toggleBtn),
       h('div.fields',
         h('label.field', t('Device'), sel),
         methods ? h('label.field', t('Access method'), methods) : null,
@@ -691,8 +792,8 @@ export function listenView(root) {
         ? t('A remote Airspy, Airspy HF+ or RTL-SDR through SpyServer (host or host:port, default port 5555). Works without local drivers; retuning over the network is slower than with a local dongle.')
         : t('The RTL-SDR on another computer, through its rtl_tcp server (host or host:port, default port 1234). It serves one program at a time, the stream is not encrypted - use it on a trusted network. Retuning takes longer than with a local dongle, so scanning many windows is slower.')) : null,
       methods ? h('span.faint.small', t('How FalconSDR talks to this receiver. The first choice is the default; the other one is the fallback when it will not open, and a way to compare.')) : null,
-      missingReceiverNotice(devices),
-      sdrplayNotice(devices),
+      missingNotice,
+      rspNotice,
       bias,
       rangeFields(c.device.range_start_hz || 0, c.device.range_stop_hz || 0, (p) => { patchConfig({ device: p }); renderDevice(); }),
       ...extraRows,
@@ -704,7 +805,7 @@ export function listenView(root) {
       // Picked by USB order (no serial of its own) - that order can change when dongles are replugged.
       devices.some((d) => /(^|,)index=/.test(d.args)) ? h('span.faint.small', t('Some dongles share a serial number (often 00000001) and are told apart only by USB order, which can change after replugging. To keep your choice for good, give each one its own serial with rtl_eeprom -s.')) : null,
       isWindows() && !isSdrplay(c.device.driver) ? h('button.ghost.small', { onclick: () => driverHelp() }, t('Dongle not detected? Driver (Zadig) instructions')) : null);
-    lockDevice(S.live && S.live.running);
+    lockDevice(S.live && S.live.running, !!(S.live && S.live.state === 'RECONNECTING'));
   }
   // Antenna range: optional and per dongle; 0 in the config = no limit on that side. Applies live
   // (the scan plan is rebuilt), so unlike the device itself it stays editable while scanning.
@@ -737,7 +838,12 @@ export function listenView(root) {
     [[t('Turn on'), true, 'ghost'], [t('Cancel'), false, 'primary']])) === true;
   }
 
-  function lockDevice(running) {
+  function lockDevice(running, reconnecting = false) {
+    const stateKey = `${!!running}:${!!reconnecting}`;
+    if (lastDeviceRunning !== stateKey) {
+      lastDeviceRunning = stateKey;
+      if (deviceExpanded === null) { renderDevice(); return; }
+    }
     deviceInputs.forEach((el) => { el.disabled = !!running; });
     const hint = device.querySelector('.lockhint');
     if (hint) hint.classList.toggle('hidden', !running);
@@ -883,6 +989,24 @@ export function listenView(root) {
     return row;
   }
 
+  // ---------------------------------------------------------- keyboard shortcuts
+  const onKey = (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.repeat && !e.key.startsWith('Arrow')) return;
+    const active = document.activeElement;
+    if ((active && active.matches('textarea, select, input:not([type=checkbox])')) || document.querySelector('.modal-back')) return;
+    const k = e.key.toLowerCase();
+    const running = !!(S.live && S.live.running);
+    if (k === 'm') { e.preventDefault(); liveAudio.toggle().catch(errorToast); }
+    else if (k === 's' && running) { e.preventDefault(); command('skip'); }
+    else if (k === 'b' && running) { e.preventDefault(); command('blacklist'); }
+    else if (k === 'h' && running) { e.preventDefault(); toggleHold(); }
+    else if (e.key === 'Escape' && liveAudio.tap) { e.preventDefault(); releaseTap(true); }
+    else if (e.key === 'ArrowLeft' && liveAudio.tap) { e.preventDefault(); nudgeTap(-1); }
+    else if (e.key === 'ArrowRight' && liveAudio.tap) { e.preventDefault(); nudgeTap(1); }
+  };
+  document.addEventListener('keydown', onKey);
+
   // ---------------------------------------------------------- wiring
   renderQuick();
   renderDevice();
@@ -892,7 +1016,7 @@ export function listenView(root) {
   offs.push(on('live', renderLive), on('audio', renderAudio), on('settings', () => { renderQuick(); renderDevice(); renderBands(); }));
   let lastSolo = S.live && S.live.solo_band;
   offs.push(on('live', (live) => { if (live.solo_band !== lastSolo) { lastSolo = live.solo_band; renderBands(); } }));
-  return { destroy() { offs.forEach((f) => f()); setFastPolling(false); spectrum.destroy(); clearInterval(addonPoll); } };
+  return { destroy() { offs.forEach((f) => f()); document.removeEventListener('keydown', onKey); setFastPolling(false); spectrum.destroy(); clearInterval(addonPoll); } };
 }
 
 // Spectrum line + scrolling waterfall of the current capture window.

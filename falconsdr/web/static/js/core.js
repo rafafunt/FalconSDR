@@ -145,6 +145,8 @@ const ICONS = {
   mic: 'M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3',
   binary: 'M6 4h4v6H6zM14 14h4v6h-4zM14 4h2v6M14 10h4M6 14h2v6M6 20h4',
   bell: 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a2 2 0 0 0 3.4 0',
+  copy: 'M9 9h10v10H9zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
+  filter: 'M3 5h18l-7 8v6l-4-2v-4z',
 };
 
 export function icon(name, cls) {

@@ -15,6 +15,8 @@ def _minutes(hhmm: str) -> int:
 
 
 def is_active(entry: ScheduleEntry, now: dt.datetime) -> bool:
+    if not entry.enabled:
+        return False
     try:
         start, end = _minutes(entry.start), _minutes(entry.end)
     except ValueError:

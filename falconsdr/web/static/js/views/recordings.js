@@ -2,16 +2,29 @@
 // search transcripts, play with a seekable waveform, edit transcripts, and
 // favorite/transcribe/delete one or many.
 import {
-  LANGUAGE_NAMES, api, carrierHz, fmtChannel, confirmDialog, debounce, errorToast, fmtBytes, fmtDate, fmtDateShort, fmtDuration, fmtKhz, fmtTime,
-  formDialog, h, icon, modal, mount, prefs, qs, qualityBadge, select, seg, slider, t, toast, toggle,
+  LANGUAGE_NAMES, api, carrierHz, copyText, fmtChannel, confirmDialog, debounce, errorToast, fmtBytes, fmtDate, fmtDateShort, fmtDuration, fmtKhz, fmtTime,
+  h, icon, modal, mount, prefs, qs, qualityBadge, select, seg, slider, t, toast, toggle,
 } from '../core.js';
 import { liveAudio, makeLoudnessChain } from '../live-audio.js';
-import { S, cfg, on, patchConfig, saveChannels } from '../state.js';
-import { modulationAt } from './bands.js';
+import { S, cfg, on, patchConfig } from '../state.js';
+import { saveFrequencyDialog } from './bands.js';
 
 const PAGE = 120;
+const PLAY_RATES = [0.75, 1, 1.25, 1.5, 2];
+const VALID_RANGES = new Set(['all', '30m', '1h', 'today', '24h', '7d', '30d', 'day', 'custom']);
+const VALID_SORTS = new Set(['new', 'old', 'quality', 'long']);
+const isIsoDay = (s) => /^\d{4}-\d\d-\d\d$/.test(s || '');
+
+function readPlayRate() {
+  const v = parseFloat(localStorage.getItem('playRate') || '1');
+  return PLAY_RATES.includes(v) ? v : 1;
+}
+
 // Kept across visits to the tab.
-const F = { mode: 'frequencies', sel: [], q: '', range: 'all', from: '', to: '', day: '', minq: 0, sort: 'new', facetSort: 'count', facetQ: '', autoNext: localStorage.getItem('autonext') !== '0' };
+const F = {
+  mode: 'frequencies', sel: [], q: '', range: 'all', from: '', to: '', day: '', minq: 0, sort: 'new',
+  facetSort: 'count', facetQ: '', autoNext: localStorage.getItem('autonext') !== '0', playRate: readPlayRate(),
+};
 
 function fmtLocalInput(d, utc) {
   const pad = (n) => String(n).padStart(2, '0');
@@ -61,102 +74,246 @@ export function transcriptStatus(tr, queued) {
   }[tr.status] || '';
 }
 
-export function recordingsView(root) {
+function hashForFilters() {
+  return '#/recordings' + qs({
+    sel: F.sel,
+    q: F.q.trim(),
+    range: F.range !== 'all' ? F.range : '',
+    from: F.range === 'custom' ? F.from : '',
+    to: F.range === 'custom' ? F.to : '',
+    day: F.range === 'day' ? F.day : '',
+    minq: F.minq || '',
+    sort: F.sort !== 'new' ? F.sort : '',
+  });
+}
+
+function applyHashFilters(hash) {
+  const raw = hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '';
+  if (!raw) return false;
+  const p = new URLSearchParams(raw);
+  if (p.has('play')) return false;
+  const sel = p.getAll('sel').filter(Boolean);
+  const q = p.get('q') || '';
+  const day = isIsoDay(p.get('day')) ? p.get('day') : '';
+  const from = p.get('from') || '';
+  const to = p.get('to') || '';
+  let range = p.get('range') || '';
+  if (!VALID_RANGES.has(range)) range = day ? 'day' : (from || to) ? 'custom' : 'all';
+  const minq = Math.max(0, Math.min(100, Math.round((+p.get('minq') || 0) / 5) * 5));
+  const sort = VALID_SORTS.has(p.get('sort')) ? p.get('sort') : 'new';
+  Object.assign(F, { sel, q, range, from, to, day, minq, sort });
+  if (sel.length === 1) {
+    F.mode = sel[0].startsWith('band:') ? 'bands' : sel[0].startsWith('lang:') ? 'languages' : 'frequencies';
+  }
+  return true;
+}
+
+export function recordingsView(root, hash = location.hash) {
   const offs = [];
+  const resetFilters = () => Object.assign(F, { sel: [], q: '', range: 'all', from: '', to: '', day: '', minq: 0, sort: 'new' });
   // #/recordings?play=<id>: a notification's "listen" link - this recording, at the top of an unfiltered list.
-  const playId = (location.hash.match(/[?&]play=([^&]+)/) || [])[1];
+  const playId = (hash.match(/[?&]play=([^&]+)/) || [])[1];
   if (playId) {
-    Object.assign(F, { sel: [], q: '', range: 'all', minq: 0, sort: 'new' });
-    history.replaceState(null, '', '#/recordings');
+    resetFilters();
+    history.replaceState({ recFilters: true }, '', '#/recordings');
+  } else {
+    const preset = JSON.parse(sessionStorage.getItem('openRecordings') || 'null');  // from Statistics: the same scope and time, no older filters
+    if (preset) {
+      const { sel, from, day, to } = preset;
+      Object.assign(F, { sel: sel ? [sel] : [], q: '', minq: 0, range: day ? 'day' : (from || to) ? 'custom' : 'all', day: day || '',
+        from: from ? `${from.slice(0, 10)}T${from.slice(11) || '00:00'}`.slice(0, 16) : '',
+        to: to ? `${to.slice(0, 10)}T${to.slice(11) || '23:59'}`.slice(0, 16) : '' });
+      F.mode = sel && sel.startsWith('band:') ? 'bands' : sel && sel.startsWith('lang:') ? 'languages' : 'frequencies';
+      sessionStorage.removeItem('openRecordings');
+      history.replaceState({ recFilters: true }, '', hashForFilters());
+    } else if (applyHashFilters(hash)) {
+      history.replaceState({ recFilters: true }, '', hashForFilters());
+    } else if (history.state && history.state.recFilters) {
+      // Browser Back/Forward landed on an unfiltered #/recordings entry we pushed earlier.
+      resetFilters();
+    } else {
+      history.replaceState({ recFilters: true }, '', hashForFilters());
+    }
   }
-  const preset = JSON.parse(sessionStorage.getItem('openRecordings') || 'null');  // from Statistics: the same scope and time, no older filters
-  if (preset) {
-    const { sel, from, day, to } = preset;
-    Object.assign(F, { sel: sel ? [sel] : [], q: '', minq: 0, range: day ? 'day' : (from || to) ? 'custom' : 'all', day,
-      from: from ? `${from.slice(0, 10)}T${from.slice(11) || '00:00'}`.slice(0, 16) : '',
-      to: to ? `${to.slice(0, 10)}T${to.slice(11) || '23:59'}`.slice(0, 16) : '' });
-    F.mode = sel.startsWith('band:') ? 'bands' : sel.startsWith('lang:') ? 'languages' : 'frequencies';
-    sessionStorage.removeItem('openRecordings');
-  }
-  let items = [], total = 0, loading = false, current = null, selected = new Set(), facets = null, anchor = null, lastRes = null;
+
+  let items = [], total = 0, paging = false, loadSeq = 0, current = null, selected = new Set(), facets = null, anchor = null, lastRes = null;
+  let dead = false;
   const audio = new Audio();
   audio.preload = 'metadata';
 
+  function syncUrl(push = false) {
+    const next = hashForFilters();
+    if (next === location.hash && history.state && history.state.recFilters) return;
+    if (push && next !== location.hash) history.pushState({ recFilters: true }, '', next);
+    else history.replaceState({ recFilters: true }, '', next);
+  }
+
   // ---------------------------------------------------------- layout
   const facetList = h('div.list');
-  const facetSearch = h('input', { placeholder: t('Filter…'), value: F.facetQ, oninput: (e) => { F.facetQ = e.target.value; renderFacets(); } });
+  const facetSearch = h('input', { type: 'search', placeholder: t('Filter…'), value: F.facetQ, 'aria-label': t('Filter frequencies'), oninput: (e) => { F.facetQ = e.target.value; renderFacets(); } });
   const aside = h('aside.card',
     seg([['frequencies', t('Frequencies')], ['bands', t('Bands')], ['languages', t('Languages')]], F.mode, (v) => { F.mode = v; renderFacets(); }),
-    h('div.row', h('div.grow', facetSearch), select([['count', t('Most')], ['recent', t('Latest')], ['freq', t('A–Z')], ['quality', t('Best')]], F.facetSort, (v) => { F.facetSort = v; renderFacets(); }, { style: { width: 'auto' } })),
+    h('div.row', h('div.grow', facetSearch), select([['count', t('Most')], ['recent', t('Latest')], ['freq', t('A–Z')], ['quality', t('Best')]], F.facetSort, (v) => { F.facetSort = v; renderFacets(); }, { style: { width: 'auto' }, 'aria-label': t('Sort list') })),
     facetList);
 
-  const search = h('input', { type: 'search', placeholder: t('Search frequency, name, date, transcript or note…'), value: F.q, oninput: debounce((e) => { F.q = e.target.value; reload(); }, 300) });
-  const fromIn = h('input', { type: 'datetime-local', value: F.from, 'aria-label': t('From'), onchange: (e) => { F.from = e.target.value; reload(); } });
-  const toIn = h('input', { type: 'datetime-local', value: F.to, 'aria-label': t('To'), onchange: (e) => { F.to = e.target.value; reload(); } });
+  // On phones / narrow screens (< 980px), the facet sidebar collapses behind a toggle button so the list starts on screen.
+  const facetToggleBadge = h('span.chip.accent.hidden');
+  const facetToggleBtn = h('button.ghost.facet-toggle', {
+    'aria-expanded': 'false',
+    onclick: () => {
+      const open = aside.classList.toggle('open');
+      facetToggleBtn.setAttribute('aria-expanded', String(open));
+    },
+  }, icon('filter'), t('Frequencies & bands'), facetToggleBadge);
+
+  const search = h('input', { type: 'search', placeholder: t('Search frequency, name, date, transcript or note…'), value: F.q, oninput: debounce((e) => { F.q = e.target.value; syncUrl(false); reload(); }, 300) });
+  const fromIn = h('input', { type: 'datetime-local', value: F.from, 'aria-label': t('From'), onchange: (e) => { F.from = e.target.value; syncUrl(true); reload(); } });
+  const toIn = h('input', { type: 'datetime-local', value: F.to, 'aria-label': t('To'), onchange: (e) => { F.to = e.target.value; syncUrl(true); reload(); } });
   const customRange = h('div.row.wrap.small.range-custom', { class: F.range === 'custom' ? '' : 'hidden' },
     h('label.row', h('span.muted', t('From')), fromIn),
     h('label.row', h('span.muted', t('To')), toIn));
   // One day from a calendar, with arrows to its neighbours.
-  const dayIn = h('input', { type: 'date', value: F.day, 'aria-label': t('Day'), onchange: (e) => { F.day = e.target.value; reload(); } });
+  const dayIn = h('input', { type: 'date', value: F.day, 'aria-label': t('Day'), onchange: (e) => { F.day = e.target.value; syncUrl(true); reload(); } });
   const moveDay = (by) => {
     const d = new Date(`${F.day || fmtLocalInput(new Date(), prefs.utc).slice(0, 10)}T12:00Z`);
     d.setUTCDate(d.getUTCDate() + by);
     F.day = d.toISOString().slice(0, 10);
     dayIn.value = F.day;
+    syncUrl(true);
     reload();
   };
   const oneDay = h('div.row.wrap.small.range-custom', { class: F.range === 'day' ? '' : 'hidden' },
     h('button.ghost', { title: t('Previous day'), onclick: () => moveDay(-1) }, icon('prev')), dayIn,
     h('button.ghost', { title: t('Next day'), onclick: () => moveDay(1) }, icon('next')));
+  const RANGE_OPTIONS = () => [
+    ['all', t('Any time')],
+    ['30m', t('Last 30 minutes')],
+    ['1h', t('Last hour')],
+    ['today', t('Today')],
+    ['24h', t('Last 24 h')],
+    ['7d', t('Last 7 days')],
+    ['30d', t('Last 30 days')],
+    ['day', t('Choose a day…')],
+    ['custom', t('From – to…')],
+  ];
+  const rangeSel = select(RANGE_OPTIONS(), F.range, (v) => {
+    F.range = v;
+    if (v === 'custom' && !F.from && !F.to) {
+      const now = new Date();
+      F.from = fmtLocalInput(new Date(now.getTime() - 3600_000), prefs.utc);
+      F.to = fmtLocalInput(now, prefs.utc);
+      fromIn.value = F.from;
+      toIn.value = F.to;
+    }
+    if (v === 'day' && !F.day) {
+      F.day = fmtLocalInput(new Date(), prefs.utc).slice(0, 10);
+      dayIn.value = F.day;
+    }
+    customRange.classList.toggle('hidden', v !== 'custom');
+    oneDay.classList.toggle('hidden', v !== 'day');
+    syncUrl(true);
+    reload();
+  }, { 'aria-label': t('Time range') });
+  const minqSlider = slider({ name: t('Quality'), min: 0, max: 100, step: 5, value: F.minq, format: (v) => (+v ? `${v}+` : t('Any quality')), oninput: debounce((v) => { F.minq = v; syncUrl(false); reload(); }, 300) });
+  const sortSel = select([['new', t('Newest first')], ['old', t('Oldest first')], ['quality', t('Best quality')], ['long', t('Longest')]], F.sort, (v) => { F.sort = v; syncUrl(false); reload(); }, { 'aria-label': t('Sort') });
   const toolbar = h('div.toolbar',
     h('div.search', icon('search'), search),
-    select([
-      ['all', t('Any time')],
-      ['30m', t('Last 30 minutes')],
-      ['1h', t('Last hour')],
-      ['today', t('Today')],
-      ['24h', t('Last 24 h')],
-      ['7d', t('Last 7 days')],
-      ['30d', t('Last 30 days')],
-      ['day', t('Choose a day…')],
-      ['custom', t('From – to…')],
-    ], F.range, (v) => {
-      F.range = v;
-      if (v === 'custom' && !F.from && !F.to) {
-        const now = new Date();
-        F.from = fmtLocalInput(new Date(now.getTime() - 3600_000), prefs.utc);
-        F.to = fmtLocalInput(now, prefs.utc);
-        fromIn.value = F.from;
-        toIn.value = F.to;
-      }
-      if (v === 'day' && !F.day) {
-        F.day = fmtLocalInput(new Date(), prefs.utc).slice(0, 10);
-        dayIn.value = F.day;
-      }
-      customRange.classList.toggle('hidden', v !== 'custom');
-      oneDay.classList.toggle('hidden', v !== 'day');
-      reload();
-    }),
-    h('div.minq', slider({ name: t('Quality'), min: 0, max: 100, step: 5, value: F.minq, format: (v) => (+v ? `${v}+` : t('Any quality')), oninput: debounce((v) => { F.minq = v; reload(); }, 300) })),
-    select([['new', t('Newest first')], ['old', t('Oldest first')], ['quality', t('Best quality')], ['long', t('Longest')]], F.sort, (v) => { F.sort = v; reload(); }));
+    rangeSel,
+    h('div.minq', minqSlider),
+    sortSel);
+  const activeFilters = h('div.row.wrap.active-filters.hidden');
   const statusLine = h('div.row.wrap.small.muted');
   const recordingNow = h('div.row.wrap.small.hidden');
   const bulk = h('div.bulk.hidden');
   const list = h('div.rec-list');
-  const more = h('div.empty.hidden', h('button', { onclick: () => load() }, t('Load more')));
+  const more = h('div.empty.hidden', h('button', { onclick: () => load(false) }, t('Load more')));
   const player = h('div.player.hidden');
-  const main = h('section.card', toolbar, customRange, oneDay, statusLine, recordingNow, bulk, list, more, player);
+  const main = h('section.card', toolbar, customRange, oneDay, activeFilters, statusLine, recordingNow, bulk, list, more, player);
 
-  mount(root, h('div.page', h('div.page-head', h('h1', t('Recordings'))), h('div.library', aside, main)));
+  mount(root, h('div.page', h('div.page-head', h('h1', t('Recordings')), facetToggleBtn), h('div.library', aside, main)));
 
   if (playId) {
     api.get('/api/library/item' + qs({ id: decodeURIComponent(playId) }))
-      .then((it) => { if (!document.contains(list)) return; if (!list.querySelector(`.rec[data-id="${CSS.escape(it.id)}"]`)) list.prepend(row(it)); open(it); })
+      .then((it) => { if (dead || !document.contains(list)) return; if (!list.querySelector(`.rec[data-id="${CSS.escape(it.id)}"]`)) list.prepend(row(it)); open(it); })
       .catch(() => toast(t('This recording is no longer in the library.')));
   }
 
-  const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting) && items.length < total) load(); });
+  const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting) && items.length < total && !paging) load(false); });
   io.observe(more);
+
+  // ---------------------------------------------------------- active filter chips
+  function selLabel(key) {
+    if (key === 'fav') return `★ ${t('Favorites')}`;
+    if (key.startsWith('freq:')) {
+      const khz = parseFloat(key.slice(5));
+      const f = facets && facets.frequencies.find((x) => x.key === key);
+      const hz = f ? freqHz(f) : Math.round(khz * 1000);
+      if (!hz) return t('Manual recording');
+      return f && f.name ? `${fmtChannel(hz)} MHz · ${f.name}` : `${fmtChannel(hz)} MHz`;
+    }
+    if (key.startsWith('band:')) {
+      const b = facets && facets.bands.find((x) => x.key === key);
+      return b ? t(b.label) : key.slice(5);
+    }
+    if (key.startsWith('lang:')) return key.length > 5 ? (LANGUAGE_NAMES[key.slice(5)] || key.slice(5).toUpperCase()) : t('(no transcript)');
+    return key;
+  }
+
+  function hasFilters() {
+    return !!(F.sel.length || F.q.trim() || F.range !== 'all' || F.minq > 0);
+  }
+
+  function clearAllFilters() {
+    Object.assign(F, { sel: [], q: '', range: 'all', from: '', to: '', day: '', minq: 0 });
+    search.value = '';
+    rangeSel.value = 'all';
+    fromIn.value = '';
+    toIn.value = '';
+    dayIn.value = '';
+    customRange.classList.add('hidden');
+    oneDay.classList.add('hidden');
+    minqSlider.set(0);
+    renderFacets();
+    syncUrl(true);
+    reload();
+  }
+
+  function renderActiveFilters() {
+    facetToggleBadge.classList.toggle('hidden', !F.sel.length);
+    if (F.sel.length) facetToggleBadge.textContent = String(F.sel.length);
+    const chips = [];
+    const chip = (label, onRemove) => h('button.filter-chip', { type: 'button', title: t('Remove filter'), onclick: onRemove },
+      h('span', label), icon('x'));
+    for (const key of F.sel) {
+      chips.push(chip(selLabel(key), () => {
+        F.sel = F.sel.filter((k) => k !== key);
+        renderFacets();
+        syncUrl(true);
+        reload();
+      }));
+    }
+    if (F.q.trim()) {
+      chips.push(chip(`“${F.q.trim()}”`, () => { F.q = ''; search.value = ''; syncUrl(false); reload(); }));
+    }
+    if (F.range !== 'all') {
+      const rlabel = F.range === 'day' && F.day ? F.day
+        : F.range === 'custom' ? [F.from.replace('T', ' '), F.to.replace('T', ' ')].filter(Boolean).join(' – ') || t('From – to…')
+          : (RANGE_OPTIONS().find(([v]) => v === F.range) || [0, F.range])[1];
+      chips.push(chip(rlabel, () => {
+        F.range = 'all'; rangeSel.value = 'all';
+        customRange.classList.add('hidden'); oneDay.classList.add('hidden');
+        syncUrl(true); reload();
+      }));
+    }
+    if (F.minq > 0) {
+      chips.push(chip(t('Quality {v}+', { v: F.minq }), () => { F.minq = 0; minqSlider.set(0); syncUrl(false); reload(); }));
+    }
+    activeFilters.classList.toggle('hidden', !chips.length);
+    if (chips.length) {
+      mount(activeFilters, ...chips,
+        h('button.ghost.small', { onclick: clearAllFilters }, t('Clear filters')));
+    }
+  }
 
   // ---------------------------------------------------------- data
   function params(extra = {}) {
@@ -164,47 +321,65 @@ export function recordingsView(root) {
   }
 
   async function reload() {
-    items = [];
-    total = 0;
+    renderActiveFilters();
     anchor = null;
     selected.clear();
-    list.replaceChildren(h('div.empty', t('Loading…')));
+    renderBulk();
+    if (!items.length && !lastRes) list.replaceChildren(h('div.empty', t('Loading…')));
+    else list.classList.add('stale');
     await load(true);
   }
 
   async function load(first = false) {
-    if (loading) return;
-    loading = true;
+    if (!first && paging) return;
+    const seq = first ? ++loadSeq : loadSeq;
+    const offset = first ? 0 : items.length;
+    paging = true;
     try {
-      const res = await api.get('/api/library' + qs(params({ sort: F.sort, offset: items.length, limit: PAGE })));
-      if (first) list.replaceChildren();
+      const res = await api.get('/api/library' + qs(params({ sort: F.sort, offset, limit: PAGE })));
+      if (dead || seq !== loadSeq) return;
+      list.classList.remove('stale');
+      if (first) { items = []; list.replaceChildren(); }
       items.push(...res.items);
       total = res.total;
       res.items.forEach((it) => list.append(row(it)));
-      if (!items.length) list.replaceChildren(h('div.empty', icon('library'), h('div', F.q || F.sel.length ? t('Nothing matches these filters.') : t('No recordings yet. They appear here as soon as a transmission ends.'))));
+      if (!items.length) {
+        list.replaceChildren(h('div.empty', icon('library'),
+          h('div', hasFilters() ? t('Nothing matches these filters.') : t('No recordings yet. They appear here as soon as a transmission ends.')),
+          hasFilters() ? h('button.ghost', { onclick: clearAllFilters }, t('Clear filters')) : null));
+      }
       more.classList.toggle('hidden', items.length >= total);
       lastRes = res;
       renderStatus();
       renderBulk();
-    } catch (e) { errorToast(e); }
-    loading = false;
+    } catch (e) {
+      if (!dead && seq === loadSeq) { list.classList.remove('stale'); errorToast(e); }
+    } finally {
+      if (seq === loadSeq) paging = false;
+    }
   }
 
   function renderStatus() {
     const res = lastRes;
+    if (!res) return;
     const csvHref = '/api/library/csv' + qs(params({ sort: F.sort, utc: prefs.utc ? '1' : '0' }));
     mount(statusLine,
-        h('span', t('{n} recordings', { n: total.toLocaleString() })), '·', h('span', fmtBytes(res.total_bytes)),
-        res.pending ? h('span.chip.accent', t('{n} waiting for transcription', { n: res.pending.toLocaleString() })) : null,
-        total ? h('a.btn.ghost', { href: csvHref, title: t('Export the current list as CSV') }, icon('download'), ' ', t('Export CSV')) : null,
-        h('span.spacer'),
-        toggle(t('Auto-transcribe'), cfg().transcription.enabled, (v) => patchConfig({ transcription: { enabled: v } })),
-        toggle(t('UTC'), prefs.utc, (v) => { prefs.utc = v; reload(); }),
-        toggle(t('Auto-play next'), F.autoNext, (v) => { F.autoNext = v; localStorage.setItem('autonext', v ? '1' : '0'); }));
+      h('span', t('{n} recordings', { n: total.toLocaleString() })), '·', h('span', fmtBytes(res.total_bytes)),
+      res.pending ? h('span.chip.accent', t('{n} waiting for transcription', { n: res.pending.toLocaleString() })) : null,
+      total ? h('a.btn.ghost.small', { href: csvHref, title: t('Export the current list as CSV') }, icon('download'), ' ', t('Export CSV')) : null,
+      h('span.spacer'),
+      toggle(t('Auto-transcribe'), cfg().transcription.enabled, (v) => patchConfig({ transcription: { enabled: v } })),
+      toggle(t('UTC'), prefs.utc, (v) => { prefs.utc = v; reload(); }),
+      toggle(t('Auto-play next'), F.autoNext, (v) => { F.autoNext = v; localStorage.setItem('autonext', v ? '1' : '0'); }));
   }
 
   async function loadFacets() {
-    try { facets = await api.get('/api/library/facets'); renderFacets(); } catch (e) { errorToast(e); }
+    try {
+      facets = await api.get('/api/library/facets');
+      if (dead) return;
+      renderFacets();
+      renderActiveFilters();
+    } catch (e) { errorToast(e); }
   }
 
   // ---------------------------------------------------------- sidebar
@@ -215,6 +390,11 @@ export function recordingsView(root) {
       else if (e.ctrlKey || e.metaKey) F.sel = F.sel.includes(key) ? F.sel.filter((k) => k !== key) : [...F.sel, key];
       else F.sel = F.sel.length === 1 && F.sel[0] === key ? [] : [key];
       renderFacets();
+      if (!(e.ctrlKey || e.metaKey) && aside.classList.contains('open')) {
+        aside.classList.remove('open');
+        facetToggleBtn.setAttribute('aria-expanded', 'false');
+      }
+      syncUrl(true);
       reload();
     };
     return h('div.facet', {
@@ -322,7 +502,7 @@ export function recordingsView(root) {
     if (!ids.length) return;
     const ask = ++bulkFavAsk;
     api.post('/api/library/favorite_state', { ids }).then((r) => {
-      if (ask !== bulkFavAsk) return;                 // the selection changed meanwhile
+      if (dead || ask !== bulkFavAsk) return;
       const now = r.count > 0 && r.favorites === r.count;
       if (now !== bulkFav) { bulkFav = now; renderBulk(false); }
     }).catch(() => {});
@@ -422,7 +602,12 @@ export function recordingsView(root) {
     if (evenOut() && it && it.level != null) db += Math.max(-12, Math.min(30, LEVEL_TARGET_DB - it.level));
     chain.boost.gain.value = 10 ** (db / 20);
   }
-  audio.addEventListener('play', () => { if (chain) chain.ctx.resume().catch(() => {}); });
+  function applyRate() {
+    audio.defaultPlaybackRate = F.playRate;
+    audio.playbackRate = F.playRate;
+  }
+  audio.addEventListener('play', () => { applyRate(); if (chain) chain.ctx.resume().catch(() => {}); });
+  audio.addEventListener('loadedmetadata', applyRate);
 
   let peaks = [];
   const wave = h('canvas');
@@ -436,12 +621,13 @@ export function recordingsView(root) {
     const el = list.querySelector(`.rec[data-id="${CSS.escape(it.id)}"]`);
     if (el) { el.classList.add('active'); el.scrollIntoView({ block: 'nearest' }); }
     audio.src = '/api/recording?id=' + encodeURIComponent(it.id);
+    applyRate();
     ensureChain();
     applyGain(it);
     if (autoplay) audio.play().catch(() => {});
     if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: [freqLabel(it), it.name].filter(Boolean).join(' · '), artist: `${fmtDateShort(it.time)} ${fmtTime(it.time)}`, album: 'FalconSDR' });
     peaks = [];
-    api.get('/api/recording/peaks?id=' + encodeURIComponent(it.id)).then((p) => { if (current === it) { peaks = p; drawWave(); } }).catch(() => {});
+    api.get('/api/recording/peaks?id=' + encodeURIComponent(it.id)).then((p) => { if (!dead && current === it) { peaks = p; drawWave(); } }).catch(() => {});
     renderPlayer();
   }
 
@@ -449,6 +635,7 @@ export function recordingsView(root) {
     audio.pause();
     current = null;
     player.classList.add('hidden');
+    list.querySelectorAll('.rec.active').forEach((r) => r.classList.remove('active'));
   }
 
   function step(dir) {
@@ -456,7 +643,13 @@ export function recordingsView(root) {
     const i = items.findIndex((x) => x.id === current.id);
     const next = items[i + dir];
     if (next) open(next);
-    else if (dir > 0 && items.length < total) load().then(() => { const n = items[i + 1]; if (n) open(n); });
+    else if (dir > 0 && items.length < total) load(false).then(() => { const n = items[i + 1]; if (n) open(n); });
+  }
+
+  function seekBy(deltaSec) {
+    if (!current || !Number.isFinite(audio.duration)) return;
+    audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + deltaSec));
+    drawWave();
   }
 
   function drawWave() {
@@ -495,7 +688,12 @@ export function recordingsView(root) {
     const pad = (n) => String(n).padStart(2, '0');
     const ymd = `${when.getUTCFullYear()}-${pad(when.getUTCMonth() + 1)}-${pad(when.getUTCDate())}`;
     const hm = `${pad(when.getUTCHours())}:${pad(when.getUTCMinutes())}`;
-    const langSel = select([['', t('Detect language')], ['pl', 'Polski'], ['en', 'English']], '', () => {});
+    const langSel = select([['', t('Detect language')], ['pl', 'Polski'], ['en', 'English']], '', () => {}, { 'aria-label': t('Language') });
+    const rateSel = select(PLAY_RATES.map((r) => [String(r), `${r}×`]), String(F.playRate), (v) => {
+      F.playRate = parseFloat(v) || 1;
+      localStorage.setItem('playRate', String(F.playRate));
+      applyRate();
+    }, { style: { width: 'auto' }, title: t('Playback speed'), 'aria-label': t('Playback speed') });
     const textBox = h('div.transcript', { class: tr && tr.text ? '' : 'none' }, tr && tr.text ? tr.text : transcriptStatus(tr, it.queued));
     const noteInput = h('input', {
       type: 'text',
@@ -505,6 +703,7 @@ export function recordingsView(root) {
       onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); saveNote(it, noteInput.value); } },
       onblur: () => { if (noteInput.value.trim() !== (it.note || '')) saveNote(it, noteInput.value); },
     });
+    const shareUrl = `${location.origin}${location.pathname}#/recordings?play=${encodeURIComponent(it.id)}`;
     mount(player,
       h('div.row.wrap',
         h('div.grow',
@@ -513,14 +712,16 @@ export function recordingsView(root) {
             it.snr !== null ? ` · SNR ${it.snr} dB` : '',
             it.clipping !== null && it.clipping >= 0.005 ? ` · ${t('clipped {pct}%', { pct: (it.clipping * 100).toFixed(1) })}` : '')),
         qualityBadge(it.quality, it.speech),
+        h('button.icon.ghost', { title: t('Copy link to this recording'), onclick: () => copyText(shareUrl) }, icon('link')),
         h('button.icon.star', { class: it.favorite ? 'on' : '', title: t('Favorite'), onclick: () => setFavorite([it.id], !it.favorite) }, icon('star')),
         h('button.icon.ghost', { title: t('Close'), onclick: closePlayer }, icon('x'))),
       waveBox,
       h('div.row.wrap',
-        h('button.icon', { title: t('Previous'), 'aria-label': t('Previous'), onclick: () => step(-1) }, icon('prev')),
+        h('button.icon', { title: t('Previous (↑ / K)'), 'aria-label': t('Previous'), onclick: () => step(-1) }, icon('prev')),
         playBtn,
-        h('button.icon', { title: t('Next'), 'aria-label': t('Next'), onclick: () => step(1) }, icon('next')),
+        h('button.icon', { title: t('Next (↓ / J)'), 'aria-label': t('Next'), onclick: () => step(1) }, icon('next')),
         timeText,
+        rateSel,
         h('span.spacer'),
         h('span', { title: t('Plays quiet recordings louder and loud ones softer, so they all sound alike. The files are not changed.') }, toggle(t('Even out volume'), evenOut(), (v) => { localStorage.setItem('evenOut', v ? '1' : '0'); applyGain(current); })),
         it.manual ? null : act(icon('plus'), t('Save frequency'), () => saveFrequency(it), t('Add this frequency to the Memory List')),
@@ -541,10 +742,12 @@ export function recordingsView(root) {
           tr && tr.status === 'low_confidence' ? h('span.chip.warn', t('low confidence')) : null,
           tr && tr.engine === 'manual' ? h('span.chip', t('edited')) : null,
           h('span.spacer'),
+          tr && tr.text ? act(icon('copy'), t('Copy'), () => copyText(tr.text), t('Copy transcript')) : null,
           act(icon('edit'), t('Edit'), () => editTranscript(it)),
           langSel,
           act(icon('refresh'), tr ? t('Re-transcribe') : t('Transcribe'), () => transcribe([it.id], langSel.value))),
-        textBox));
+        textBox),
+      h('div.faint.small.wide-only.kbd-hint', t('Keys: Space play · ↑/↓ prev/next · ←/→ seek ±5 s · Del delete')));
     updatePlayButton();
     requestAnimationFrame(drawWave);
   }
@@ -595,23 +798,10 @@ export function recordingsView(root) {
   }
 
   async function saveFrequency(it) {
-    const channels = S.settings.channels;
     const hz = it.freq_hz || carrierHz(it.freq_khz / 1000);  // exact Hz when stored, else back onto the raster
-    const existing = channels.find((c) => c.freq_hz === hz);
-    const folders = [...new Set([...cfg().channel_folders, ...channels.map((c) => c.folder).filter(Boolean)])];
-    const v = await formDialog(t('Save {f} MHz', { f: fmtChannel(hz) }), [
-      { key: 'name', label: t('Name'), value: existing ? existing.name : '', placeholder: t('e.g. City repeater') },
-      { key: 'folder', label: t('Folder'), type: 'select', value: existing ? existing.folder : '', options: [['', t('(no folder)')], ...folders.map((f) => [f, f])] },
-      { key: 'newFolder', label: t('New folder'), hint: t('Optional - a name typed here is used instead of the folder above.') },
-    ]);
-    if (!v) return;
-    const folder = v.newFolder.trim() || v.folder;
-    if (existing) Object.assign(existing, { name: v.name.trim(), folder });
-    else channels.push({ freq_hz: hz, name: v.name.trim(), modulation: modulationAt(hz), enabled: true, folder, weight: 0 });
-    if (folder && !cfg().channel_folders.includes(folder)) patchConfig({ channel_folders: [...cfg().channel_folders, folder] });
-    await saveChannels(channels);
-    toast(t('Saved to the Memory List'), 'good');
-    items.filter((x) => freqHz(x) === freqHz(it)).forEach((x) => { x.name = v.name.trim(); refreshRow(x); });
+    const saved = await saveFrequencyDialog(hz);
+    if (!saved) return;
+    items.filter((x) => freqHz(x) === freqHz(it)).forEach((x) => { x.name = saved.name; refreshRow(x); });
     renderPlayer();
   }
 
@@ -634,22 +824,26 @@ export function recordingsView(root) {
     }
     if (e.key === 'Escape' && selected.size) { selected.clear(); syncSelection(); return; }
     if (e.key === 'a' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); selectAll(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (!current) return;
     if (e.key === ' ') {
       if (active && active.matches('button, a, input, [role=button]:not(.rec)')) return;
       e.preventDefault(); audio.paused ? audio.play() : audio.pause();
-    }
-    else if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); step(1); }
+    } else if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); step(1); }
     else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); step(-1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); seekBy(e.shiftKey ? -1 : -5); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); seekBy(e.shiftKey ? 1 : 5); }
   };
   document.addEventListener('keydown', onKey);
 
   // New recordings slide in at the top while the newest ones are shown -
   // no reload, so scroll position, selection and the player stay put.
   const freshTimer = setInterval(async () => {
-    if (F.sort !== 'new' || loading || !lastRes || document.hidden) return;
+    if (F.sort !== 'new' || paging || !lastRes || document.hidden) return;
+    const seq = loadSeq;
     try {
       const res = await api.get('/api/library' + qs(params({ sort: 'new', limit: 40 })));
+      if (dead || seq !== loadSeq) return;
       const known = new Map(items.map((x) => [x.id, x]));
       // Quality (seconds after closing) and transcripts (later) land on rows already shown.
       res.items.forEach((x) => {
@@ -691,6 +885,7 @@ export function recordingsView(root) {
   loadFacets();
   return {
     destroy() {
+      dead = true;
       // removeAttribute + load(): `audio.src = ''` would load the page itself
       audio.pause(); audio.removeAttribute('src'); audio.load();
       io.disconnect(); clearInterval(freshTimer); setMediaActions(false);

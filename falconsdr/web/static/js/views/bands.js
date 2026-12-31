@@ -1,6 +1,6 @@
 // Adding, describing and editing bands - shared by Listen ("What to scan") and Schedule.
 import { carrierHz, fmtChannel, fmtExact, formDialog, h, icon, mount, select, slider, t, toast, toggle, typedAs833 } from '../core.js';
-import { S, cfg } from '../state.js';
+import { S, cfg, patchConfig, saveChannels } from '../state.js';
 
 export const MODULATIONS = ['AM', 'NFM', 'FM', 'WFM', 'SSB', 'DMR', 'YSF', 'TETRA'];
 const DIGITAL = ['DMR', 'YSF'];
@@ -105,6 +105,38 @@ export async function askSingleFrequency() {
   // Named as typed: the carrier of "126.805" is 126.800, and 446.00625 has five decimals.
   const ch833 = typedAs833(v.freq);
   return newBand({ label: v.label || `${ch833 ? v.freq.toFixed(3) : fmtChannel(hz)} MHz`, start_hz: hz, stop_hz: hz, step_hz: 25000, modulation: v.mod || defaultMod(hz), ch833 });
+}
+
+// Snap an airband frequency within 1.5 kHz of the 8.33 kHz raster (mirrors models.snap_airband_hz).
+function snapAirbandHz(hz) {
+  if (hz < 118e6 || hz > 137e6 || Math.abs(hz - 121_500_000) < 1500) return Math.round(hz);
+  const block = Math.floor(hz / 25000) * 25000;
+  const snapped = Math.round(block + Math.round((hz - block) / (25000 / 3)) * (25000 / 3));
+  return Math.abs(snapped - hz) <= 1500 ? snapped : Math.round(hz);
+}
+
+// Save a frequency to the Memory List (shared by Recordings and Listen). Returns the saved channel or null.
+export async function saveFrequencyDialog(rawHz, { modulation = '', name = '' } = {}) {
+  const hz = snapAirbandHz(rawHz);
+  const channels = S.settings.channels;
+  const existing = channels.find((c) => c.freq_hz === hz);
+  const folders = [...new Set([...cfg().channel_folders, ...channels.map((c) => c.folder).filter(Boolean)])].sort((a, b) => a.localeCompare(b));
+  const v = await formDialog(t('Save {f} MHz', { f: fmtChannel(hz) }), [
+    { key: 'name', label: t('Name'), value: existing ? existing.name : name, placeholder: t('e.g. City repeater') },
+    { key: 'folder', label: t('Folder'), type: 'select', value: existing ? existing.folder : '', options: [['', t('(no folder)')], ...folders.map((f) => [f, f])] },
+    { key: 'newFolder', label: t('New folder'), hint: t('Optional - a name typed here is used instead of the folder above.') },
+  ]);
+  if (!v) return null;
+  const folder = v.newFolder.trim() || v.folder;
+  const cleanName = v.name.trim();
+  const normMod = modulation === 'USB' || modulation === 'LSB' ? 'SSB' : modulation;
+  const mod = MODULATIONS.includes(normMod) ? normMod : modulationAt(hz);
+  const saved = existing ? { ...existing, name: cleanName, folder } : { freq_hz: hz, modulation: mod, enabled: true, weight: 0, name: cleanName, folder };
+  const next = existing ? channels.map((c) => (c === existing ? saved : c)) : [...channels, saved];
+  if (!(await saveChannels(next))) return null;
+  if (folder && !cfg().channel_folders.includes(folder)) patchConfig({ channel_folders: [...cfg().channel_folders, folder] });
+  toast(t('Saved to the Memory List'), 'good');
+  return saved;
 }
 
 // Name/range/modulation/weight plus the per-band overrides of the global settings.

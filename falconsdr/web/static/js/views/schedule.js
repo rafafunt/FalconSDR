@@ -39,6 +39,7 @@ const receiverCount = () => 1 + ((cfg().device.extra_devices || []).length);
 // ones; external add-on entries compete when they want the same receiver (the first runs).
 const addonReceiver = (e, defaults) => (e.receivers.length ? e.receivers[0] : (defaults[e.addon] || 0));
 function competes(a, b, defaults) {
+  if (a.enabled === false || b.enabled === false) return false;
   if (!!a.addon !== !!b.addon) return false;
   if (a.addon) return addonReceiver(a, defaults) === addonReceiver(b, defaults);
   if (!a.receivers.length || !b.receivers.length) return !a.receivers.length && !b.receivers.length;
@@ -46,11 +47,21 @@ function competes(a, b, defaults) {
 }
 const todayIndex = () => (new Date().getDay() + 6) % 7;     // 0 = Monday
 
+function serverNowMinutes() {
+  const clock = S.live && S.live.clock;
+  if (typeof clock === 'string' && /^\d{1,2}:\d{2}/.test(clock)) {
+    const [hh, mm] = clock.split(':').map(Number);
+    if (Number.isFinite(hh) && Number.isFinite(mm)) return (hh % 24) * 60 + mm;
+  }
+  const now = new Date();
+  return now.getHours() * 60 + now.getMinutes();
+}
+
 export function scheduleView(root) {
   const offs = [];
   const head = h('section.card');
   const timeline = h('section.card');
-  const list = h('div.col', { style: { gap: '16px' } });
+  const list = h('div.col', { style: { gap: '14px' } });
   mount(root, h('div.page', h('div.page-head', h('h1', t('Schedule'))), h('div.col', { style: { gap: '16px' } }, head, timeline, list)));
   let day = todayIndex();
   let addons = [];            // the catalog (GET /api/addons): built-in decoders and external programs
@@ -58,7 +69,13 @@ export function scheduleView(root) {
   const builtins = () => addons.filter((a) => a.kind === 'builtin');
   const addonInfo = (id) => addons.find((a) => a.id === id);
   const addonName = (id) => { const a = addonInfo(id); return a ? t(a.name) : id; };
-  const normalise = () => sched().entries.forEach((e) => { e.receivers ||= []; e.addon ||= ''; e.decoders ||= []; e.band_ids ||= []; });
+  const normalise = () => sched().entries.forEach((e) => {
+    e.receivers ||= [];
+    e.addon ||= '';
+    e.decoders ||= [];
+    e.band_ids ||= [];
+    if (e.enabled === undefined) e.enabled = true;
+  });
 
   const sched = () => cfg().schedule;
   const save = () => patchConfig({ schedule: { entries: sched().entries } });
@@ -66,7 +83,8 @@ export function scheduleView(root) {
   const active = () => (S.live && S.live.schedule_active) || [];
   const entryName = (e) => e.name || `${fmtHm(e.start)}–${fmtHm(e.end)}`;
   const status = h('div.col', { style: { gap: '6px' } });
-  const expanded = new Set();  // "entry index:band id" with the band editor open
+  const openEntries = new Set();  // entry indices expanded for editing
+  const expanded = new Set();     // "entry index:band id" with the band editor open
 
   const entryKind = (e) => {
     if (e.addon) return 'addon';
@@ -82,6 +100,29 @@ export function scheduleView(root) {
     return entryName(e);
   };
   const defaultReceiver = (id) => (addonInfo(id) || { receiver: 0 }).receiver || 0;
+
+  function daysSummary(days) {
+    if (!days.length) return t('No days');
+    const preset = DAY_SETS().find(([, d]) => d.length === days.length && d.every((x) => days.includes(x)));
+    if (preset) return preset[0];
+    return [...days].sort().map((d) => t(DAY_KEYS[d])).join(', ');
+  }
+
+  function entrySummary(e) {
+    const parts = [daysSummary(e.days)];
+    if (e.addon) {
+      parts.push(addonName(e.addon));
+    } else {
+      const bandNames = cfg().bands.filter((b) => e.band_ids.includes(b.id)).map((b) => b.label || bandRange(b));
+      const items = [...bandNames, ...(e.memory_list ? [t('Memory List')] : []), ...(e.decoders || []).map(addonName)];
+      parts.push(items.length ? items.join(', ') : t('nothing selected'));
+    }
+    if (receiverCount() > 1) {
+      if (e.addon) parts.push(receiverName(e.receivers.length ? e.receivers[0] : defaultReceiver(e.addon)));
+      else if (e.receivers.length) parts.push(e.receivers.map(receiverName).join(', '));
+    }
+    return parts.join(' · ');
+  }
 
   function renderHead() {
     const s = sched();
@@ -133,10 +174,11 @@ export function scheduleView(root) {
     const n = receiverCount();
     const names = [t('Mon'), t('Tue'), t('Wed'), t('Thu'), t('Fri'), t('Sat'), t('Sun')];
     const dayStart = day * 1440;
-    const now = new Date();
-    lastNowMin = now.getHours() * 60 + now.getMinutes();
+    const nowMin = serverNowMinutes();
+    lastNowMin = nowMin;
     const blocks = [];     // {lane, from, to, entry index}
     entries.forEach((e, i) => {
+      if (e.enabled === false) return;
       const lanes = e.addon ? [e.receivers[0] ?? defaultReceiver(e.addon)] : (e.receivers.length ? e.receivers : [...Array(n).keys()]);
       for (const [a, b] of weekSpans(e)) {
         const from = Math.max(a, dayStart), to = Math.min(b, dayStart + 1440);
@@ -147,7 +189,6 @@ export function scheduleView(root) {
       const mine = blocks.filter((x) => x.lane === lane).sort((x, y) => x.from - y.from);
       const rows = [];     // greedy packing: overlapping blocks go on separate rows
       mine.forEach((x) => { let r = rows.findIndex((end) => end <= x.from); if (r < 0) { r = rows.length; rows.push(0); } rows[r] = x.to; x.row = r; });
-      const nowMin = now.getHours() * 60 + now.getMinutes();
       return h('div.tl-lane', { style: { height: `${Math.max(1, rows.length) * 32 + 8}px` } },
         ...mine.map((x) => {
           const e = entries[x.i];
@@ -156,14 +197,18 @@ export function scheduleView(root) {
           const decTip = !e.addon && e.decoders.length ? ` · ${e.decoders.map(addonName).join(', ')}` : '';
           return h('button.tl-block', { class: kind, title: `${fmtHm(e.start)}–${fmtHm(e.end)} · ${lbl}${decTip}`,
             style: { left: `${x.from / 14.4}%`, width: `${Math.max(1.5, (x.to - x.from) / 14.4)}%`, top: `${4 + x.row * 32}px` },
-            onclick: () => { const el = document.getElementById(`entry-${x.i}`); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.add('spotlight'); setTimeout(() => el.classList.remove('spotlight'), 1500); } } },
+            onclick: () => {
+              openEntries.add(x.i);
+              renderList();
+              focusEntry(x.i, 'start');
+            } },
           lbl);
         }),
         day === todayIndex() ? h('div.tl-now', { style: { left: `${nowMin / 14.4}%` }, title: t('Now') }) : null);
     };
     const axis = h('div.tl-axis', ...[0, 3, 6, 9, 12, 15, 18, 21, 24].map((hr) => h('span', fmtHour(hr))));
     mount(timeline,
-      h('div.card-head', h('h2', t('The day at a glance')),
+      h('div.card-head.wrap', h('h2', t('The day at a glance')),
         h('div.row.wrap', { style: { gap: '6px' } }, names.map((nm, d) => h('button.small.day', { class: d === day ? 'on' : '', 'aria-pressed': String(d === day), onclick: () => { day = d; renderTimeline(); } },
           d === todayIndex() ? `${nm} •` : nm)))),
       h('div.tl', ...[...Array(n).keys()].flatMap((lane) => [h('div.tl-label', n > 1 ? receiverName(lane) : t('Receiver')), laneEl(lane)]), h('span'), axis),
@@ -186,6 +231,11 @@ export function scheduleView(root) {
         externals().length ? h('button', { onclick: () => addEntry({ kind: 'addon', addon: externals()[0].id }) }, icon('plus'), t('Add an external add-on time range')) : null));
   }
 
+  function focusEntry(idx, block = 'nearest') {
+    const el = document.getElementById(`entry-${idx}`);
+    if (el) { el.scrollIntoView({ behavior: 'smooth', block }); el.classList.add('spotlight'); setTimeout(() => el.classList.remove('spotlight'), 1200); }
+  }
+
   function addEntry({ kind = 'scan', addon = '' } = {}) {
     const c = cfg();
     const idx = sched().entries.length;
@@ -199,11 +249,23 @@ export function scheduleView(root) {
       decoders: [],
       band_ids: kind === 'scan' ? c.bands.filter((b) => b.enabled).map((b) => b.id) : [],
       memory_list: kind === 'scan' ? c.memory_list_enabled : false,
+      enabled: true,
     });
+    openEntries.add(idx);
     save();
     renderList();
-    const el = document.getElementById(`entry-${idx}`);
-    if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); el.classList.add('spotlight'); setTimeout(() => el.classList.remove('spotlight'), 1200); }
+    focusEntry(idx);
+  }
+
+  function duplicateEntry(e) {
+    const idx = sched().entries.length;
+    const copy = JSON.parse(JSON.stringify(e));
+    copy.name = copy.name ? `${copy.name} (${t('copy')})` : '';
+    sched().entries.push(copy);
+    openEntries.add(idx);
+    save();
+    renderList();
+    focusEntry(idx);
   }
 
   function daysPicker(e) {
@@ -270,6 +332,8 @@ export function scheduleView(root) {
   }
 
   function entryCard(e, i) {
+    const isOpen = openEntries.has(i);
+    const isEnabled = e.enabled !== false;
     const setBand = (id, on) => {
       e.band_ids = on ? [...new Set([...e.band_ids, id])] : e.band_ids.filter((x) => x !== id);
       save();
@@ -288,11 +352,69 @@ export function scheduleView(root) {
       type: 'time', value: e[key], 'aria-label': key === 'start' ? t('From') : t('To'),
       onchange: (ev) => { if (ev.target.value) { e[key] = ev.target.value; save(); renderList(); } },
     });
-    const clash = sched().entries.filter((o, j) => j !== i && overlaps(e, o) && competes(e, o, Object.fromEntries(addons.map((a) => [a.id, a.receiver]))));
+    const defaults = Object.fromEntries(addons.map((a) => [a.id, a.receiver]));
+    const clash = isEnabled ? sched().entries.filter((o, j) => j !== i && overlaps(e, o) && competes(e, o, defaults)) : [];
     const channels = S.settings.channels.filter((ch) => ch.enabled).length;
     const n = receiverCount();
     const info = addonInfo(e.addon);
     const kind = entryKind(e);
+    const typeChip = kind === 'addon'
+      ? h('span.chip.addon', t('External add-on'))
+      : kind === 'decoder'
+        ? h('span.chip.decoder', t('Decoders'))
+        : h('span.chip.accent', t('Scanning'));
+
+    const notices = [
+      isEnabled && !e.days.length ? h('div.notice', icon('clock'), t('No days selected - this time range never runs.')) : null,
+      isEnabled && e.addon && info && !info.installed ? h('div.notice', icon('ban'), h('span', { style: { flex: '1 1 260px' } }, t('{name} is not installed - this range is ignored until it is. Install it in Add-ons.', { name: t(info.name) })),
+        h('a', { href: '#/addons' }, t('Add-ons'))) : null,
+      clash.length ? h('div.notice', icon('clock'), h('span', { style: { flex: '1 1 220px' } },
+        e.addon ? t('Overlaps with {names} on the same receiver - only the first of them runs.', { names: clash.map(entryLabel).join(', ') })
+          : t('Overlaps with {names} - while both run, everything selected in either is scanned.', { names: clash.map(entryLabel).join(', ') }))) : null,
+    ];
+
+    const removeEntry = async () => {
+      if (!(await confirmDialog(t('Remove time range'), t('Remove “{name}” from the schedule?', { name: entryLabel(e) }), t('Remove'), true))) return;
+      sched().entries.splice(i, 1);
+      const nextOpen = new Set();
+      openEntries.forEach((idx) => { if (idx < i) nextOpen.add(idx); else if (idx > i) nextOpen.add(idx - 1); });
+      openEntries.clear();
+      nextOpen.forEach((idx) => openEntries.add(idx));
+      expanded.clear();
+      save();
+      renderList();
+    };
+
+    const toggleOpen = () => {
+      if (isOpen) openEntries.delete(i); else openEntries.add(i);
+      renderList();
+    };
+
+    const headRow = h('div.row.wrap', { style: { gap: '8px' } },
+      h('label.switch', h('input', {
+        type: 'checkbox', checked: isEnabled, title: t('Enable this time range'), 'aria-label': t('Enable this time range'),
+        onchange: (ev) => { e.enabled = ev.target.checked; save(); renderList(); },
+      })),
+      isOpen
+        ? h('div.row', { style: { gap: '6px' } }, time('start'), h('span', '–'), time('end'))
+        : h('b.mono', { style: { fontSize: '15px' } }, `${fmtHm(e.start)}–${fmtHm(e.end)}`),
+      typeChip,
+      isOpen
+        ? h('input', { style: { flex: '1 1 180px', minWidth: 0 }, value: e.name, placeholder: t('Name (optional)'), onchange: (ev) => { e.name = ev.target.value.trim(); save(); renderList(); renderStatus(); } })
+        : (e.name ? h('b', e.name) : null),
+      !isEnabled ? h('span.chip', t('paused')) : active().includes(i) ? h('span.chip.good.live', h('span.dot'), t('Now')) : null,
+      h('span.spacer'),
+      h('button.icon.ghost', { title: t('Duplicate'), onclick: () => duplicateEntry(e) }, icon('copy')),
+      h('button.ghost.small', { 'aria-expanded': String(isOpen), onclick: toggleOpen }, isOpen ? t('Done') : t('Edit')),
+      h('button.icon.ghost', { title: t('Remove'), onclick: removeEntry }, icon('trash')));
+
+    if (!isOpen) {
+      return h('section.card.sched-card', { id: `entry-${i}`, class: isEnabled ? '' : 'disabled' },
+        headRow,
+        h('div.small.muted', entrySummary(e)),
+        ...notices);
+    }
+
     const setAddon = (id) => { e.addon = id; if (id) e.receivers = e.receivers.slice(0, 1); save(); renderList(); };
     const setReceivers = (list) => { e.receivers = [...list].sort(); save(); renderList(); };
     const bandRow = (b) => {
@@ -311,9 +433,7 @@ export function scheduleView(root) {
     // What this range does, and on which receivers.
     const actionRow = h('div.col', { style: { gap: '6px' } },
       h('div.row.wrap', h('b', t('What to do')),
-        seg([['', t('Scan & decoders')], ...externals().map((a) => [a.id, t(a.name)])], e.addon, (v) => setAddon(v))),
-      e.addon && info && !info.installed ? h('div.notice', icon('ban'), h('span', { style: { flex: '1 1 260px' } }, t('{name} is not installed - this range is ignored until it is. Install it in Add-ons.', { name: t(info.name) })),
-        h('a', { href: '#/addons' }, t('Add-ons'))) : null);
+        seg([['', t('Scan & decoders')], ...externals().map((a) => [a.id, t(a.name)])], e.addon, (v) => setAddon(v))));
     const receiverRow = (n > 1 || e.receivers.length) ? h('div.col', { style: { gap: '6px' } },
       h('div.row.wrap', h('b', t('Receivers')),
         e.addon
@@ -344,29 +464,10 @@ export function scheduleView(root) {
         h('span.muted', info ? t(info.summary) : ''),
         h('a', { href: '#/addons', style: { marginLeft: 'auto' } }, t('Add-on settings →')))];
 
-    const typeChip = kind === 'addon'
-      ? h('span.chip.addon', t('External add-on'))
-      : kind === 'decoder'
-        ? h('span.chip.decoder', t('Decoders'))
-        : h('span.chip.accent', t('Scanning'));
-
-    return h('section.card', { id: `entry-${i}` },
-      h('div.row.wrap',
-        time('start'), h('span', '–'), time('end'),
-        typeChip,
-        h('input', { style: { flex: '1 1 180px', minWidth: 0 }, value: e.name, placeholder: t('Name (optional)'), onchange: (ev) => { e.name = ev.target.value.trim(); save(); renderList(); renderStatus(); } }),
-        active().includes(i) ? h('span.chip.good.live', h('span.dot'), t('Now')) : null,
-        h('button.icon.ghost', {
-          title: t('Remove'), onclick: async () => {
-            if (!(await confirmDialog(t('Remove time range'), t('Remove “{name}” from the schedule?', { name: entryLabel(e) }), t('Remove'), true))) return;
-            sched().entries.splice(i, 1); expanded.clear(); save(); renderList();
-          },
-        }, icon('trash'))),
+    return h('section.card.sched-card', { id: `entry-${i}`, class: isEnabled ? '' : 'disabled' },
+      headRow,
       daysPicker(e),
-      e.days.length ? null : h('div.notice', icon('clock'), t('No days selected - this time range never runs.')),
-      clash.length ? h('div.notice', icon('clock'), h('span', { style: { flex: '1 1 220px' } },
-        e.addon ? t('Overlaps with {names} on the same receiver - only the first of them runs.', { names: clash.map(entryLabel).join(', ') })
-          : t('Overlaps with {names} - while both run, everything selected in either is scanned.', { names: clash.map(entryLabel).join(', ') }))) : null,
+      ...notices,
       actionRow, receiverRow,
       ...(e.addon ? addonBody : scanBody));
   }
@@ -379,10 +480,7 @@ export function scheduleView(root) {
     renderStatus();
     const now = JSON.stringify(active());
     if (now !== lastActive) { lastActive = now; renderList(); }
-    else if (day === todayIndex()) {
-      const d = new Date();
-      if (d.getHours() * 60 + d.getMinutes() !== lastNowMin) renderTimeline();   // the line for "now" moves once a minute
-    }
+    else if (day === todayIndex() && serverNowMinutes() !== lastNowMin) renderTimeline();
   }));
   offs.push(on('settings', () => { renderHead(); renderList(); }));
   return { destroy() { offs.forEach((f) => f()); } };

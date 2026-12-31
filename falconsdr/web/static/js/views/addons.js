@@ -52,7 +52,7 @@ function setting(title, desc, control) {
   return h('div.setting', h('div', h('b', title), desc ? h('p', desc) : null), control);
 }
 
-export function decodersCard(box) {
+export function decodersCard(box, onRender = null) {
   let rows = [];
   let busy = false;
   let starting = '';   // the add-on being started: stopping the scanner and waiting for the receiver takes seconds
@@ -450,7 +450,7 @@ export function decodersCard(box) {
     const isOpen = opened.has(a.id);
     top.push(h('button.ghost.small.addon-more', { 'aria-expanded': String(isOpen), onclick: () => { if (isOpen) { opened.delete(a.id); editingMeter = null; } else opened.add(a.id); render(); } },
       icon('chevron'), t('Settings')));
-    return h('section.addon-card', { id: `addon-${a.id}` }, ...top, isOpen ? h('div.addon-settings', ...more) : null);
+    return h('section.addon-card', { id: `addon-${a.id}`, 'data-addon-id': a.id }, ...top, isOpen ? h('div.addon-settings', ...more) : null);
   }
 
   // By what one wants to receive, not by how the decoder is built.
@@ -480,6 +480,7 @@ export function decodersCard(box) {
         h('div.row.wrap.addon-head', h('b.addon-name', t('Hear and record data channels too')), h('span.spacer'),
           toggle(listen ? t('On') : t('Off'), listen, async (v) => { await act('/api/addons/configure', { id: 'acars', listen_to_data: v }); })),
         h('p.faint.small', { style: { margin: 0 } }, t('Normally the channels of these decoders are only decoded - their buzz is not played or recorded.'))));
+    if (onRender) onRender();
   }
 
   load();

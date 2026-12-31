@@ -16,19 +16,24 @@ const ADDON_SECTIONS = [
   ['notify', () => t('Notifications'), 'bell'],
 ];
 const SECTIONS = [
-  ['recording', () => t('Recording')],
-  ['addons', () => t('Transcription & add-ons')],     // a signpost: these settings moved to the Add-ons page
-  ['presets', () => t('Band presets')],
-  ['location', () => t('Location')],
-  ['appearance', () => t('Appearance & language')],
-  ['storage', () => t('Disk & retention')],
-  ['backup', () => t('Backup of the settings')],
-  ['connect', () => t('Connect to a server')],
-  ['access', () => t('Access')],
-  ['updates', () => t('Updates')],
-  ['receiver', () => t('Receiver health')],
-  ['advanced', () => t('Advanced')],
+  ['appearance', () => t('Appearance & language'), 'general'],
+  ['recording', () => t('Recording'), 'general'],
+  ['storage', () => t('Disk & retention'), 'general'],
+  ['presets', () => t('Band presets'), 'general'],
+  ['location', () => t('Location'), 'general'],
+  ['addons', () => t('Transcription & add-ons'), 'general'],  // signpost kept here: key features & search discovery
+  ['access', () => t('Access'), 'network'],
+  ['connect', () => t('Connect to a server'), 'network'],
+  ['receiver', () => t('Receiver health'), 'system'],
+  ['backup', () => t('Backup of the settings'), 'system'],
+  ['updates', () => t('Updates'), 'system'],
+  ['advanced', () => t('Advanced'), 'system'],
 ];
+const SECTION_GROUPS = () => ({
+  general: t('General'),
+  network: t('Network & access'),
+  system: t('System'),
+});
 
 function setting(title, desc, control) {
   if (control && control.querySelector) {
@@ -54,6 +59,7 @@ function mainModels() {
 function englishModels() {
   return [
     ['', t('None - the main model also does English')],
+    ['amidstdebug/whisper-large-v3-atco2-asr-ct2-jlvdoorn', `ATCO2 large-v3 - ${t('English, European air traffic control')} (≈3 GB)`],
     ['jacktol/whisper-medium.en-fine-tuned-for-ATC-faster-whisper', `jacktol medium.en - ${t('English, tuned for air traffic control')} (≈1.5 GB)`],
     ['distil-large-v3', `distil-large-v3 - ${t('English only, fast and accurate')} (≈1.5 GB)`],
     ['medium.en', `medium.en - ${t('English only')} (≈1.5 GB)`],
@@ -88,15 +94,133 @@ export function settingsView(root, hash, scope = 'settings') {
   const timers = [];
   let dead = false;
   const cards = {};
+  const navLinks = {};
   const visible = (scope === 'addons' ? ADDON_SECTIONS : SECTIONS).filter(([k]) => (k !== 'connect' || S.settings.mode === 'local') && (k !== 'updates' || !S.settings.capabilities.demo));   // the online demo has nothing to update
-  const nav = h('nav', visible.map(([k, label, ic]) => h('a', { href: `#/${scope}/${k}`, onclick: (e) => { e.preventDefault(); cards[k].scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, ic ? icon(ic) : null, label())));
+  let activeNav = visible[0] ? visible[0][0] : '';
+  function setActiveNav(key, scrollPill = false) {
+    if (!key || !navLinks[key]) return;
+    activeNav = key;
+    for (const [k, a] of Object.entries(navLinks)) {
+      const on = k === key;
+      a.classList.toggle('active', on);
+      if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
+    }
+    if (scrollPill && nav.scrollWidth > nav.clientWidth) {
+      const target = navLinks[key];
+      const left = target.offsetLeft - (nav.clientWidth - target.offsetWidth) / 2;
+      nav.scrollTo({ left: Math.max(0, left), behavior: 'smooth' });
+    }
+  }
+  const navItems = [];
+  const navGroupHeads = new Map();
+  const groupLabels = SECTION_GROUPS();
+  let lastGroup = null;
+  for (const entry of visible) {
+    const [k, label, third] = entry;
+    if (scope === 'settings' && third && third !== lastGroup) {
+      lastGroup = third;
+      const head = h('span.nav-group', { 'data-group': third }, groupLabels[third] || third);
+      navGroupHeads.set(third, head);
+      navItems.push(head);
+    }
+    const ic = scope === 'addons' ? third : null;
+    const a = h('a', {
+      href: `#/${scope}/${k}`,
+      onclick: (e) => {
+        e.preventDefault();
+        history.replaceState(null, '', `#/${scope}/${k}`);
+        setActiveNav(k, true);
+        cards[k].scrollIntoView({ behavior: 'smooth', block: 'start' });
+      },
+    }, ic ? icon(ic) : null, label());
+    navLinks[k] = a;
+    navItems.push(a);
+  }
+  const nav = h('nav', { 'aria-label': scope === 'addons' ? t('Add-on sections') : t('Settings sections') }, navItems);
   const content = h('div.col', { style: { gap: '16px' } });
-  mount(root, h('div.page', h('div.page-head', h('h1', scope === 'addons' ? t('Add-ons') : t('Settings'))),
+  const emptyText = scope === 'addons' ? t('No add-ons match that search.') : t('No settings match that search.');
+  const filterEmpty = h('section.card.hidden', h('div.empty', emptyText,
+    h('button.ghost', { onclick: () => { settingsSearch.value = ''; applyFilter(''); } }, t('Clear filter'))));
+  function applyFilter(raw) {
+    const q = raw.trim().toLowerCase();
+    let shown = 0;
+    const visibleByGroup = new Map();
+    for (const entry of visible) {
+      const [k, , grp] = entry;
+      const card = cards[k];
+      let match = !q;
+      if (scope === 'addons' && k === 'decoders') {
+        const titleMatch = !q || (card.querySelector('h2')?.textContent || '').toLowerCase().includes(q);
+        const bodyEl = card.lastChild;
+        const addonCards = [...bodyEl.querySelectorAll('.addon-card')];
+        let anyAddon = false;
+        for (const ac of addonCards) {
+          const idHint = ac.dataset.addonId || '';
+          const acMatch = titleMatch || `${idHint} ${ac.textContent || ''}`.toLowerCase().includes(q);
+          ac.classList.toggle('hidden', !acMatch);
+          if (acMatch) anyAddon = true;
+        }
+        // Hide group headings (e.g. "Sensors and meters") when every card under them is filtered out.
+        const children = [...bodyEl.children];
+        for (let i = 0; i < children.length; i += 1) {
+          if (!children[i].classList.contains('addon-group')) continue;
+          let hasVisible = false;
+          for (let j = i + 1; j < children.length && !children[j].classList.contains('addon-group'); j += 1) {
+            if (children[j].classList.contains('addon-card') && !children[j].classList.contains('hidden')) {
+              hasVisible = true;
+              break;
+            }
+          }
+          children[i].classList.toggle('hidden', !hasVisible);
+        }
+        match = titleMatch || anyAddon;
+      } else if (!match) {
+        const text = [
+          card.querySelector('h2')?.textContent || '',
+          ...[...card.querySelectorAll('.setting b, .setting p, h3, h4, .addon-name, p.muted, p.faint, td, button')].map((el) => el.textContent),
+        ].join(' ').toLowerCase();
+        match = text.includes(q);
+      }
+      card.classList.toggle('hidden', !match);
+      navLinks[k].classList.toggle('hidden', !match);
+      if (match) {
+        shown += 1;
+        if (scope === 'settings' && grp) visibleByGroup.set(grp, (visibleByGroup.get(grp) || 0) + 1);
+      }
+    }
+    for (const [grp, head] of navGroupHeads) {
+      head.classList.toggle('hidden', !(visibleByGroup.get(grp) > 0));
+    }
+    filterEmpty.classList.toggle('hidden', !q || shown > 0);
+  }
+  const searchPlaceholder = scope === 'addons' ? t('Filter add-ons…') : t('Filter settings…');
+  const settingsSearch = h('input', {
+    type: 'search',
+    placeholder: searchPlaceholder,
+    'aria-label': searchPlaceholder,
+    style: { width: 'min(240px, 100%)' },
+    oninput: (e) => applyFilter(e.target.value),
+  });
+  mount(root, h('div.page', h('div.page-head', h('h1', scope === 'addons' ? t('Add-ons') : t('Settings')), settingsSearch),
     h('div.settings', nav, content)));
   for (const [k, label] of visible) {
-    cards[k] = h('section.card', { id: `s-${k}` }, h('div.card-head', h('h2', label())), h('div.col'));
+    cards[k] = h('section.card', { id: `s-${k}`, 'data-section': k }, h('div.card-head', h('h2', label())), h('div.col'));
     content.append(cards[k]);
   }
+  content.append(filterEmpty);
+  setActiveNav(activeNav);
+  const scroller = root.closest('main');
+  const seenSections = new Map();
+  const sectionObs = new IntersectionObserver((entries) => {
+    for (const e of entries) seenSections.set(e.target.dataset.section, e.isIntersecting ? e.boundingClientRect.top : null);
+    let best = null, bestTop = Infinity;
+    for (const [k] of visible) {
+      const top = seenSections.get(k);
+      if (top !== null && top !== undefined && Math.abs(top - 80) < bestTop) { bestTop = Math.abs(top - 80); best = k; }
+    }
+    if (best && best !== activeNav) setActiveNav(best, true);
+  }, { root: scroller, rootMargin: '-10% 0px -65% 0px', threshold: 0 });
+  visible.forEach(([k]) => sectionObs.observe(cards[k]));
   // The render functions below are shared by both pages; a section this page does not show renders into nothing.
   const body = (k) => (cards[k] ? cards[k].lastChild : document.createElement('div'));
 
@@ -175,7 +299,7 @@ export function settingsView(root, hash, scope = 'settings') {
           h('span', t('{n} files', { n: st.count.toLocaleString() })),
           st.oldest ? h('span', t('oldest from {d}', { d: fmtDate(st.oldest) })) : null,
           st.mirrored ? h('span', t('{n} copied to another computer', { n: st.mirrored.toLocaleString() })) : null),
-        h('div.faint.small.mono', st.root)),
+        h('div.faint.small.mono', { style: { overflowWrap: 'anywhere' } }, st.root)),
       h('div.divider'),
       h('h3', t('Automatic clean-up')),
       setting(t('Delete recordings older than'), t('Days. 0 = never.'),
@@ -450,6 +574,7 @@ export function settingsView(root, hash, scope = 'settings') {
   }
 
   // ---------------------------------------------------------- presets
+  let presetQ = '';
   function renderPresets() {
     const presets = S.settings.presets;
     const edit = async (p) => {
@@ -480,25 +605,43 @@ export function settingsView(root, hash, scope = 'settings') {
     const exportPresets = () => {
       const own = presets.filter((p) => p.user).map(({ user, ...p }) => p);
       if (!own.length) { toast(t('You don\'t have any custom presets to export yet.')); return; }
-      const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(own, null, 2)], { type: 'application/json' })), download: 'band_presets.json' });
-      a.click();
+      const url = URL.createObjectURL(new Blob([JSON.stringify(own, null, 2)], { type: 'application/json' }));
+      h('a', { href: url, download: 'band_presets.json' }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
     };
+    const tableHost = h('div');
+    const drawTable = () => {
+      const q = presetQ.trim().toLowerCase();
+      const filtered = presets.filter((p) => !q || `${t(p.label)} ${fmtExact(p.start_hz)} ${fmtExact(p.stop_hz)} ${modLabel(p.modulation)}`.toLowerCase().includes(q));
+      mount(tableHost, filtered.length ? h('div.table-wrap', h('table',
+        h('thead', h('tr', h('th', t('Name')), h('th', t('Frequency')), h('th.wide-only', t('Mode')), h('th', ''))),
+        h('tbody', filtered.map((p) => {
+          const rng = p.start_hz === p.stop_hz ? fmtChannel(p.start_hz) : `${fmtExact(p.start_hz)}–${fmtExact(p.stop_hz)}`;
+          return h('tr',
+            h('td', t(p.label), p.user ? h('span.chip', { style: { marginLeft: '8px' } }, t('custom')) : null),
+            h('td.mono.small', rng, h('div.narrow-only.faint', modLabel(p.modulation))),
+            h('td.small.wide-only', modLabel(p.modulation)),
+            h('td', h('div.actions',
+              h('button.icon.ghost', { title: t('Edit'), onclick: () => edit(p) }, icon('edit')),
+              h('button.icon.ghost', {
+                title: t('Delete'), onclick: async () => {
+                  if (!(await confirmDialog(t('Delete preset'), t('Delete preset “{label}”?', { label: t(p.label) }), t('Delete'), true))) return;
+                  try {
+                    await api.post('/api/presets/delete', { id: p.id }); await loadSettings(); renderPresets();
+                  } catch (e) { errorToast(e); }
+                },
+              }, icon('trash')))));
+        })))) : h('div.empty', t('Nothing matches these filters.')));
+    };
+    drawTable();
+    const filterIn = presets.length > 6 ? h('input', {
+      type: 'search', value: presetQ, placeholder: t('Filter presets…'), 'aria-label': t('Filter presets…'),
+      style: { width: 'min(240px, 100%)' }, oninput: (e) => { presetQ = e.target.value; drawTable(); },
+    }) : null;
     mount(body('presets'),
       h('p.muted', { style: { margin: 0 } }, t('The ready-made bands offered on the Listen page. Removing one doesn\'t touch bands you already added.')),
-      h('div.table-wrap', h('table', h('tbody', presets.map((p) => h('tr',
-        h('td', t(p.label), p.user ? h('span.chip', { style: { marginLeft: '8px' } }, t('custom')) : null),
-        h('td.mono.small', p.start_hz === p.stop_hz ? fmtChannel(p.start_hz) : `${fmtExact(p.start_hz)}–${fmtExact(p.stop_hz)}`),
-        h('td.small', modLabel(p.modulation)),
-        h('td', h('div.actions',
-          h('button.icon.ghost', { title: t('Edit'), onclick: () => edit(p) }, icon('edit')),
-          h('button.icon.ghost', {
-            title: t('Delete'), onclick: async () => {
-              if (!(await confirmDialog(t('Delete preset'), t('Delete preset “{label}”?', { label: t(p.label) }), t('Delete'), true))) return;
-              try {
-                await api.post('/api/presets/delete', { id: p.id }); await loadSettings(); renderPresets();
-              } catch (e) { errorToast(e); }
-            },
-          }, icon('trash'))))))))),
+      filterIn,
+      tableHost,
       h('div.row.wrap',
         h('button', { onclick: () => edit(null) }, icon('plus'), t('Add preset')),
         h('button.ghost', { onclick: () => fileInput.click() }, icon('upload'), t('Import…')),
@@ -725,7 +868,7 @@ export function settingsView(root, hash, scope = 'settings') {
   // ---------------------------------------------------------- advanced
   // ---------------------------------------------------------- backup of the settings (backup.py)
   // What this browser keeps for itself travels in the same file, under "ui".
-  const UI_KEYS = ['theme', 'utc', 'clock', 'autolisten', 'autonext', 'volume', 'boostDb', 'evenOut', 'statsDays', 'vdl2Level', 'collapsedFolders',
+  const UI_KEYS = ['theme', 'utc', 'clock', 'autolisten', 'autonext', 'playRate', 'volume', 'boostDb', 'evenOut', 'statsDays', 'vdl2Level', 'collapsedFolders',
     'msgFold', 'msgRange', 'msgSort', 'msgView'];
   function renderBackup() {
     let secrets = false;
@@ -822,12 +965,14 @@ export function settingsView(root, hash, scope = 'settings') {
   function renderAll() {
     if (scope === 'addons') {
       renderTranscription(); renderDigital();
-      if (!stopDecoders) stopDecoders = decodersCard(body('decoders'));
+      if (!stopDecoders) stopDecoders = decodersCard(body('decoders'), () => { if (settingsSearch.value.trim()) applyFilter(settingsSearch.value); });
       if (!stopNotify) stopNotify = notifyCard(body('notify'));
+      if (settingsSearch.value.trim()) applyFilter(settingsSearch.value);
       return;
     }
-    renderRecording(); renderAddonsSignpost(); renderStorage(); renderBackup(); renderConnect(); renderAccess();
-    renderLocation(); renderPresets(); renderAppearance(); paintUpdates(); loadUpdates(); renderReceiver(); renderAdvanced();
+    renderAppearance(); renderRecording(); renderStorage(); renderPresets(); renderLocation(); renderAddonsSignpost();
+    renderAccess(); renderConnect(); renderReceiver(); renderBackup(); paintUpdates(); loadUpdates(); renderAdvanced();
+    if (settingsSearch.value.trim()) applyFilter(settingsSearch.value);
   }
   renderAll();
   if (scope === 'settings') {
@@ -841,6 +986,7 @@ export function settingsView(root, hash, scope = 'settings') {
   const sub = (hash.match(/^#\/(?:settings|addons)\/(\w+)/) || [])[1];
   let stopFollowing = () => {};
   if (sub && cards[sub]) {
+    setActiveNav(sub, true);
     cards[sub].classList.add('spotlight');  // arrived from a link (e.g. a greyed-out modulation) - show where
     // Room below the last card, or it cannot be scrolled up to the top of the page.
     content.append(h('div', { 'aria-hidden': 'true', style: { minHeight: '70vh' } }));
@@ -856,5 +1002,5 @@ export function settingsView(root, hash, scope = 'settings') {
     const timeout = setTimeout(stop, 4000);
     stopFollowing = () => { clearTimeout(timeout); stop(); };
   }
-  return { destroy() { dead = true; timers.forEach(clearInterval); clearTimeout(digitalPoll); offs.forEach((f) => f()); if (stopDecoders) stopDecoders(); if (stopNotify) stopNotify(); stopFollowing(); } };
+  return { destroy() { dead = true; sectionObs.disconnect(); timers.forEach(clearInterval); clearTimeout(digitalPoll); offs.forEach((f) => f()); if (stopDecoders) stopDecoders(); if (stopNotify) stopNotify(); stopFollowing(); } };
 }
