@@ -221,6 +221,31 @@ class LibraryTest(_LibCase):
         self.lib.rescan()
         self.assertEqual(len(self.lib._recs), 3)
 
+    def test_content_min_duration_and_worst_sort(self) -> None:
+        from falconsdr.playback.models import QualityMetrics, TranscriptionResult
+        r1 = "2026-10-01/2026-10-01_12-00-00_130875.wav"
+        r2 = "2026-10-01/2026-10-01_12-01-00_130875.wav"
+        r3 = "2026-10-01/2026-10-01_12-02-00_130875.wav"
+        for rel in (r1, r2, r3):
+            _wav(self.root, rel)
+        self.lib.rescan()
+        # r1: clear speech, transcript, long (10s), high quality (85)
+        self.lib._recs[r1].quality = QualityMetrics(100.0, 2000.0, 30.0, 0.0, 85.0, 10.0, speech_prob=0.9)
+        self.lib._recs[r1].transcript = TranscriptionResult("hello tower", "en", "ok", "whisper", "whisper", "2026-10-01T12:00:00Z")
+        # r2: noise only, short (1.2s), very low quality (5), has note
+        self.lib._recs[r2].quality = QualityMetrics(500.0, 600.0, 8.0, 0.0, 5.0, 1.2, speech_prob=0.05)
+        self.lib._recs[r2].note = "interference"
+        # r3: medium speech, no transcript, 4.0s, quality 45
+        self.lib._recs[r3].quality = QualityMetrics(200.0, 1200.0, 20.0, 0.0, 45.0, 4.0, speech_prob=0.6)
+
+        self.assertEqual([i["id"] for i in self.lib.query(content="transcript")["items"]], [r1])
+        self.assertEqual(set(self.lib.ids(content="no_transcript")), {r2, r3})
+        self.assertEqual([i["id"] for i in self.lib.query(content="note")["items"]], [r2])
+        self.assertEqual(set(self.lib.ids(content="speech")), {r1, r3})
+        self.assertEqual([i["id"] for i in self.lib.query(content="noise")["items"]], [r2])
+        self.assertEqual(set(self.lib.ids(min_duration=3.0)), {r1, r3})
+        self.assertEqual([i["id"] for i in self.lib.query(sort="worst")["items"]], [r2, r3, r1])
+
     def test_a_folder_with_an_open_recording_is_read_again_next_time(self) -> None:
         c = _wav(self.root, "2026-10-03/2026-10-03_12-00-00_130875.wav")
         self.open = {c}

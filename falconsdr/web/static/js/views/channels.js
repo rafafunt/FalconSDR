@@ -487,6 +487,8 @@ export function channelsView(root) {
     return selectable(ch, tr);
   }
 
+  let memStatus = 'all';
+  let blStatus = 'all';
   function memory() {
     const tableHost = h('div');
     const summarySpan = h('span');
@@ -499,14 +501,19 @@ export function channelsView(root) {
       boxOf.clear();
       headBox = null;
       const q = query.trim().toLowerCase();
-      const match = (c) => !q || `${fmtChannel(c.freq_hz)} ${fmtExact(c.freq_hz)} ${c.name} ${c.modulation} ${c.folder}`.toLowerCase().includes(q);
+      const filtered = !!(q || memStatus !== 'all');
+      const match = (c) => {
+        if (memStatus === 'on' && !c.enabled) return false;
+        if (memStatus === 'off' && c.enabled) return false;
+        return !q || `${fmtChannel(c.freq_hz)} ${fmtExact(c.freq_hz)} ${c.name} ${c.modulation} ${c.folder}`.toLowerCase().includes(q);
+      };
       const channels = sorted('memory', S.settings.channels.filter(match));
       const groups = [['', channels.filter((c) => !c.folder)], ...folders().map((f) => [f, channels.filter((c) => c.folder === f)])];
       const rows = [];
       for (const [folder, list] of groups) {
         if (folder) {
-          if (q && !list.length) continue;
-          const isCollapsed = collapsed.has(folder) && !q;
+          if (filtered && !list.length) continue;
+          const isCollapsed = collapsed.has(folder) && !filtered;
           rows.push(h('tr.folder-row', {
             onclick: () => { isCollapsed ? collapsed.delete(folder) : collapsed.add(folder); localStorage.setItem('collapsedFolders', JSON.stringify([...collapsed])); drawTable(); },
           }, h('td', { colSpan: 7 }, h('div.row', icon('folder'), folder, h('span.faint.small', `${list.length}`), h('span.spacer'),
@@ -532,6 +539,8 @@ export function channelsView(root) {
     drawCurrentTable = drawTable;
 
     const search = h('input', { type: 'search', placeholder: t('Search frequency, name, folder…'), value: query, oninput: (e) => { query = e.target.value; drawTable(); } });
+    const statusSel = select([['all', t('All statuses')], ['on', t('Active only')], ['off', t('Disabled only')]], memStatus,
+      (v) => { memStatus = v; drawTable(); }, { style: { width: 'auto' }, 'aria-label': t('Status') });
     syncSummary();
     const isCustom = sortState.memory.key === 'custom';
     const toggleCustomOrder = () => {
@@ -547,6 +556,7 @@ export function channelsView(root) {
     return h('section.card',
       h('div.row.wrap',
         h('div.grow.search-grow', search),
+        statusSel,
         h('button', { class: isCustom ? 'on' : '', title: t('Drag rows or use the arrows to arrange channels in your own order. Scan priority is controlled by Weight.'), onclick: toggleCustomOrder }, t('Custom order')),
         h('button.primary', { onclick: () => editChannel(null) }, icon('plus'), t('Add channel')),
         h('button', { onclick: newFolder }, icon('folder'), t('New folder')),
@@ -755,14 +765,20 @@ export function channelsView(root) {
       boxOf.clear();
       headBox = null;
       const q = bq.trim().toLowerCase();
-      const match = (b) => !q || `${fmtChannel(b.freq_hz)} ${fmtExact(b.freq_hz)} ${b.label} ${b.date_added} ${b.folder || ''}`.toLowerCase().includes(q);
+      const filtered = !!(q || blStatus !== 'all');
+      const match = (b) => {
+        const isActive = b.enabled !== false;
+        if (blStatus === 'on' && !isActive) return false;
+        if (blStatus === 'off' && isActive) return false;
+        return !q || `${fmtChannel(b.freq_hz)} ${fmtExact(b.freq_hz)} ${b.label} ${b.date_added} ${b.folder || ''}`.toLowerCase().includes(q);
+      };
       const list = sorted('blacklist', S.settings.blacklist.filter(match));
       const groups = [['', list.filter((b) => !b.folder)], ...blacklistFolders().map((f) => [f, list.filter((b) => b.folder === f)])];
       const rows = [];
       for (const [folder, items] of groups) {
         if (folder) {
-          if (q && !items.length) continue;
-          const isCollapsed = blCollapsed.has(folder) && !q;
+          if (filtered && !items.length) continue;
+          const isCollapsed = blCollapsed.has(folder) && !filtered;
           rows.push(h('tr.folder-row', {
             onclick: () => {
               isCollapsed ? blCollapsed.delete(folder) : blCollapsed.add(folder);
@@ -799,6 +815,8 @@ export function channelsView(root) {
     drawCurrentTable = drawTable;
 
     const search = h('input', { type: 'search', placeholder: t('Search frequency, description, folder…'), value: bq, oninput: (e) => { bq = e.target.value; drawTable(); } });
+    const statusSel = select([['all', t('All statuses')], ['on', t('Active only')], ['off', t('Disabled only')]], blStatus,
+      (v) => { blStatus = v; drawTable(); }, { style: { width: 'auto' }, 'aria-label': t('Status') });
     const csvFile = h('input', {
       type: 'file', accept: '.csv,text/csv,text/plain', class: 'hidden', 'aria-label': t('Import CSV'),
       onchange: (e) => { const [f] = e.target.files; if (f) importBlacklistCsv(f); e.target.value = ''; },
@@ -808,6 +826,7 @@ export function channelsView(root) {
     return h('section.card',
       h('div.row.wrap',
         h('div.grow.search-grow', search),
+        statusSel,
         h('button.primary', { onclick: () => editBlacklist(null) }, icon('plus'), t('Add')),
         h('button', { onclick: newBlacklistFolder }, icon('folder'), t('New folder')),
         h('button.ghost', { onclick: () => csvFile.click(), title: t('Import blacklist entries from a CSV file') }, icon('upload'), t('Import CSV')),

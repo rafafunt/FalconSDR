@@ -653,12 +653,17 @@ def make_handler(app: App):
 
         # -- library --------------------------------------------------------
         def _filters(self, query: dict) -> dict:
+            content = str(_qs(query, "content", "") or "")
+            if content not in ("", "transcript", "no_transcript", "note", "speech", "noise"):
+                content = ""
             return {
                 "sel": [s for s in query.get("sel", []) if s],
                 "q": str(_qs(query, "q", "")),
                 "since": _opt_float(_qs(query, "since")),
                 "until": _opt_float(_qs(query, "until")),
                 "min_quality": float(_qs(query, "minq", 0) or 0),
+                "content": content,
+                "min_duration": max(0.0, float(_qs(query, "mindur", 0) or 0)),
             }
 
         def library(self, query: dict) -> None:

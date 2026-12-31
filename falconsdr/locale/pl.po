@@ -6151,3 +6151,42 @@ msgstr "Aktywny GTCRN AI — konfiguracja w Dodatkach"
 
 msgid "active"
 msgstr "aktywny"
+
+msgid "All content"
+msgstr "Cała zawartość"
+
+msgid "With transcript"
+msgstr "Z transkrypcją"
+
+msgid "Without transcript"
+msgstr "Bez transkrypcji"
+
+msgid "With note"
+msgstr "Z notatką"
+
+msgid "Speech only"
+msgstr "Tylko z mową"
+
+msgid "Noise only"
+msgstr "Tylko szum"
+
+msgid "Any length"
+msgstr "Dowolna długość"
+
+msgid "Lowest quality"
+msgstr "Najgorsza jakość"
+
+msgid "Content"
+msgstr "Zawartość"
+
+msgid "All statuses"
+msgstr "Wszystkie"
+
+msgid "Active only"
+msgstr "Tylko aktywne"
+
+msgid "Disabled only"
+msgstr "Tylko wyłączone"
+
+msgid "Status"
+msgstr "Status"

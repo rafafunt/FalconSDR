@@ -12,7 +12,8 @@ import { saveFrequencyDialog } from './bands.js';
 const PAGE = 100;
 const PLAY_RATES = [0.75, 1, 1.25, 1.5, 2];
 const VALID_RANGES = new Set(['all', '30m', '1h', 'today', '24h', '7d', '30d', 'day', 'custom']);
-const VALID_SORTS = new Set(['new', 'old', 'quality', 'long']);
+const VALID_SORTS = new Set(['new', 'old', 'quality', 'worst', 'long']);
+const VALID_CONTENT = new Set(['', 'transcript', 'no_transcript', 'note', 'speech', 'noise']);
 const isIsoDay = (s) => /^\d{4}-\d\d-\d\d$/.test(s || '');
 
 function readPlayRate() {
@@ -22,7 +23,7 @@ function readPlayRate() {
 
 // Kept across visits to the tab.
 const F = {
-  mode: 'frequencies', sel: [], q: '', range: 'all', from: '', to: '', day: '', minq: 0, sort: 'new', page: 1,
+  mode: 'frequencies', sel: [], q: '', range: 'all', from: '', to: '', day: '', minq: 0, content: '', mindur: 0, sort: 'new', page: 1,
   facetSort: 'count', facetQ: '', autoNext: localStorage.getItem('autonext') !== '0', playRate: readPlayRate(),
 };
 
@@ -83,6 +84,8 @@ function hashForFilters() {
     to: F.range === 'custom' ? F.to : '',
     day: F.range === 'day' ? F.day : '',
     minq: F.minq || '',
+    content: F.content || '',
+    mindur: F.mindur || '',
     sort: F.sort !== 'new' ? F.sort : '',
     page: F.page > 1 ? String(F.page) : '',
   });
@@ -101,9 +104,12 @@ function applyHashFilters(hash) {
   let range = p.get('range') || '';
   if (!VALID_RANGES.has(range)) range = day ? 'day' : (from || to) ? 'custom' : 'all';
   const minq = Math.max(0, Math.min(100, Math.round((+p.get('minq') || 0) / 5) * 5));
+  const rawContent = p.get('content') || '';
+  const content = VALID_CONTENT.has(rawContent) ? rawContent : '';
+  const mindur = [2, 5, 15].includes(+p.get('mindur')) ? +p.get('mindur') : 0;
   const sort = VALID_SORTS.has(p.get('sort')) ? p.get('sort') : 'new';
   const page = Math.max(1, parseInt(p.get('page') || '1', 10) || 1);
-  Object.assign(F, { sel, q, range, from, to, day, minq, sort, page });
+  Object.assign(F, { sel, q, range, from, to, day, minq, content, mindur, sort, page });
   if (sel.length === 1) {
     F.mode = sel[0].startsWith('band:') ? 'bands' : sel[0].startsWith('lang:') ? 'languages' : 'frequencies';
   }
@@ -124,7 +130,7 @@ function pageNumbers(cur, totalPages) {
 
 export function recordingsView(root, hash = location.hash) {
   const offs = [];
-  const resetFilters = () => Object.assign(F, { sel: [], q: '', range: 'all', from: '', to: '', day: '', minq: 0, sort: 'new', page: 1 });
+  const resetFilters = () => Object.assign(F, { sel: [], q: '', range: 'all', from: '', to: '', day: '', minq: 0, content: '', mindur: 0, sort: 'new', page: 1 });
   // #/recordings?play=<id>: a notification's "listen" link - this recording, at the top of an unfiltered list.
   const playId = (hash.match(/[?&]play=([^&]+)/) || [])[1];
   if (playId) {
@@ -134,7 +140,7 @@ export function recordingsView(root, hash = location.hash) {
     const preset = JSON.parse(sessionStorage.getItem('openRecordings') || 'null');  // from Statistics: the same scope and time, no older filters
     if (preset) {
       const { sel, from, day, to } = preset;
-      Object.assign(F, { sel: sel ? [sel] : [], q: '', minq: 0, page: 1, range: day ? 'day' : (from || to) ? 'custom' : 'all', day: day || '',
+      Object.assign(F, { sel: sel ? [sel] : [], q: '', minq: 0, content: '', mindur: 0, page: 1, range: day ? 'day' : (from || to) ? 'custom' : 'all', day: day || '',
         from: from ? `${from.slice(0, 10)}T${from.slice(11) || '00:00'}`.slice(0, 16) : '',
         to: to ? `${to.slice(0, 10)}T${to.slice(11) || '23:59'}`.slice(0, 16) : '' });
       F.mode = sel && sel.startsWith('band:') ? 'bands' : sel && sel.startsWith('lang:') ? 'languages' : 'frequencies';
@@ -228,11 +234,29 @@ export function recordingsView(root, hash = location.hash) {
     oneDay.classList.toggle('hidden', v !== 'day');
     onFilterChange(true);
   }, { 'aria-label': t('Time range') });
+  const CONTENT_OPTIONS = () => [
+    ['', t('All content')],
+    ['transcript', t('With transcript')],
+    ['no_transcript', t('Without transcript')],
+    ['note', t('With note')],
+    ['speech', t('Speech only')],
+    ['noise', t('Noise only')],
+  ];
+  const MINDUR_OPTIONS = () => [
+    ['0', t('Any length')],
+    ['2', '≥ 2 s'],
+    ['5', '≥ 5 s'],
+    ['15', '≥ 15 s'],
+  ];
+  const contentSel = select(CONTENT_OPTIONS(), F.content, (v) => { F.content = v; onFilterChange(true); }, { 'aria-label': t('Content') });
+  const minDurSel = select(MINDUR_OPTIONS(), String(F.mindur || 0), (v) => { F.mindur = +v || 0; onFilterChange(true); }, { 'aria-label': t('Length') });
   const minqSlider = slider({ name: t('Quality'), min: 0, max: 100, step: 5, value: F.minq, format: (v) => (+v ? `${v}+` : t('Any quality')), oninput: debounce((v) => { if (dead) return; F.minq = v; onFilterChange(false); }, 300) });
-  const sortSel = select([['new', t('Newest first')], ['old', t('Oldest first')], ['quality', t('Best quality')], ['long', t('Longest')]], F.sort, (v) => { F.sort = v; onFilterChange(false); }, { 'aria-label': t('Sort') });
+  const sortSel = select([['new', t('Newest first')], ['old', t('Oldest first')], ['quality', t('Best quality')], ['worst', t('Lowest quality')], ['long', t('Longest')]], F.sort, (v) => { F.sort = v; onFilterChange(false); }, { 'aria-label': t('Sort') });
   const toolbar = h('div.toolbar',
     h('div.search', icon('search'), search),
     rangeSel,
+    contentSel,
+    minDurSel,
     h('div.minq', minqSlider),
     sortSel);
   const activeFilters = h('div.row.wrap.active-filters.hidden');
@@ -272,13 +296,15 @@ export function recordingsView(root, hash = location.hash) {
   }
 
   function hasFilters() {
-    return !!(F.sel.length || F.q.trim() || F.range !== 'all' || F.minq > 0);
+    return !!(F.sel.length || F.q.trim() || F.range !== 'all' || F.minq > 0 || F.content || F.mindur > 0);
   }
 
   function clearAllFilters() {
-    Object.assign(F, { sel: [], q: '', range: 'all', from: '', to: '', day: '', minq: 0, page: 1 });
+    Object.assign(F, { sel: [], q: '', range: 'all', from: '', to: '', day: '', minq: 0, content: '', mindur: 0, page: 1 });
     search.value = '';
     rangeSel.value = 'all';
+    contentSel.value = '';
+    minDurSel.value = '0';
     fromIn.value = '';
     toIn.value = '';
     dayIn.value = '';
@@ -319,6 +345,13 @@ export function recordingsView(root, hash = location.hash) {
     if (F.minq > 0) {
       chips.push(chip(t('Quality {v}+', { v: F.minq }), () => { F.minq = 0; minqSlider.set(0); onFilterChange(false); }));
     }
+    if (F.content) {
+      const clabel = (CONTENT_OPTIONS().find(([v]) => v === F.content) || [0, F.content])[1];
+      chips.push(chip(clabel, () => { F.content = ''; contentSel.value = ''; onFilterChange(true); }));
+    }
+    if (F.mindur > 0) {
+      chips.push(chip(`≥ ${F.mindur} s`, () => { F.mindur = 0; minDurSel.value = '0'; onFilterChange(true); }));
+    }
     activeFilters.classList.toggle('hidden', !chips.length);
     if (chips.length) {
       mount(activeFilters, ...chips,
@@ -328,7 +361,7 @@ export function recordingsView(root, hash = location.hash) {
 
   // ---------------------------------------------------------- data
   function params(extra = {}) {
-    return { sel: F.sel, q: F.q, since: rangeSince(F.range), until: rangeUntil(F.range), minq: F.minq || '', ...extra };
+    return { sel: F.sel, q: F.q, since: rangeSince(F.range), until: rangeUntil(F.range), minq: F.minq || '', content: F.content || '', mindur: F.mindur || '', ...extra };
   }
 
   async function goToPage(p, openEdge = null) {

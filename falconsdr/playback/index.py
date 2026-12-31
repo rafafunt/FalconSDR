@@ -605,8 +605,24 @@ class Library:
         fav = "fav" in sel_list
         return bool(sel_list), bands, freqs_hz, langs, fav
 
+    @staticmethod
+    def _matches_content(rec: Recording, content: str) -> bool:
+        if not content:
+            return True
+        if content == "transcript":
+            return bool(rec.transcript and rec.transcript.text)
+        if content == "no_transcript":
+            return not (rec.transcript and rec.transcript.text)
+        if content == "note":
+            return bool(rec.note)
+        if content == "speech":
+            return rec.quality is not None and rec.quality.readable and rec.quality.speech_prob >= 0.35
+        if content == "noise":
+            return rec.quality is not None and rec.quality.readable and rec.quality.speech_prob < 0.35
+        return True
+
     def _select(self, sel: Iterable[str], q: str, since: Optional[float], until: Optional[float],
-                min_quality: float) -> list[tuple[str, Recording]]:
+                min_quality: float, content: str = "", min_duration: float = 0.0) -> list[tuple[str, Recording]]:
         has_sel, bands, freqs_hz, langs, fav = self._parse_sel(sel)
         q = q.strip().lower()
         names = self._freq_names() if q else {}
@@ -615,7 +631,7 @@ class Library:
         by_time, ts_arr, _, n = self._ensure_time_index()
         lo = bisect_left(ts_arr, since, 0, n) if since is not None else 0
         hi = bisect_right(ts_arr, until, lo, n) if until is not None else n
-        if not has_sel and not q and min_quality <= 0:
+        if not has_sel and not q and min_quality <= 0 and not content and min_duration <= 0:
             return by_time[lo:hi]
         out = []
         for i in stats.with_breaks(range(lo, hi)):
@@ -626,6 +642,10 @@ class Library:
                         or any(lo_b <= rec.freq_hz <= hi_b for lo_b, hi_b in bands)):
                     continue
             if min_quality > 0 and (rec.quality is None or rec.quality.quality_score < min_quality):
+                continue
+            if content and not self._matches_content(rec, content):
+                continue
+            if min_duration > 0 and (rec.quality is None or rec.quality.duration_sec < min_duration):
                 continue
             if q and not self._matches_query(rec, q, freq_cache, names, tokens):
                 continue
@@ -662,6 +682,8 @@ class Library:
     def _sort_rows(rows: list[tuple[str, Recording]], sort: str) -> None:
         if sort == "quality":
             rows.sort(key=lambda r: (r[1].quality.quality_score if r[1].quality else -1), reverse=True)
+        elif sort == "worst":
+            rows.sort(key=lambda r: (r[1].quality.quality_score if r[1].quality and r[1].quality.readable else 101.0, -r[1].ts))
         elif sort == "old":
             rows.sort(key=lambda r: r[1].ts)
         elif sort == "long":
@@ -670,7 +692,8 @@ class Library:
             rows.sort(key=lambda r: r[1].ts, reverse=True)
 
     def query(self, sel=(), q: str = "", since=None, until=None, min_quality: float = 0.0,
-              sort: str = "new", offset: int = 0, limit: int = 100) -> dict:
+              sort: str = "new", offset: int = 0, limit: int = 100,
+              content: str = "", min_duration: float = 0.0) -> dict:
         offset = max(0, offset)
         limit = max(0, limit)
         has_sel, bands, freqs_hz, langs, fav = self._parse_sel(sel)
@@ -679,9 +702,10 @@ class Library:
         lo = bisect_left(ts_arr, since, 0, n) if since is not None else 0
         hi = bisect_right(ts_arr, until, lo, n) if until is not None else n
         names = self._freq_names()
+        metric_sort = sort in ("quality", "worst", "long")
 
         # Fast path: unfiltered time-sorted queries need zero full scan and zero sort (O(limit)).
-        if not has_sel and not q_clean and min_quality <= 0 and sort not in ("quality", "long"):
+        if not has_sel and not q_clean and min_quality <= 0 and not content and min_duration <= 0 and not metric_sort:
             total = hi - lo
             total_bytes = all_bytes if (lo == 0 and hi == n) else sum(by_time[i][1].size for i in range(lo, hi))
             if sort == "old":
@@ -705,7 +729,7 @@ class Library:
         page: list[tuple[str, Recording]] = []
         end_offset = offset + limit
 
-        if sort not in ("quality", "long"):
+        if not metric_sort:
             # Already in timestamp order: scan in desired direction without sorting or allocating all matches.
             indices = range(lo, hi) if sort == "old" else range(hi - 1, lo - 1, -1)
             for i in stats.with_breaks(indices):
@@ -717,6 +741,10 @@ class Library:
                         continue
                 if min_quality > 0 and (rec.quality is None or rec.quality.quality_score < min_quality):
                     continue
+                if content and not self._matches_content(rec, content):
+                    continue
+                if min_duration > 0 and (rec.quality is None or rec.quality.duration_sec < min_duration):
+                    continue
                 if q_clean and not self._matches_query(rec, q_clean, freq_cache, names, tokens):
                     continue
                 if offset <= total < end_offset:
@@ -726,7 +754,6 @@ class Library:
         elif end_offset <= 2000:
             # Top-K min-heap avoids O(N log N) full sort of 140k items for quality/duration sorts.
             heap: list[tuple[float, int, str, Recording]] = []
-            by_quality = sort == "quality"
             for i in stats.with_breaks(range(lo, hi)):
                 rel, rec = by_time[i]
                 if has_sel:
@@ -736,12 +763,21 @@ class Library:
                         continue
                 if min_quality > 0 and (rec.quality is None or rec.quality.quality_score < min_quality):
                     continue
+                if content and not self._matches_content(rec, content):
+                    continue
+                if min_duration > 0 and (rec.quality is None or rec.quality.duration_sec < min_duration):
+                    continue
                 if q_clean and not self._matches_query(rec, q_clean, freq_cache, names, tokens):
                     continue
                 total += 1
                 total_bytes += rec.size
                 if end_offset > 0:
-                    score = (rec.quality.quality_score if rec.quality else -1.0) if by_quality else (rec.quality.duration_sec if rec.quality else 0.0)
+                    if sort == "quality":
+                        score = rec.quality.quality_score if rec.quality else -1.0
+                    elif sort == "worst":
+                        score = -(rec.quality.quality_score if rec.quality and rec.quality.readable else 101.0)
+                    else:
+                        score = rec.quality.duration_sec if rec.quality else 0.0
                     entry = (score, i, rel, rec)
                     if len(heap) < end_offset:
                         heapq.heappush(heap, entry)
@@ -750,7 +786,7 @@ class Library:
             heap.sort(key=lambda x: (x[0], x[1]), reverse=True)
             page = [(rel, rec) for _, _, rel, rec in heap[offset:end_offset]]
         else:
-            rows = self._select(sel, q, since, until, min_quality)
+            rows = self._select(sel, q, since, until, min_quality, content=content, min_duration=min_duration)
             self._sort_rows(rows, sort)
             total = len(rows)
             total_bytes = sum(r.size for _, r in rows)
@@ -770,9 +806,9 @@ class Library:
         return val
 
     def export_csv(self, sel=(), q: str = "", since=None, until=None, min_quality: float = 0.0,
-                   sort: str = "new", utc: bool = False) -> str:
+                   sort: str = "new", utc: bool = False, content: str = "", min_duration: float = 0.0) -> str:
         """Exports the filtered, sorted recording list as a UTF-8 CSV radio log."""
-        rows = self._select(sel, q, since, until, min_quality)
+        rows = self._select(sel, q, since, until, min_quality, content=content, min_duration=min_duration)
         self._sort_rows(rows, sort)
         names = self._freq_names()
         buf = io.StringIO()
@@ -797,8 +833,9 @@ class Library:
             ])
         return buf.getvalue()
 
-    def ids(self, sel=(), q: str = "", since=None, until=None, min_quality: float = 0.0) -> list[str]:
-        return [rel for rel, _ in self._select(sel, q, since, until, min_quality)]
+    def ids(self, sel=(), q: str = "", since=None, until=None, min_quality: float = 0.0,
+            content: str = "", min_duration: float = 0.0) -> list[str]:
+        return [rel for rel, _ in self._select(sel, q, since, until, min_quality, content=content, min_duration=min_duration)]
 
     def _facets_agg_add_locked(self, rec: Recording) -> None:
         agg = self._facets_agg
