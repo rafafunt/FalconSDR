@@ -3601,10 +3601,14 @@ class CacheKeyTest(_LibCase):
         self.lib.set_favorite([keep, gone], True)
         gone_key = self.lib.get(gone).key
         (self.root / gone).unlink()
+        st = (self.root / gone).parent.stat()
+        os.utime((self.root / gone).parent, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
         self.lib.rescan()
         self.assertNotIn(gone_key, self.lib.favorites._keys)
         keep_key = self.lib.get(keep).key
         (self.root / keep).unlink()  # a share that came back empty must not wipe the stars
+        st = (self.root / keep).parent.stat()
+        os.utime((self.root / keep).parent, ns=(st.st_atime_ns, st.st_mtime_ns + 2_000_000_000))
         self.lib.rescan()
         self.assertIn(keep_key, self.lib.favorites._keys)
 
