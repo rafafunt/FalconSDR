@@ -69,6 +69,9 @@ def can_install(addon_id: str) -> bool:
     if addon_id == "tetra_codec":
         from . import tetra_codec
         return tetra_codec.can_install()
+    if addon_id == "nr_mmse":
+        from . import nr
+        return nr.can_build_nr()
     if addon_id in ("vdl2", "wmbusmeters"):
         return sys.platform != "win32"
     return addon_id == "rtl_433" and _rtl433_asset() is not None
@@ -87,6 +90,9 @@ def state(addon_id: str) -> dict:
     if addon_id == "tetra":
         from . import tetra
         return tetra.install_state()
+    if addon_id == "nr_mmse":
+        from . import nr
+        return nr.install_state()
     with _lock:
         s = _states.get(addon_id) or {"running": False, "log": [], "error": "", "hint": ""}
         return {**s, "log": list(s["log"][-12:])}
@@ -103,6 +109,10 @@ def start(addon_id: str) -> None:
     if addon_id == "tetra":
         from . import tetra
         tetra.start_build()
+        return
+    if addon_id == "nr_mmse":
+        from . import nr
+        nr.start_build()
         return
     if not can_install(addon_id):
         raise RuntimeError(tr("FalconSDR cannot install this one on this computer: put the program in {folder} or set its path below.").format(folder=install_dir(addon_id)))
@@ -125,6 +135,10 @@ def uninstall(addon_id: str) -> None:
     if addon_id == "tetra":
         from . import tetra
         tetra.uninstall_tetra()
+        return
+    if addon_id == "nr_mmse":
+        from . import nr
+        nr.uninstall_nr()
         return
     with _lock:
         if _states.get(addon_id, {}).get("running"):

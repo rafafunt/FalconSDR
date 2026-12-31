@@ -2488,3 +2488,61 @@ class HamTest(unittest.TestCase):
         dec.close()
         dec.join(20)
         self.assertEqual(ended, [dec])
+
+
+class NrMmseAddonTest(unittest.TestCase):
+    """Rust MMSE-LSA noise reduction add-on: library loading, live switching, attenuation and manager integration."""
+
+    def tearDown(self) -> None:
+        from falconsdr.addons import nr
+        nr.sync_runtime(False)
+
+    def test_manager_catalog_and_options(self) -> None:
+        from falconsdr.addons import manager as mgr_mod, nr
+        from falconsdr.config import AppConfig
+        cfg = AppConfig()
+        mgr = mgr_mod.AddonManager(cfg)
+        status = {a["id"]: a for a in mgr.status()}
+        self.assertIn("nr_mmse", status)
+        a = status["nr_mmse"]
+        self.assertEqual(a["kind"], "audio")
+        self.assertFalse(mgr.can_run("nr_mmse"))
+        self.assertFalse(mgr.can_decode("nr_mmse"))
+        self.assertIsNone(mgr.claim(125_450_000))
+        self.assertEqual(a["options"], {"profile": "balanced", "notch": True, "declick": True})
+
+        with mock.patch.object(cfg, "save"):
+            mgr.configure("nr_mmse", {"enabled": True, "options": {"profile": "strong", "notch": False, "declick": True}})
+        self.assertIn("nr_mmse", cfg.addons.enabled)
+        self.assertEqual(cfg.addons.options["nr_mmse"], {"profile": "strong", "notch": False, "declick": True})
+        with self.assertRaises(ValueError):
+            mgr.configure("nr_mmse", {"options": {"profile": "invalid"}})
+        if nr.is_nr_installed():
+            self.assertEqual(nr.active_backend_name(), "nr_mmse")
+
+    def test_switchable_reducer_attenuates_noise_and_toggles_live(self) -> None:
+        from falconsdr.addons import nr
+        if not nr.is_nr_installed():
+            self.skipTest("nr-rs library not built")
+        rng = np.random.default_rng(42)
+        noise = rng.normal(0.0, 0.12, RATE * 2).astype(np.float32)
+
+        nr.sync_runtime(True, options={"profile": "balanced", "notch": True, "declick": True})
+        red = nr.make_noise_reducer(RATE)
+        self.addCleanup(red.close)
+        chunks = [red.process(noise[i:i + 375], strength=1.0) for i in range(0, noise.size, 375)]
+        out = np.concatenate(chunks)
+        self.assertGreater(out.size, RATE)
+        self.assertTrue(np.all(np.isfinite(out)))
+        in_rms = float(np.sqrt(np.mean(noise[RATE // 2:out.size] ** 2)))
+        out_rms = float(np.sqrt(np.mean(out[RATE // 2:] ** 2)))
+        # Expect > 10 dB stationary noise suppression
+        self.assertLess(out_rms, in_rms * 0.32, f"in_rms={in_rms:.4f} out_rms={out_rms:.4f}")
+        self.assertIsNotNone(red._rust)
+
+        # Toggle off live: switches cleanly back to built-in Python NoiseReducer
+        nr.sync_runtime(False)
+        out2 = red.process(noise[:1024], strength=0.75)
+        self.assertIsNone(red._rust)
+        self.assertIsNotNone(red._python)
+        self.assertTrue(np.all(np.isfinite(out2)))

@@ -354,7 +354,8 @@ export function decodersCard(box, onRender = null) {
     if (!a.installed) {
       if (!a.can_install) return null;
       return st.running ? h('span.chip.accent.live', h('span.dot'), t('Installing…'))
-        : h('button', { onclick: () => act('/api/addons/install', { id: a.id }) }, icon('download'), external ? t('Install') : t('Build decoder'));
+        : h('button', { onclick: () => act('/api/addons/install', { id: a.id }) }, icon('download'),
+          external ? t('Install') : a.kind === 'audio' ? t('Build add-on') : t('Build decoder'));
     }
     if (!external) {
       return toggle(a.enabled ? t('On') : t('Off'), a.enabled, (v) => {
@@ -386,9 +387,11 @@ export function decodersCard(box, onRender = null) {
   // One add-on: name, state, what it does and its switch; everything else is behind "Settings".
   function card(a) {
     const external = a.kind === 'external';
+    const audio = a.kind === 'audio';
     const status = [
       a.experimental ? h('span.chip.warn', t('experimental')) : null,
       a.waiting ? h('span.chip.warn', t('receiver disconnected - waiting')) : a.running ? h('span.chip.good.live', h('span.dot'), t('running')) : null,
+      audio && a.installed && a.enabled ? h('span.chip.good', t('active')) : null,
       !a.installed ? h('span.chip.bad', t('not installed')) : null,
     ];
     const top = [
@@ -399,6 +402,25 @@ export function decodersCard(box, onRender = null) {
     if (!a.installed) {
       top.push(h('p.faint.small', { style: { margin: 0 } }, t(a.install_hint)), ...installProblems(a));
       more.push(pathSetting(a));
+    } else if (audio) {
+      const o = a.options || {};
+      if (a.enabled) {
+        top.push(h('p.faint.small', { style: { margin: 0 } },
+          t('Replaces the built-in noise reduction for live audio and recordings. Adjust overall strength in Listen → Audio.')));
+      }
+      more.push(
+        setting(t('Profile'), t('Balanced preserves weak voices cleanly; Strong lowers the background floor further on very noisy channels.'),
+          select([['balanced', t('Balanced (recommended)')], ['strong', t('Strong')]], o.profile || 'balanced',
+            (v) => setOption(a, 'profile', v), { style: { width: 'auto' } })),
+        setting(t('Carrier auto-notch'), t('Automatically detects and suppresses persistent whistles, heterodynes and carrier hum.'),
+          toggle('', o.notch !== false, (v) => setOption(a, 'notch', v))),
+        setting(t('AM impulse de-clicker'), t('Suppresses short static pops and crackles before spectral filtering.'),
+          toggle('', o.declick !== false, (v) => setOption(a, 'declick', v))),
+        fold(`${a.id}-advanced`, t('Advanced'),
+          h('p.faint.small', { style: { margin: '6px 0' } }, t('Found: {path}', { path: a.program })),
+          pathSetting(a),
+          a.managed ? uninstall(a, t('Uninstall')) : null),
+      );
     } else if (external) {
       if (a.error) top.push(h('span', { style: { color: 'var(--red)' } }, a.error));
       if (a.running) more.push(h('p.faint.small', { style: { margin: 0 } }, t('Changes apply the next time it starts.')));
@@ -455,6 +477,7 @@ export function decodersCard(box, onRender = null) {
 
   // By what one wants to receive, not by how the decoder is built.
   const GROUPS = () => [
+    [t('Audio processing'), ['nr_mmse']],
     [t('Sensors and meters'), ['rtl_433', 'wmbusmeters']],
     [t('Amateur radio'), ['aprs', 'sstv', 'cw', 'rtty', 'psk']],
     [t('Aircraft'), ['acars', 'vdl2']],

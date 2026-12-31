@@ -6121,3 +6121,54 @@ msgstr "Pokaż starsze (+{n})"
 
 msgid "Show more (+{n})"
 msgstr "Pokaż więcej (+{n})"
+
+msgid "Audio processing"
+msgstr "Przetwarzanie dźwięku"
+
+msgid "Advanced noise reduction (MMSE-LSA)"
+msgstr "Zaawansowana redukcja szumów (MMSE-LSA)"
+
+msgid "Fast Rust radio noise reducer (Ephraim-Malah MMSE-LSA, speech-presence noise tracker, auto-notch and AM de-clicker). Replaces the built-in noise reduction for live audio and recordings when switched on."
+msgstr "Szybki radiowy odszumiacz w Ruście (Ephraim-Malah MMSE-LSA, detekcja obecności mowy SPP, automatyczny filtr notch i de-clicker AM). Po włączeniu zastępuje domyślną redukcję szumów w podsłuchu na żywo i w nagraniach."
+
+msgid "FalconSDR can compile the bundled Rust MMSE-LSA noise reducer locally (needs cargo/rustc, zero external dependencies)."
+msgstr "FalconSDR może skompilować wbudowany odszumiacz MMSE-LSA w Ruście lokalnie (wymaga cargo/rustc, brak zewnętrznych zależności)."
+
+msgid "Put {name} in {folder} or set its path below."
+msgstr "Umieść plik {name} w folderze {folder} albo podaj jego ścieżkę poniżej."
+
+msgid "Noise reducer source code (nr-rs/) is not present in this installation."
+msgstr "Kod źródłowy odszumiacza (nr-rs/) nie jest obecny w tej instalacji."
+
+msgid "Build add-on"
+msgstr "Skompiluj dodatek"
+
+msgid "Replaces the built-in noise reduction for live audio and recordings. Adjust overall strength in Listen → Audio."
+msgstr "Zastępuje wbudowaną redukcję szumów w podsłuchu na żywo i w nagraniach. Ogólną siłę ustawisz w Nasłuch → Dźwięk."
+
+msgid "Profile"
+msgstr "Profil"
+
+msgid "Balanced preserves weak voices cleanly; Strong lowers the background floor further on very noisy channels."
+msgstr "Zrównoważony najlepiej chroni słabe głosy; Mocny jeszcze głębiej wycisza tło na bardzo zaszumionych kanałach."
+
+msgid "Balanced (recommended)"
+msgstr "Zrównoważony (zalecany)"
+
+msgid "Strong"
+msgstr "Mocny"
+
+msgid "Carrier auto-notch"
+msgstr "Auto-notch nośnej"
+
+msgid "Automatically detects and suppresses persistent whistles, heterodynes and carrier hum."
+msgstr "Automatycznie wykrywa i tłumi stałe gwizdy, heterodyny i buczenie nośnej."
+
+msgid "AM impulse de-clicker"
+msgstr "De-clicker trzasków AM"
+
+msgid "Suppresses short static pops and crackles before spectral filtering."
+msgstr "Tłumi krótkie trzaski i zakłócenia impulsowe przed filtrowaniem widmowym."
+
+msgid "MMSE-LSA (Rust) active — configured in Add-ons"
+msgstr "Aktywny MMSE-LSA (Rust) — konfiguracja w Dodatkach"

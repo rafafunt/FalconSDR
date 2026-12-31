@@ -171,5 +171,5 @@ export async function confirmRecording() {
 export function addonsInUse() {
   const live = S.live;
   const scheduled = (S.settings.config.schedule.entries || []).some((e) => e.addon || (e.decoders && e.decoders.length));
-  return S.settings.config.addons.enabled.length > 0 || scheduled || !!(live && live.addon) || !!S.settings.capabilities.addon_messages;
+  return S.settings.config.addons.enabled.some((id) => id !== 'nr_mmse') || scheduled || !!(live && live.addon) || !!S.settings.capabilities.addon_messages;
 }

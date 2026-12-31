@@ -364,7 +364,7 @@ export function messagesView(root, hash = location.hash) {
   // Nothing received yet: say what this page is and where to switch the decoders on.
   function drawIntro() {
     const names = NAMES();
-    const on_ = cfg().addons.enabled.map((id) => names[id] || id);
+    const on_ = cfg().addons.enabled.filter((id) => names[id]).map((id) => names[id]);
     mount(intro,
       h('h2', { style: { margin: '0 0 6px' } }, t('What is this page?')),
       h('p', { style: { margin: '0 0 8px' } }, t('Whatever the add-on decoders read appears here: readings of weather stations, sensors and meters, text messages, positions and pictures.')),

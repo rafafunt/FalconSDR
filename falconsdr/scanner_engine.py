@@ -36,7 +36,7 @@ from .channelizer import (
 )
 from .config import AppConfig, CONFIG_DIR, RecordingConfig, VfoRangeConfig
 from . import digital_voice
-from .addons import tetra as tetra_addon
+from .addons import nr as nr_addon, tetra as tetra_addon
 from .dsp import Demodulator, NoiseReducer
 from .i18n import tr
 from . import schedule
@@ -350,7 +350,7 @@ class _MonitorTap:
         self.sample_rate = float(sample_rate)
         self.demod = Demodulator(self.sample_rate, AUDIO_RATE)
         # carrier_floor stays 0.0 so weak signals below the trigger level remain audible.
-        self.nr = NoiseReducer(AUDIO_RATE)
+        self.nr = nr_addon.make_noise_reducer(AUDIO_RATE)
         self.queues: list[queue.Queue] = []
 
 
@@ -2379,7 +2379,7 @@ class ScannerEngine(threading.Thread):
             return  # another dongle opened it between our check and now
         dev = self.config.device
         demod = Demodulator(self.sample_rate_hz, AUDIO_RATE)
-        noise_reducer = NoiseReducer(AUDIO_RATE)
+        noise_reducer = nr_addon.make_noise_reducer(AUDIO_RATE)
         recorder = Recorder(self.config.recording, AUDIO_RATE)
         name = self._channel_name_map.get(freq_hz) or self._channel_name_by_khz.get(round(freq_hz / 1000), "")
         modulation = self._channel_mod_map.get(freq_hz, Modulation.AM)
@@ -2455,6 +2455,7 @@ class ScannerEngine(threading.Thread):
             "linger_time_ms": self._effective_linger_time_ms(window, freq_hz),
             "noise_reduction_enabled": nr_enabled,
             "noise_reduction_strength": nr_strength,
+            "noise_reduction_engine": nr_addon.active_backend_name() if nr_enabled else "off",
             "opened_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
         }
 
@@ -2524,6 +2525,8 @@ class ScannerEngine(threading.Thread):
                 self._write_metadata(slot, finished_path, reason)
         if finished_path is not None:
             self._finish_recording(Path(finished_path))
+        if hasattr(slot.noise_reducer, "close"):
+            slot.noise_reducer.close()
         if reason == "linger":
             # Only a natural end earns a boost - not a Skip, Stop or lost device.
             self._register_recency_boost(slot.window)
