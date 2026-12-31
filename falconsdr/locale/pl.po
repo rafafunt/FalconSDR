@@ -6148,3 +6148,6 @@ msgstr "Wycina buczenie nośnej/CTCSS poniżej 300 Hz oraz syk powyżej 3,4 kHz 
 
 msgid "GTCRN AI active — configured in Add-ons"
 msgstr "Aktywny GTCRN AI — konfiguracja w Dodatkach"
+
+msgid "active"
+msgstr "aktywny"

@@ -62,10 +62,10 @@ export function listenView(root) {
   const freqEl = h('div.freq', '—');
   const nameEl = h('div.freq-name');
   const others = h('div.others');
-  const driverHint = h('div.row.wrap.hidden', { style: { gap: '8px', color: '#ff9f0a' } },
+  const driverHint = h('div.row.wrap.hidden', { style: { gap: '8px', color: 'var(--orange)' } },
     t('Is the dongle connected? On Windows it needs the WinUSB driver.'),
     h('button.small', { onclick: () => driverHelp() }, t('How to install it')));
-  const methodHint = h('div.row.wrap.hidden', { style: { gap: '8px', color: '#ff9f0a' } });
+  const methodHint = h('div.row.wrap.hidden', { style: { gap: '8px', color: 'var(--orange)' } });
   const meterFill = h('div.fill');
   const meterMark = h('div.mark');
   const levelText = h('span.mono');
@@ -113,17 +113,18 @@ export function listenView(root) {
   const rangeNotice = h('div.notice.hidden', { role: 'status' }, icon('ban'), h('span', { style: { flex: '1 1 260px' } }));
   const nothingNotice = h('div.notice.hidden', { role: 'status' }, icon('ban'), h('span', { style: { flex: '1 1 260px' } }));
   const hero = h('section.card.hero',
-    h('div.row', stateChip, h('span.spacer'), cycleText),
-    dongleRow,
-    h('div', freqEl, nameEl),
+    h('div.hero-display',
+      h('div.row', stateChip, h('span.spacer'), cycleText),
+      dongleRow,
+      h('div', freqEl, nameEl),
+      others,
+      h('div.col', { style: { gap: '4px' } },
+        h('div.meter', meterFill, meterMark),
+        h('div.meter-legend', h('span', '-100'), levelText, h('span', '0 dBFS')))),
     driverHint,
     methodHint,
     rangeNotice,
     nothingNotice,
-    others,
-    h('div.col', { style: { gap: '4px' } },
-      h('div.meter', meterFill, meterMark),
-      h('div.meter-legend', h('span', '-100'), levelText, h('span', '0 dBFS'))),
     h('div.controls', startBtn, h('div.row', listenBtn, h('div.volume', icon('volume'), volume)), skipBtn, blBtn, holdBtn, saveFreqBtn, recBtn),
     h('div.row.wrap', autoRec, h('span.spacer'), h('span.faint.small', t('Boost')), boost, iqBtn),
     h('div.faint.small.wide-only.kbd-hint', t('Keys: S skip · B blacklist · H hold · M listen')));
@@ -1085,8 +1086,16 @@ function spectrumPainter(canvas, axis, tip, { lookup, onClick, getTapFreq }) {
   canvas.addEventListener('pointerleave', onLeave);
   canvas.addEventListener('click', onCanvasClick);
 
-  function color(v) {  // 0..1 -> dark blue .. cyan .. yellow .. red
-    const stops = [[5, 9, 30], [20, 60, 140], [30, 170, 220], [250, 220, 70], [250, 70, 50]];
+  let lastDark = null;
+  function isDarkTheme() {
+    const th = document.documentElement.dataset.theme;
+    return th === 'dark' || (th !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+
+  function color(v, dark) {
+    const stops = dark
+      ? [[5, 9, 30], [20, 60, 140], [30, 170, 220], [250, 220, 70], [250, 70, 50]]
+      : [[236, 241, 248], [147, 197, 253], [29, 111, 216], [234, 112, 12], [215, 25, 32]];
     const x = Math.max(0, Math.min(0.999, v)) * (stops.length - 1);
     const i = Math.floor(x), f = x - i;
     return stops[i].map((c, k) => Math.round(c + (stops[i + 1][k] - c) * f));
@@ -1094,11 +1103,14 @@ function spectrumPainter(canvas, axis, tip, { lookup, onClick, getTapFreq }) {
 
   function draw(sp, redrawOnly = false) {
     const dpr = resize();
+    const dark = isDarkTheme();
+    if (lastDark !== null && lastDark !== dark) wctx.clearRect(0, 0, water.width, water.height);
+    lastDark = dark;
     const W = canvas.width, SH = SPEC_H * dpr;
-    ctx.fillStyle = '#050913';
+    ctx.fillStyle = dark ? '#050913' : '#f6f7fb';
     ctx.fillRect(0, 0, W, canvas.height);
     if (!sp || !sp.db.length) {
-      ctx.fillStyle = '#5f6b85';
+      ctx.fillStyle = dark ? '#5f6b85' : '#636366';
       ctx.font = `${12 * dpr}px system-ui`;
       ctx.fillText(t('No data - start the scanner'), 14 * dpr, 24 * dpr);
       axis.replaceChildren();
@@ -1114,7 +1126,7 @@ function spectrumPainter(canvas, axis, tip, { lookup, onClick, getTapFreq }) {
     hi += ((mx + 8) - hi) * 0.2;
     const y = (v) => SH - ((v - lo) / (hi - lo)) * SH;
     // grid
-    ctx.strokeStyle = 'rgba(120,140,180,.12)';
+    ctx.strokeStyle = dark ? 'rgba(120,140,180,.12)' : 'rgba(30,41,59,.09)';
     ctx.lineWidth = 1;
     for (let g = Math.ceil(lo / 10) * 10; g < hi; g += 10) { ctx.beginPath(); ctx.moveTo(0, y(g)); ctx.lineTo(W, y(g)); ctx.stroke(); }
     // clicked/monitored frequency guide behind the spectrum so narrow AM peaks stay unobstructed
@@ -1123,17 +1135,22 @@ function spectrumPainter(canvas, axis, tip, { lookup, onClick, getTapFreq }) {
       ? ((tapFreq - sp.f0) / (sp.f1 - sp.f0)) * W : null;
     if (tx !== null) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(52,211,153,.35)';
+      ctx.strokeStyle = dark ? 'rgba(52,211,153,.35)' : 'rgba(5,150,105,.45)';
       ctx.lineWidth = 1.2 * dpr;
       ctx.setLineDash([3 * dpr, 3 * dpr]);
       ctx.beginPath(); ctx.moveTo(tx, 0); ctx.lineTo(tx, SH); ctx.stroke();
       ctx.restore();
     }
     // spectrum fill + line
-    const accent = sp.custom ? '#c084fc' : '#38bdf8';
+    const accent = dark ? (sp.custom ? '#c084fc' : '#38bdf8') : (sp.custom ? '#7c3aed' : '#0066cc');
     const grad = ctx.createLinearGradient(0, 0, 0, SH);
-    grad.addColorStop(0, sp.custom ? 'rgba(192,132,252,.45)' : 'rgba(56,189,248,.45)');
-    grad.addColorStop(1, 'rgba(56,189,248,0)');
+    if (dark) {
+      grad.addColorStop(0, sp.custom ? 'rgba(192,132,252,.45)' : 'rgba(56,189,248,.45)');
+      grad.addColorStop(1, 'rgba(56,189,248,0)');
+    } else {
+      grad.addColorStop(0, sp.custom ? 'rgba(124,58,237,.22)' : 'rgba(0,102,204,.22)');
+      grad.addColorStop(1, 'rgba(0,102,204,.02)');
+    }
     ctx.beginPath();
     ctx.moveTo(0, SH);
     db.forEach((v, i) => ctx.lineTo((i / (db.length - 1)) * W, y(v)));
@@ -1147,8 +1164,8 @@ function spectrumPainter(canvas, axis, tip, { lookup, onClick, getTapFreq }) {
     ctx.stroke();
     // trigger
     ctx.setLineDash([6 * dpr, 4 * dpr]);
-    ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = 1.2 * dpr;
+    ctx.strokeStyle = dark ? '#fbbf24' : '#d97706';
+    ctx.lineWidth = 1.3 * dpr;
     ctx.beginPath(); ctx.moveTo(0, y(sp.trigger)); ctx.lineTo(W, y(sp.trigger)); ctx.stroke();
     ctx.setLineDash([]);
     // waterfall: shift down one row, paint the new one on top
@@ -1156,22 +1173,27 @@ function spectrumPainter(canvas, axis, tip, { lookup, onClick, getTapFreq }) {
       const row = wctx.createImageData(water.width, 1);
       for (let x = 0; x < water.width; x++) {
         const v = db[Math.floor((x / water.width) * db.length)];
-        const [r, g, b] = color((v - lo) / (hi - lo));
+        const [r, g, b] = color((v - lo) / (hi - lo), dark);
         row.data.set([r, g, b, 255], x * 4);
       }
       wctx.drawImage(water, 0, 1 * dpr);
       for (let k = 0; k < Math.max(1, Math.round(dpr)); k++) wctx.putImageData(row, 0, k);
     }
+    // In light mode, keep the unwritten lower waterfall area clean pale slate matching noise floor
+    if (!dark) {
+      ctx.fillStyle = '#ecf1f8';
+      ctx.fillRect(0, SH, W, canvas.height - SH);
+    }
     ctx.drawImage(water, 0, SH);
     // clicked/monitored frequency edge ticks + faint waterfall guide (signal curve stays clear above)
     if (tx !== null) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(52,211,153,.28)';
+      ctx.strokeStyle = dark ? 'rgba(52,211,153,.28)' : 'rgba(5,150,105,.38)';
       ctx.lineWidth = 1 * dpr;
       ctx.setLineDash([3 * dpr, 4 * dpr]);
       ctx.beginPath(); ctx.moveTo(tx, SH); ctx.lineTo(tx, canvas.height); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = '#34d399';
+      ctx.fillStyle = dark ? '#34d399' : '#059669';
       ctx.beginPath(); ctx.moveTo(tx - 4.5 * dpr, 0); ctx.lineTo(tx + 4.5 * dpr, 0); ctx.lineTo(tx, 6.5 * dpr); ctx.closePath(); ctx.fill();
       ctx.beginPath(); ctx.moveTo(tx - 4.5 * dpr, canvas.height); ctx.lineTo(tx + 4.5 * dpr, canvas.height); ctx.lineTo(tx, canvas.height - 6.5 * dpr); ctx.closePath(); ctx.fill();
       ctx.restore();
@@ -1179,7 +1201,7 @@ function spectrumPainter(canvas, axis, tip, { lookup, onClick, getTapFreq }) {
     // hover crosshair
     if (hoverFrac !== null) {
       const hx = hoverFrac * W;
-      ctx.strokeStyle = 'rgba(255,255,255,.55)';
+      ctx.strokeStyle = dark ? 'rgba(255,255,255,.55)' : 'rgba(29,29,31,.45)';
       ctx.lineWidth = 1 * dpr;
       ctx.beginPath(); ctx.moveTo(hx, 0); ctx.lineTo(hx, canvas.height); ctx.stroke();
     }
