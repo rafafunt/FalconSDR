@@ -9,6 +9,7 @@ import { gallery, livePanel, textExport, thumbnail } from './ham.js';
 
 export const NAMES = () => ({ acars: 'ACARS', aprs: 'APRS', tetra: 'TETRA', rtl_433: t('Sensors'), wmbusmeters: 'wM-Bus', vdl2: 'VDL2', sstv: 'SSTV', cw: 'CW', rtty: 'RTTY', psk: 'PSK' });
 const MAX_ROWS = 800;
+const RENDER_STEP = 100;
 const REPEAT_WINDOW_S = 180;
 const VALID_RANGES = new Set(['300', '3600', '86400', '0']);
 const VALID_SORTS = new Set(['new', 'old', 'count']);
@@ -260,7 +261,9 @@ export function messagesView(root, hash = location.hash) {
   let freq = '';
   let clearedAt = +prefS('msgClearedAt', '0');   // "Clear list" hides what came before, here only - nothing is deleted
   let freqSig = '';
+  let renderLimit = RENDER_STEP;
   const open = new Set();
+  const resetLimit = () => { renderLimit = RENDER_STEP; };
 
   // Restore URL filters (shareable links & browser Back/Forward support).
   const rawHash = hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '';
@@ -320,7 +323,7 @@ export function messagesView(root, hash = location.hash) {
   const activeBar = h('div.row.wrap.small.muted.msg-active');
   const levelRow = h('div.row.wrap');
   const hidden = h('div');
-  const debouncedSearch = debounce(() => { if (!alive) return; syncUrl(false); draw(); }, 150);
+  const debouncedSearch = debounce(() => { if (!alive) return; resetLimit(); syncUrl(false); draw(); }, 150);
   const search = h('input', {
     type: 'search', placeholder: t('Search…'), value: rawQuery,
     oninput: (e) => { rawQuery = e.target.value; query = rawQuery.trim().toLowerCase(); debouncedSearch(); },
@@ -333,15 +336,15 @@ export function messagesView(root, hash = location.hash) {
     },
   }, t('Pause'));
   const clearBtn = h('button.ghost', { title: t('Hides the messages received so far from this list. Nothing is deleted.'),
-    onclick: () => { clearedAt = Date.now(); setPrefS('msgClearedAt', String(clearedAt)); draw(); } }, t('Clear list'));
+    onclick: () => { clearedAt = Date.now(); setPrefS('msgClearedAt', String(clearedAt)); resetLimit(); draw(); } }, t('Clear list'));
   const rangeLabels = () => ({ '300': t('Last 5 minutes'), '3600': t('Last hour'), '86400': t('Last 24 hours'), '0': t('Everything') });
   const rangeSel = select([['300', t('Last 5 minutes')], ['3600', t('Last hour')], ['86400', t('Last 24 hours')], ['0', t('Everything')]], String(range),
-    (v) => { range = +v; setPrefS('msgRange', v); syncUrl(true); draw(); }, { style: { width: 'auto' }, 'aria-label': t('Time range') });
+    (v) => { range = +v; setPrefS('msgRange', v); resetLimit(); syncUrl(true); draw(); }, { style: { width: 'auto' }, 'aria-label': t('Time range') });
   const sortSel = select([['new', t('Newest first')], ['old', t('Oldest first')], ['count', t('Most messages first')]], sort,
-    (v) => { sort = v; setPrefS('msgSort', v); syncUrl(false); draw(); }, { style: { width: 'auto' }, 'aria-label': t('Sort') });
-  const viewSeg = seg([['items', t('Messages')], ['who', t('By sender')]], view, (v) => { view = v; setPrefS('msgView', v); syncUrl(true); draw(); });
+    (v) => { sort = v; setPrefS('msgSort', v); resetLimit(); syncUrl(false); draw(); }, { style: { width: 'auto' }, 'aria-label': t('Sort') });
+  const viewSeg = seg([['items', t('Messages')], ['who', t('By sender')]], view, (v) => { view = v; setPrefS('msgView', v); resetLimit(); syncUrl(true); draw(); });
   let freqSel = h('span');
-  const foldInput = h('input', { type: 'checkbox', checked: fold_, onchange: (e) => { fold_ = e.target.checked; setPref('msgFold', fold_); syncUrl(false); draw(); } });
+  const foldInput = h('input', { type: 'checkbox', checked: fold_, onchange: (e) => { fold_ = e.target.checked; setPref('msgFold', fold_); resetLimit(); syncUrl(false); draw(); } });
   const foldBox = h('label.switch.small', foldInput, h('span.label', t('Fold repeats')));
   const banner = h('div');
   const toolbar = h('div.row.wrap.msg-filters', { style: { gap: '10px' } }, rangeSel, sortSel, freqSel, foldBox, levelRow);
@@ -371,7 +374,7 @@ export function messagesView(root, hash = location.hash) {
       h('button.primary', { onclick: () => { location.hash = '#/addons'; } }, icon('addons'), on_.length ? t('Add-on settings') : t('Go to Add-ons and switch one on')));
   }
 
-  const pick = (who) => { rawQuery = who; query = who.trim().toLowerCase(); search.value = who; syncUrl(true); draw(); };
+  const pick = (who) => { rawQuery = who; query = who.trim().toLowerCase(); search.value = who; resetLimit(); syncUrl(true); draw(); };
 
   function clearFilters() {
     filter = '';
@@ -383,6 +386,7 @@ export function messagesView(root, hash = location.hash) {
     range = 3600;
     rangeSel.value = '3600';
     setPrefS('msgRange', '3600');
+    resetLimit();
     syncUrl(true);
     draw();
   }
@@ -421,7 +425,7 @@ export function messagesView(root, hash = location.hash) {
     const counts = {};
     for (const r of base) counts[r.addon] = (counts[r.addon] || 0) + 1;
     const ids = Object.keys(names).filter((id) => counts[id] || cfg().addons.enabled.includes(id) || filter === id);
-    mount(chips, ...['', ...ids].map((id) => h('button', { class: id === filter ? 'primary' : 'ghost', onclick: () => { filter = id; syncUrl(true); draw(); } },
+    mount(chips, ...['', ...ids].map((id) => h('button', { class: id === filter ? 'primary' : 'ghost', onclick: () => { filter = id; resetLimit(); syncUrl(true); draw(); } },
       id ? `${names[id]}${counts[id] ? ` · ${counts[id]}` : ''}` : t('All'))));
   }
 
@@ -432,7 +436,7 @@ export function messagesView(root, hash = location.hash) {
     if (sig !== freqSig) {
       freqSig = sig;
       const next = select([['', t('All frequencies')], ...freqs.map((f) => [String(f), fmtChannel(f)])], freq,
-        (v) => { freq = v; syncUrl(true); draw(); }, { style: { width: 'auto' }, 'aria-label': t('Frequency') });
+        (v) => { freq = v; resetLimit(); syncUrl(true); draw(); }, { style: { width: 'auto' }, 'aria-label': t('Frequency') });
       freqSel.replaceWith(next);
       freqSel = next;
     }
@@ -448,11 +452,11 @@ export function messagesView(root, hash = location.hash) {
   function drawActiveBar(base, shownLabel) {
     const names = NAMES();
     const pills = [];
-    if (filter) pills.push(h('button.chip.accent', { onclick: () => { filter = ''; syncUrl(true); draw(); } }, `${names[filter] || filter} ×`));
-    if (freq) pills.push(h('button.chip.accent', { onclick: () => { freq = ''; if (freqSel.tagName === 'SELECT') freqSel.value = ''; syncUrl(true); draw(); } }, `${fmtChannel(+freq)} MHz ×`));
-    if (query) pills.push(h('button.chip.accent', { onclick: () => { rawQuery = ''; query = ''; search.value = ''; syncUrl(true); draw(); } }, `“${rawQuery.trim()}” ×`));
+    if (filter) pills.push(h('button.chip.accent', { onclick: () => { filter = ''; resetLimit(); syncUrl(true); draw(); } }, `${names[filter] || filter} ×`));
+    if (freq) pills.push(h('button.chip.accent', { onclick: () => { freq = ''; if (freqSel.tagName === 'SELECT') freqSel.value = ''; resetLimit(); syncUrl(true); draw(); } }, `${fmtChannel(+freq)} MHz ×`));
+    if (query) pills.push(h('button.chip.accent', { onclick: () => { rawQuery = ''; query = ''; search.value = ''; resetLimit(); syncUrl(true); draw(); } }, `“${rawQuery.trim()}” ×`));
     if (range !== 3600) {
-      pills.push(h('button.chip.accent', { onclick: () => { range = 3600; rangeSel.value = '3600'; setPrefS('msgRange', '3600'); syncUrl(true); draw(); } }, `${rangeLabels()[String(range)] || ''} ×`));
+      pills.push(h('button.chip.accent', { onclick: () => { range = 3600; rangeSel.value = '3600'; setPrefS('msgRange', '3600'); resetLimit(); syncUrl(true); draw(); } }, `${rangeLabels()[String(range)] || ''} ×`));
     }
     const exportBtns = base.length ? [
       h('button.ghost.small', { onclick: () => exportCsv(base), title: t('Export filtered messages as CSV') }, icon('download'), t('Export CSV')),
@@ -522,8 +526,19 @@ export function messagesView(root, hash = location.hash) {
     return { el: h('div.sensor-grid', ...cards), devices: devices.size };
   }
 
+  function moreBar(shown, total, older = false) {
+    const left = total - shown;
+    if (left <= 0) return null;
+    const step = Math.min(RENDER_STEP, left);
+    return h('div.row.wrap', { style: { justifyContent: 'center', gap: '8px', padding: '12px 0 4px' } },
+      h('span.small.muted', t('Showing {shown} of {total}', { shown, total })),
+      h('button.ghost', { onclick: () => { renderLimit += RENDER_STEP; draw(); } },
+        older ? t('Show older (+{n})', { n: step }) : t('Show more (+{n})', { n: step })),
+      left > RENDER_STEP ? h('button.ghost', { onclick: () => { renderLimit = total; draw(); } }, t('Show all {n}', { n: total })) : null);
+  }
+
   // One row per sender: how many messages, the latest one, and the whole thread on a click.
-  function whoRows(events) {
+  function whoRows(events, limit) {
     const people = new Map();
     for (const e of events) {
       const who = whoOf(e) || NAMES()[e.addon];
@@ -532,7 +547,8 @@ export function messagesView(root, hash = location.hash) {
       people.set(who, g);
     }
     const order = { new: (a, b) => b.events[b.events.length - 1].ts - a.events[a.events.length - 1].ts, old: (a, b) => a.events[0].ts - b.events[0].ts, count: (a, b) => b.events.length - a.events.length };
-    const els = [...people.values()].sort(order[sort]).map((g) => {
+    const sorted = [...people.values()].sort(order[sort]).slice(0, MAX_ROWS);
+    const els = sorted.slice(0, limit).map((g) => {
       const last = g.events[g.events.length - 1];
       const said = body(last).slice(1).filter(Boolean);      // the last message, without the name that stands above it
       const id = `w${g.who}`;
@@ -546,7 +562,7 @@ export function messagesView(root, hash = location.hash) {
       h('div.row.muted.small.msg-last', ...(said.length ? said : [t('no text')])),
       open.has(id) ? h('div.col', { style: { gap: '2px', marginTop: '6px' }, onclick: (ev) => ev.stopPropagation() }, ...fold(g.events).slice(-30).reverse().map((x) => eventLine(x.last, x.count))) : null);
     });
-    return { els, senders: people.size };
+    return { els, senders: people.size, totalCapped: sorted.length };
   }
 
   function detailActions(e) {
@@ -588,9 +604,9 @@ export function messagesView(root, hash = location.hash) {
       return;
     }
     if (view === 'who') {
-      const { els, senders } = whoRows(base);
+      const { els, senders, totalCapped } = whoRows(base, renderLimit);
       drawActiveBar(base, t('{s} senders · {n} messages', { s: senders, n: base.length }));
-      mount(list, ...els);
+      mount(list, ...els, moreBar(els.length, totalCapped, sort === 'new'));
       return;
     }
     let groups = fold_ ? fold(base) : base.map((e) => ({ last: e, count: 1, times: [e.ts], ids: [e.id] }));
@@ -598,11 +614,12 @@ export function messagesView(root, hash = location.hash) {
     if (sort === 'count') groups = [...groups].sort((a, b) => b.count - a.count || b.last.ts - a.last.ts);
     else if (sort === 'new') groups = [...groups].sort((a, b) => b.last.id - a.last.id);      // a repeat brings its row back to the top
     groups = groups.slice(0, MAX_ROWS);
+    const visible = groups.slice(0, renderLimit);
     const label = fold_ && totalGroups !== base.length
       ? t('{g} groups · {n} messages', { g: totalGroups, n: base.length })
       : t('{n} messages', { n: base.length });
     drawActiveBar(base, label);
-    mount(list, ...groups.map((g) => {
+    mount(list, ...visible.map((g) => {
       const e = g.last;
       // Folded groups replace g.last with a new event id on each repeat; carry the open state forward so the expanded JSON stays open.
       const isOpen = g.ids.some((id) => open.has(id));
@@ -625,7 +642,7 @@ export function messagesView(root, hash = location.hash) {
       return h('div.msg', { class: isOpen ? 'open' : '', tabindex: 0, role: 'button', onclick: toggleOpen,
         onkeydown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggleOpen(); } } },
       eventLine(e, g.count, pick), detail);
-    }));
+    }), moreBar(visible.length, groups.length, sort === 'new'));
   }
 
   let pendingDraw = false;

@@ -6088,3 +6088,36 @@ msgstr "Filtruj dodatki…"
 
 msgid "No add-ons match that search."
 msgstr "Żaden dodatek nie pasuje do wyszukiwania."
+
+msgid "Pages"
+msgstr "Strony"
+
+msgid "Page {p} of {total}"
+msgstr "Str. {p} / {total}"
+
+msgid "Go to page"
+msgstr "Przejdź do strony"
+
+msgid "Page (1–{max})"
+msgstr "Strona (1–{max})"
+
+msgid "Go"
+msgstr "Przejdź"
+
+msgid "Newer recordings on page 1"
+msgstr "Nowsze nagrania na stronie 1"
+
+msgid "Expand player"
+msgstr "Rozwiń odtwarzacz"
+
+msgid "Collapse player"
+msgstr "Zwiń odtwarzacz"
+
+msgid "Showing {shown} of {total}"
+msgstr "Wyświetlono {shown} z {total}"
+
+msgid "Show older (+{n})"
+msgstr "Pokaż starsze (+{n})"
+
+msgid "Show more (+{n})"
+msgstr "Pokaż więcej (+{n})"

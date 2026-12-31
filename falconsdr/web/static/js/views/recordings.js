@@ -3,13 +3,13 @@
 // favorite/transcribe/delete one or many.
 import {
   LANGUAGE_NAMES, api, carrierHz, copyText, fmtChannel, confirmDialog, debounce, errorToast, fmtBytes, fmtDate, fmtDateShort, fmtDuration, fmtKhz, fmtTime,
-  h, icon, modal, mount, prefs, qs, qualityBadge, select, seg, slider, t, toast, toggle,
+  formDialog, h, icon, modal, mount, prefs, qs, qualityBadge, select, seg, slider, t, toast, toggle,
 } from '../core.js';
 import { liveAudio, makeLoudnessChain } from '../live-audio.js';
 import { S, cfg, on, patchConfig } from '../state.js';
 import { saveFrequencyDialog } from './bands.js';
 
-const PAGE = 120;
+const PAGE = 100;
 const PLAY_RATES = [0.75, 1, 1.25, 1.5, 2];
 const VALID_RANGES = new Set(['all', '30m', '1h', 'today', '24h', '7d', '30d', 'day', 'custom']);
 const VALID_SORTS = new Set(['new', 'old', 'quality', 'long']);
@@ -22,7 +22,7 @@ function readPlayRate() {
 
 // Kept across visits to the tab.
 const F = {
-  mode: 'frequencies', sel: [], q: '', range: 'all', from: '', to: '', day: '', minq: 0, sort: 'new',
+  mode: 'frequencies', sel: [], q: '', range: 'all', from: '', to: '', day: '', minq: 0, sort: 'new', page: 1,
   facetSort: 'count', facetQ: '', autoNext: localStorage.getItem('autonext') !== '0', playRate: readPlayRate(),
 };
 
@@ -84,6 +84,7 @@ function hashForFilters() {
     day: F.range === 'day' ? F.day : '',
     minq: F.minq || '',
     sort: F.sort !== 'new' ? F.sort : '',
+    page: F.page > 1 ? String(F.page) : '',
   });
 }
 
@@ -101,16 +102,29 @@ function applyHashFilters(hash) {
   if (!VALID_RANGES.has(range)) range = day ? 'day' : (from || to) ? 'custom' : 'all';
   const minq = Math.max(0, Math.min(100, Math.round((+p.get('minq') || 0) / 5) * 5));
   const sort = VALID_SORTS.has(p.get('sort')) ? p.get('sort') : 'new';
-  Object.assign(F, { sel, q, range, from, to, day, minq, sort });
+  const page = Math.max(1, parseInt(p.get('page') || '1', 10) || 1);
+  Object.assign(F, { sel, q, range, from, to, day, minq, sort, page });
   if (sel.length === 1) {
     F.mode = sel[0].startsWith('band:') ? 'bands' : sel[0].startsWith('lang:') ? 'languages' : 'frequencies';
   }
   return true;
 }
 
+function pageNumbers(cur, totalPages) {
+  if (totalPages <= 7) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const out = [1];
+  const lo = Math.max(2, cur - 1);
+  const hi = Math.min(totalPages - 1, cur + 1);
+  if (lo > 2) out.push('…');
+  for (let p = lo; p <= hi; p += 1) out.push(p);
+  if (hi < totalPages - 1) out.push('…');
+  out.push(totalPages);
+  return out;
+}
+
 export function recordingsView(root, hash = location.hash) {
   const offs = [];
-  const resetFilters = () => Object.assign(F, { sel: [], q: '', range: 'all', from: '', to: '', day: '', minq: 0, sort: 'new' });
+  const resetFilters = () => Object.assign(F, { sel: [], q: '', range: 'all', from: '', to: '', day: '', minq: 0, sort: 'new', page: 1 });
   // #/recordings?play=<id>: a notification's "listen" link - this recording, at the top of an unfiltered list.
   const playId = (hash.match(/[?&]play=([^&]+)/) || [])[1];
   if (playId) {
@@ -120,7 +134,7 @@ export function recordingsView(root, hash = location.hash) {
     const preset = JSON.parse(sessionStorage.getItem('openRecordings') || 'null');  // from Statistics: the same scope and time, no older filters
     if (preset) {
       const { sel, from, day, to } = preset;
-      Object.assign(F, { sel: sel ? [sel] : [], q: '', minq: 0, range: day ? 'day' : (from || to) ? 'custom' : 'all', day: day || '',
+      Object.assign(F, { sel: sel ? [sel] : [], q: '', minq: 0, page: 1, range: day ? 'day' : (from || to) ? 'custom' : 'all', day: day || '',
         from: from ? `${from.slice(0, 10)}T${from.slice(11) || '00:00'}`.slice(0, 16) : '',
         to: to ? `${to.slice(0, 10)}T${to.slice(11) || '23:59'}`.slice(0, 16) : '' });
       F.mode = sel && sel.startsWith('band:') ? 'bands' : sel && sel.startsWith('lang:') ? 'languages' : 'frequencies';
@@ -138,6 +152,7 @@ export function recordingsView(root, hash = location.hash) {
 
   let items = [], total = 0, paging = false, loadSeq = 0, current = null, selected = new Set(), facets = null, anchor = null, lastRes = null;
   let dead = false;
+  let playerExpanded = false;
   const audio = new Audio();
   audio.preload = 'metadata';
 
@@ -166,21 +181,21 @@ export function recordingsView(root, hash = location.hash) {
     },
   }, icon('filter'), t('Frequencies & bands'), facetToggleBadge);
 
-  const search = h('input', { type: 'search', placeholder: t('Search frequency, name, date, transcript or note…'), value: F.q, oninput: debounce((e) => { F.q = e.target.value; syncUrl(false); reload(); }, 300) });
-  const fromIn = h('input', { type: 'datetime-local', value: F.from, 'aria-label': t('From'), onchange: (e) => { F.from = e.target.value; syncUrl(true); reload(); } });
-  const toIn = h('input', { type: 'datetime-local', value: F.to, 'aria-label': t('To'), onchange: (e) => { F.to = e.target.value; syncUrl(true); reload(); } });
+  const onFilterChange = (push = false) => { F.page = 1; syncUrl(push); reload(); };
+  const search = h('input', { type: 'search', placeholder: t('Search frequency, name, date, transcript or note…'), value: F.q, oninput: debounce((e) => { if (dead) return; F.q = e.target.value; onFilterChange(false); }, 300) });
+  const fromIn = h('input', { type: 'datetime-local', value: F.from, 'aria-label': t('From'), onchange: (e) => { F.from = e.target.value; onFilterChange(true); } });
+  const toIn = h('input', { type: 'datetime-local', value: F.to, 'aria-label': t('To'), onchange: (e) => { F.to = e.target.value; onFilterChange(true); } });
   const customRange = h('div.row.wrap.small.range-custom', { class: F.range === 'custom' ? '' : 'hidden' },
     h('label.row', h('span.muted', t('From')), fromIn),
     h('label.row', h('span.muted', t('To')), toIn));
   // One day from a calendar, with arrows to its neighbours.
-  const dayIn = h('input', { type: 'date', value: F.day, 'aria-label': t('Day'), onchange: (e) => { F.day = e.target.value; syncUrl(true); reload(); } });
+  const dayIn = h('input', { type: 'date', value: F.day, 'aria-label': t('Day'), onchange: (e) => { F.day = e.target.value; onFilterChange(true); } });
   const moveDay = (by) => {
     const d = new Date(`${F.day || fmtLocalInput(new Date(), prefs.utc).slice(0, 10)}T12:00Z`);
     d.setUTCDate(d.getUTCDate() + by);
     F.day = d.toISOString().slice(0, 10);
     dayIn.value = F.day;
-    syncUrl(true);
-    reload();
+    onFilterChange(true);
   };
   const oneDay = h('div.row.wrap.small.range-custom', { class: F.range === 'day' ? '' : 'hidden' },
     h('button.ghost', { title: t('Previous day'), onclick: () => moveDay(-1) }, icon('prev')), dayIn,
@@ -211,11 +226,10 @@ export function recordingsView(root, hash = location.hash) {
     }
     customRange.classList.toggle('hidden', v !== 'custom');
     oneDay.classList.toggle('hidden', v !== 'day');
-    syncUrl(true);
-    reload();
+    onFilterChange(true);
   }, { 'aria-label': t('Time range') });
-  const minqSlider = slider({ name: t('Quality'), min: 0, max: 100, step: 5, value: F.minq, format: (v) => (+v ? `${v}+` : t('Any quality')), oninput: debounce((v) => { F.minq = v; syncUrl(false); reload(); }, 300) });
-  const sortSel = select([['new', t('Newest first')], ['old', t('Oldest first')], ['quality', t('Best quality')], ['long', t('Longest')]], F.sort, (v) => { F.sort = v; syncUrl(false); reload(); }, { 'aria-label': t('Sort') });
+  const minqSlider = slider({ name: t('Quality'), min: 0, max: 100, step: 5, value: F.minq, format: (v) => (+v ? `${v}+` : t('Any quality')), oninput: debounce((v) => { if (dead) return; F.minq = v; onFilterChange(false); }, 300) });
+  const sortSel = select([['new', t('Newest first')], ['old', t('Oldest first')], ['quality', t('Best quality')], ['long', t('Longest')]], F.sort, (v) => { F.sort = v; onFilterChange(false); }, { 'aria-label': t('Sort') });
   const toolbar = h('div.toolbar',
     h('div.search', icon('search'), search),
     rangeSel,
@@ -224,11 +238,12 @@ export function recordingsView(root, hash = location.hash) {
   const activeFilters = h('div.row.wrap.active-filters.hidden');
   const statusLine = h('div.row.wrap.small.muted');
   const recordingNow = h('div.row.wrap.small.hidden');
+  const freshNotice = h('div.row.wrap.fresh-notice.hidden');
   const bulk = h('div.bulk.hidden');
   const list = h('div.rec-list');
-  const more = h('div.empty.hidden', h('button', { onclick: () => load(false) }, t('Load more')));
+  const pager = h('nav.pager.hidden', { 'aria-label': t('Pages') });
   const player = h('div.player.hidden');
-  const main = h('section.card', toolbar, customRange, oneDay, activeFilters, statusLine, recordingNow, bulk, list, more, player);
+  const main = h('section.card', toolbar, customRange, oneDay, activeFilters, statusLine, recordingNow, freshNotice, bulk, list, pager, player);
 
   mount(root, h('div.page', h('div.page-head', h('h1', t('Recordings')), facetToggleBtn), h('div.library', aside, main)));
 
@@ -237,9 +252,6 @@ export function recordingsView(root, hash = location.hash) {
       .then((it) => { if (dead || !document.contains(list)) return; if (!list.querySelector(`.rec[data-id="${CSS.escape(it.id)}"]`)) list.prepend(row(it)); open(it); })
       .catch(() => toast(t('This recording is no longer in the library.')));
   }
-
-  const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting) && items.length < total && !paging) load(false); });
-  io.observe(more);
 
   // ---------------------------------------------------------- active filter chips
   function selLabel(key) {
@@ -264,7 +276,7 @@ export function recordingsView(root, hash = location.hash) {
   }
 
   function clearAllFilters() {
-    Object.assign(F, { sel: [], q: '', range: 'all', from: '', to: '', day: '', minq: 0 });
+    Object.assign(F, { sel: [], q: '', range: 'all', from: '', to: '', day: '', minq: 0, page: 1 });
     search.value = '';
     rangeSel.value = 'all';
     fromIn.value = '';
@@ -288,12 +300,11 @@ export function recordingsView(root, hash = location.hash) {
       chips.push(chip(selLabel(key), () => {
         F.sel = F.sel.filter((k) => k !== key);
         renderFacets();
-        syncUrl(true);
-        reload();
+        onFilterChange(true);
       }));
     }
     if (F.q.trim()) {
-      chips.push(chip(`“${F.q.trim()}”`, () => { F.q = ''; search.value = ''; syncUrl(false); reload(); }));
+      chips.push(chip(`“${F.q.trim()}”`, () => { F.q = ''; search.value = ''; onFilterChange(false); }));
     }
     if (F.range !== 'all') {
       const rlabel = F.range === 'day' && F.day ? F.day
@@ -302,11 +313,11 @@ export function recordingsView(root, hash = location.hash) {
       chips.push(chip(rlabel, () => {
         F.range = 'all'; rangeSel.value = 'all';
         customRange.classList.add('hidden'); oneDay.classList.add('hidden');
-        syncUrl(true); reload();
+        onFilterChange(true);
       }));
     }
     if (F.minq > 0) {
-      chips.push(chip(t('Quality {v}+', { v: F.minq }), () => { F.minq = 0; minqSlider.set(0); syncUrl(false); reload(); }));
+      chips.push(chip(t('Quality {v}+', { v: F.minq }), () => { F.minq = 0; minqSlider.set(0); onFilterChange(false); }));
     }
     activeFilters.classList.toggle('hidden', !chips.length);
     if (chips.length) {
@@ -320,38 +331,87 @@ export function recordingsView(root, hash = location.hash) {
     return { sel: F.sel, q: F.q, since: rangeSince(F.range), until: rangeUntil(F.range), minq: F.minq || '', ...extra };
   }
 
-  async function reload() {
+  async function goToPage(p, openEdge = null) {
+    const totalPages = Math.max(1, Math.ceil(total / PAGE));
+    const clamped = Math.max(1, Math.min(totalPages, Math.round(p)));
+    if (clamped === F.page && !openEdge) return;
+    F.page = clamped;
+    freshNotice.classList.add('hidden');
+    syncUrl(true);
+    await reload(true);
+    if (dead || !items.length) return;
+    if (openEdge === 'first') open(items[0]);
+    else if (openEdge === 'last') open(items[items.length - 1]);
+  }
+
+  function renderPager() {
+    const totalPages = Math.max(1, Math.ceil(total / PAGE));
+    pager.classList.toggle('hidden', totalPages <= 1);
+    if (totalPages <= 1) return;
+    const nums = pageNumbers(F.page, totalPages).map((n) => (n === '…'
+      ? h('span.pager-gap.muted', '…')
+      : h('button', {
+        class: n === F.page ? 'primary' : 'ghost',
+        'aria-current': n === F.page ? 'page' : null,
+        onclick: () => goToPage(n),
+      }, String(n))));
+    const jumpMobile = h('button.ghost.pager-jump.narrow-only', {
+      onclick: async () => {
+        const v = await formDialog(t('Go to page'), [
+          { key: 'page', label: t('Page (1–{max})', { max: totalPages.toLocaleString() }), type: 'number', value: F.page },
+        ], t('Go'));
+        if (v && v.page >= 1) goToPage(v.page);
+      },
+    }, t('Page {p} of {total}', { p: F.page.toLocaleString(), total: totalPages.toLocaleString() }));
+    mount(pager,
+      h('button.ghost', { disabled: F.page <= 1, onclick: () => goToPage(F.page - 1) }, icon('prev'), h('span.lbl', t('Previous'))),
+      h('div.pager-nums.wide-only', ...nums),
+      jumpMobile,
+      h('button.ghost', { disabled: F.page >= totalPages, onclick: () => goToPage(F.page + 1) }, h('span.lbl', t('Next')), icon('next')));
+  }
+
+  async function reload(scrollTop = false) {
     renderActiveFilters();
+    freshNotice.classList.add('hidden');
     anchor = null;
     selected.clear();
     renderBulk();
     if (!items.length && !lastRes) list.replaceChildren(h('div.empty', t('Loading…')));
     else list.classList.add('stale');
-    await load(true);
+    await load(scrollTop);
   }
 
-  async function load(first = false) {
-    if (!first && paging) return;
-    const seq = first ? ++loadSeq : loadSeq;
-    const offset = first ? 0 : items.length;
+  async function load(scrollTop = false) {
+    const seq = ++loadSeq;
+    const offset = (F.page - 1) * PAGE;
     paging = true;
     try {
       const res = await api.get('/api/library' + qs(params({ sort: F.sort, offset, limit: PAGE })));
       if (dead || seq !== loadSeq) return;
+      const totalPages = Math.max(1, Math.ceil(res.total / PAGE));
+      if (F.page > totalPages) {
+        F.page = totalPages;
+        syncUrl(false);
+        paging = false;
+        return load(scrollTop);
+      }
       list.classList.remove('stale');
-      if (first) { items = []; list.replaceChildren(); }
-      items.push(...res.items);
+      items = res.items;
       total = res.total;
-      res.items.forEach((it) => list.append(row(it)));
+      list.replaceChildren(...items.map((it) => row(it)));
       if (!items.length) {
         list.replaceChildren(h('div.empty', icon('library'),
           h('div', hasFilters() ? t('Nothing matches these filters.') : t('No recordings yet. They appear here as soon as a transmission ends.')),
           hasFilters() ? h('button.ghost', { onclick: clearAllFilters }, t('Clear filters')) : null));
       }
-      more.classList.toggle('hidden', items.length >= total);
       lastRes = res;
       renderStatus();
+      renderPager();
       renderBulk();
+      if (scrollTop) {
+        const scroller = root.closest('main');
+        if (scroller) scroller.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     } catch (e) {
       if (!dead && seq === loadSeq) { list.classList.remove('stale'); errorToast(e); }
     } finally {
@@ -394,8 +454,7 @@ export function recordingsView(root, hash = location.hash) {
         aside.classList.remove('open');
         facetToggleBtn.setAttribute('aria-expanded', 'false');
       }
-      syncUrl(true);
-      reload();
+      onFilterChange(true);
     };
     return h('div.facet', {
       class: active ? 'active' : '',
@@ -643,7 +702,8 @@ export function recordingsView(root, hash = location.hash) {
     const i = items.findIndex((x) => x.id === current.id);
     const next = items[i + dir];
     if (next) open(next);
-    else if (dir > 0 && items.length < total) load(false).then(() => { const n = items[i + 1]; if (n) open(n); });
+    else if (dir > 0 && F.page < Math.ceil(total / PAGE)) goToPage(F.page + 1, 'first');
+    else if (dir < 0 && F.page > 1) goToPage(F.page - 1, 'last');
   }
 
   function seekBy(deltaSec) {
@@ -675,13 +735,19 @@ export function recordingsView(root, hash = location.hash) {
     // playhead
     ctx.fillStyle = played;
     ctx.fillRect(Math.min(W - 2 * dpr, W * pos), 0, 2 * dpr, H);
-    timeText.textContent = `${fmtDuration(audio.currentTime)} / ${fmtDuration(audio.duration || current?.duration)}`;
+    const timeStr = `${fmtDuration(audio.currentTime)} / ${fmtDuration(audio.duration || current?.duration)}`;
+    timeText.textContent = timeStr;
+    miniTimeText.textContent = timeStr;
   }
+
+  const miniPlayBtn = h('button.primary.icon.player-mini-play.narrow-only', { title: t('Play or pause (Space)'), onclick: () => (audio.paused ? audio.play() : audio.pause()) });
+  const miniTimeText = h('span.mono.small.muted.player-mini-time.narrow-only');
 
   function renderPlayer() {
     const it = current;
     if (!it) return;
     player.classList.remove('hidden');
+    player.classList.toggle('compact', !playerExpanded);
     const tr = it.transcript;
     const loc = cfg().location;
     const when = new Date(it.time);
@@ -694,7 +760,8 @@ export function recordingsView(root, hash = location.hash) {
       localStorage.setItem('playRate', String(F.playRate));
       applyRate();
     }, { style: { width: 'auto' }, title: t('Playback speed'), 'aria-label': t('Playback speed') });
-    const textBox = h('div.transcript', { class: tr && tr.text ? '' : 'none' }, tr && tr.text ? tr.text : transcriptStatus(tr, it.queued));
+    const trText = tr && tr.text ? tr.text : transcriptStatus(tr, it.queued);
+    const textBox = h('div.transcript', { class: tr && tr.text ? '' : 'none' }, trText);
     const noteInput = h('input', {
       type: 'text',
       value: it.note || '',
@@ -703,51 +770,71 @@ export function recordingsView(root, hash = location.hash) {
       onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); saveNote(it, noteInput.value); } },
       onblur: () => { if (noteInput.value.trim() !== (it.note || '')) saveNote(it, noteInput.value); },
     });
+    const toggleExpand = () => {
+      playerExpanded = !playerExpanded;
+      player.classList.toggle('compact', !playerExpanded);
+      expandBtn.setAttribute('aria-expanded', String(playerExpanded));
+      expandBtn.title = playerExpanded ? t('Collapse player') : t('Expand player');
+      expandBtn.setAttribute('aria-label', expandBtn.title);
+      requestAnimationFrame(drawWave);
+    };
+    const expandBtn = h('button.icon.ghost.player-toggle.narrow-only', {
+      'aria-expanded': String(playerExpanded),
+      title: playerExpanded ? t('Collapse player') : t('Expand player'),
+      onclick: toggleExpand,
+    }, icon('chevron'));
     const shareUrl = `${location.origin}${location.pathname}#/recordings?play=${encodeURIComponent(it.id)}`;
     mount(player,
-      h('div.row.wrap',
-        h('div.grow',
-          h('div', h('b.mono', { style: { fontSize: '16px' } }, freqLabel(it)), it.name ? h('span.muted', ` · ${it.name}`) : null),
-          h('div.small.muted', `${fmtDate(it.time)} ${fmtTime(it.time)}${prefs.utc ? ' UTC' : ''}`, ' · ', fmtDuration(it.duration),
+      h('div.row.player-head',
+        miniPlayBtn,
+        h('div.grow.player-title', { onclick: () => { if (window.matchMedia('(max-width: 680px)').matches) toggleExpand(); } },
+          h('div.player-title-line', h('b.mono', { style: { fontSize: '16px' } }, freqLabel(it)), it.name ? h('span.muted', ` · ${it.name}`) : null),
+          h('div.small.muted.player-meta', `${fmtDate(it.time)} ${fmtTime(it.time)}${prefs.utc ? ' UTC' : ''}`, ' · ', fmtDuration(it.duration),
             it.snr !== null ? ` · SNR ${it.snr} dB` : '',
             it.clipping !== null && it.clipping >= 0.005 ? ` · ${t('clipped {pct}%', { pct: (it.clipping * 100).toFixed(1) })}` : '')),
-        qualityBadge(it.quality, it.speech),
-        h('button.icon.ghost', { title: t('Copy link to this recording'), onclick: () => copyText(shareUrl) }, icon('link')),
-        h('button.icon.star', { class: it.favorite ? 'on' : '', title: t('Favorite'), onclick: () => setFavorite([it.id], !it.favorite) }, icon('star')),
+        miniTimeText,
+        h('span.wide-only', qualityBadge(it.quality, it.speech)),
+        h('button.icon.ghost.wide-only', { title: t('Copy link to this recording'), onclick: () => copyText(shareUrl) }, icon('link')),
+        h('button.icon.star.wide-only', { class: it.favorite ? 'on' : '', title: t('Favorite'), onclick: () => setFavorite([it.id], !it.favorite) }, icon('star')),
+        expandBtn,
         h('button.icon.ghost', { title: t('Close'), onclick: closePlayer }, icon('x'))),
       waveBox,
-      h('div.row.wrap',
-        h('button.icon', { title: t('Previous (↑ / K)'), 'aria-label': t('Previous'), onclick: () => step(-1) }, icon('prev')),
-        playBtn,
-        h('button.icon', { title: t('Next (↓ / J)'), 'aria-label': t('Next'), onclick: () => step(1) }, icon('next')),
-        timeText,
-        rateSel,
-        h('span.spacer'),
-        h('span', { title: t('Plays quiet recordings louder and loud ones softer, so they all sound alike. The files are not changed.') }, toggle(t('Even out volume'), evenOut(), (v) => { localStorage.setItem('evenOut', v ? '1' : '0'); applyGain(current); })),
-        it.manual ? null : act(icon('plus'), t('Save frequency'), () => saveFrequency(it), t('Add this frequency to the Memory List')),
-        // Plain names, no logos: both are trademarks (Flightradar24 terms 10.3; ADS-B Exchange forbids using
-        // its icon without the wordmark). The name stays visible on phones too - two same icons would be indistinguishable.
-        ...(isAviation(it.freq_khz) ? [
-          site('Flightradar24', `https://www.flightradar24.com/${ymd}/${hm}/20x/${loc.home_lat},${loc.home_lon}/9`),
-          site('ADS-B Exchange', `https://globe.adsbexchange.com/?replay=${ymd}-${hm}&lat=${loc.home_lat}&lon=${loc.home_lon}&zoom=8.8`)] : []),
-        h('a.btn.ghost', { href: `/api/recording?id=${encodeURIComponent(it.id)}&download=1`, title: t('Download'), 'aria-label': t('Download') }, icon('download')),
-        h('button.icon.ghost.danger', { title: t('Delete'), 'aria-label': t('Delete'), onclick: () => remove([it.id]) }, icon('trash'))),
-      h('div.row.note-row',
-        h('span.small.muted', t('Note')),
-        h('div.grow', noteInput),
-        h('button.ghost', { onclick: () => saveNote(it, noteInput.value) }, t('Save'))),
-      h('div.col', { style: { gap: '8px' } },
-        h('div.row.wrap', h('h3', t('Transcript')),
-          tr && tr.language && ['ok', 'low_confidence'].includes(tr.status) ? h('span.chip', LANGUAGE_NAMES[tr.language] || tr.language) : null,
-          tr && tr.status === 'low_confidence' ? h('span.chip.warn', t('low confidence')) : null,
-          tr && tr.engine === 'manual' ? h('span.chip', t('edited')) : null,
+      tr && tr.text ? h('div.small.muted.player-mini-tr.narrow-only', { onclick: toggleExpand }, tr.text) : null,
+      h('div.col.player-extra', { style: { gap: '10px' } },
+        h('div.row.wrap',
+          h('button.icon', { title: t('Previous (↑ / K)'), 'aria-label': t('Previous'), onclick: () => step(-1) }, icon('prev')),
+          playBtn,
+          h('button.icon', { title: t('Next (↓ / J)'), 'aria-label': t('Next'), onclick: () => step(1) }, icon('next')),
+          timeText,
+          rateSel,
           h('span.spacer'),
-          tr && tr.text ? act(icon('copy'), t('Copy'), () => copyText(tr.text), t('Copy transcript')) : null,
-          act(icon('edit'), t('Edit'), () => editTranscript(it)),
-          langSel,
-          act(icon('refresh'), tr ? t('Re-transcribe') : t('Transcribe'), () => transcribe([it.id], langSel.value))),
-        textBox),
-      h('div.faint.small.wide-only.kbd-hint', t('Keys: Space play · ↑/↓ prev/next · ←/→ seek ±5 s · Del delete')));
+          h('span', { title: t('Plays quiet recordings louder and loud ones softer, so they all sound alike. The files are not changed.') }, toggle(t('Even out volume'), evenOut(), (v) => { localStorage.setItem('evenOut', v ? '1' : '0'); applyGain(current); })),
+          it.manual ? null : act(icon('plus'), t('Save frequency'), () => saveFrequency(it), t('Add this frequency to the Memory List')),
+          // Plain names, no logos: both are trademarks (Flightradar24 terms 10.3; ADS-B Exchange forbids using
+          // its icon without the wordmark). The name stays visible on phones too - two same icons would be indistinguishable.
+          ...(isAviation(it.freq_khz) ? [
+            site('Flightradar24', `https://www.flightradar24.com/${ymd}/${hm}/20x/${loc.home_lat},${loc.home_lon}/9`),
+            site('ADS-B Exchange', `https://globe.adsbexchange.com/?replay=${ymd}-${hm}&lat=${loc.home_lat}&lon=${loc.home_lon}&zoom=8.8`)] : []),
+          h('button.icon.ghost.narrow-only', { title: t('Copy link to this recording'), onclick: () => copyText(shareUrl) }, icon('link')),
+          h('button.icon.star.narrow-only', { class: it.favorite ? 'on' : '', title: t('Favorite'), onclick: () => setFavorite([it.id], !it.favorite) }, icon('star')),
+          h('a.btn.ghost', { href: `/api/recording?id=${encodeURIComponent(it.id)}&download=1`, title: t('Download'), 'aria-label': t('Download') }, icon('download')),
+          h('button.icon.ghost.danger', { title: t('Delete'), 'aria-label': t('Delete'), onclick: () => remove([it.id]) }, icon('trash'))),
+        h('div.row.note-row',
+          h('span.small.muted', t('Note')),
+          h('div.grow', noteInput),
+          h('button.ghost', { onclick: () => saveNote(it, noteInput.value) }, t('Save'))),
+        h('div.col', { style: { gap: '8px' } },
+          h('div.row.wrap', h('h3', t('Transcript')),
+            tr && tr.language && ['ok', 'low_confidence'].includes(tr.status) ? h('span.chip', LANGUAGE_NAMES[tr.language] || tr.language) : null,
+            tr && tr.status === 'low_confidence' ? h('span.chip.warn', t('low confidence')) : null,
+            tr && tr.engine === 'manual' ? h('span.chip', t('edited')) : null,
+            h('span.spacer'),
+            tr && tr.text ? act(icon('copy'), t('Copy'), () => copyText(tr.text), t('Copy transcript')) : null,
+            act(icon('edit'), t('Edit'), () => editTranscript(it)),
+            langSel,
+            act(icon('refresh'), tr ? t('Re-transcribe') : t('Transcribe'), () => transcribe([it.id], langSel.value))),
+          textBox),
+        h('div.faint.small.wide-only.kbd-hint', t('Keys: Space play · ↑/↓ prev/next · ←/→ seek ±5 s · Del delete'))));
     updatePlayButton();
     requestAnimationFrame(drawWave);
   }
@@ -772,7 +859,11 @@ export function recordingsView(root, hash = location.hash) {
     return h('button.ghost', { onclick, title: title || label, 'aria-label': label }, iconEl, h('span.lbl', label));
   }
 
-  function updatePlayButton() { mount(playBtn, icon(audio.paused ? 'play' : 'pause')); }
+  function updatePlayButton() {
+    const ic = audio.paused ? 'play' : 'pause';
+    mount(playBtn, icon(ic));
+    mount(miniPlayBtn, icon(ic));
+  }
 
   async function saveNote(it, value) {
     const clean = value.trim();
@@ -836,14 +927,20 @@ export function recordingsView(root, hash = location.hash) {
   };
   document.addEventListener('keydown', onKey);
 
-  // New recordings slide in at the top while the newest ones are shown -
-  // no reload, so scroll position, selection and the player stay put.
+  // New recordings slide in at the top while page 1 (newest) is shown; on later pages show a non-disruptive banner.
   const freshTimer = setInterval(async () => {
     if (F.sort !== 'new' || paging || !lastRes || document.hidden) return;
     const seq = loadSeq;
     try {
-      const res = await api.get('/api/library' + qs(params({ sort: 'new', limit: 40 })));
+      const res = await api.get('/api/library' + qs(params({ sort: 'new', offset: 0, limit: F.page === 1 ? 40 : 1 })));
       if (dead || seq !== loadSeq) return;
+      if (F.page > 1) {
+        if (res.total > total) {
+          freshNotice.classList.remove('hidden');
+          mount(freshNotice, h('button.ghost.small', { onclick: () => goToPage(1) }, icon('refresh'), t('Newer recordings on page 1')));
+        }
+        return;
+      }
       const known = new Map(items.map((x) => [x.id, x]));
       // Quality (seconds after closing) and transcripts (later) land on rows already shown.
       res.items.forEach((x) => {
@@ -862,7 +959,14 @@ export function recordingsView(root, hash = location.hash) {
       total = res.total;
       lastRes = { ...lastRes, total_bytes: res.total_bytes, pending: res.pending };
       [...fresh].reverse().forEach((x) => { const r = row(x); r.classList.add('fresh'); list.prepend(r); });
+      // Keep page 1 capped at PAGE rows so the DOM stays light.
+      while (items.length > PAGE) {
+        const dropped = items.pop();
+        const el = list.querySelector(`.rec[data-id="${CSS.escape(dropped.id)}"]`);
+        if (el) el.remove();
+      }
       renderStatus();
+      renderPager();
       loadFacets();
     } catch { /* offline */ }
   }, 4000);
@@ -888,7 +992,7 @@ export function recordingsView(root, hash = location.hash) {
       dead = true;
       // removeAttribute + load(): `audio.src = ''` would load the page itself
       audio.pause(); audio.removeAttribute('src'); audio.load();
-      io.disconnect(); clearInterval(freshTimer); setMediaActions(false);
+      clearInterval(freshTimer); setMediaActions(false);
       if (chain) chain.ctx.close().catch(() => {});
       document.removeEventListener('keydown', onKey); offs.forEach((f) => f());
     },
