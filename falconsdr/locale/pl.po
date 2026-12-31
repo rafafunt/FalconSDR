@@ -6190,3 +6190,12 @@ msgstr "Tylko wyłączone"
 
 msgid "Status"
 msgstr "Status"
+
+msgid "Decoded messages"
+msgstr "Zdekodowane wiadomości"
+
+msgid "Collapse"
+msgstr "Zwiń"
+
+msgid "Expand"
+msgstr "Rozwiń"

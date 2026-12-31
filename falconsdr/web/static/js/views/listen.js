@@ -4,7 +4,7 @@ import { NETWORK, isNetwork, groupDevices, groupOf, groupOfExtra, heldGroups, is
 import { airbandChannel, api, confirmDialog, errorToast, fmtChannel, fmtExact, fmtMHz, fmtTime, h, icon, modal, mount, select, seg, slider, t, toast, toggle } from '../core.js';
 import { BOOST_STEPS_DB, liveAudio } from '../live-audio.js';
 import { S, cfg, confirmRecording, loadSettings, on, patchConfig, setFastPolling } from '../state.js';
-import { NAMES, eventLine, fold, levelControl, passes } from './messages.js';
+import { NAMES, eventLine, fold, levelControl, passes, whoOf } from './messages.js';
 import { analog, askCustomRange, askSingleFrequency, bandEditor, bandRange, clearOverrides, hasOverrides, isDigitalMod, knownAntennas, modulationAt, presetBand, presetPicker, saveFrequencyDialog, supportsAntennaSwitch } from './bands.js';
 
 // Windows needs the WinUSB driver on the dongle (SDR++, SDR# and friends need the
@@ -52,6 +52,7 @@ function stateClass(live) {
 }
 
 export function listenView(root) {
+  let dead = false;
   setFastPolling(true);
   const offs = [];
   const page = h('div.page');
@@ -235,6 +236,113 @@ export function listenView(root) {
     if (id && !addonPoll) { addonLastId = 0; addonSeen = []; addonName = id; pollAddon(); addonPoll = setInterval(pollAddon, 2000); }
     if (!id && addonPoll) { clearInterval(addonPoll); addonPoll = null; }
     if (id) drawAddon();
+    drawLiveMsgs();
+  }
+
+  // ---------------------------------------------------------- compact live decoded messages (built-in decoders)
+  // Shows the latest 5 decoded messages from built-in scanner decoders (ACARS, APRS, TETRA, CW, RTTY, PSK, SSTV)
+  // directly below the Spectrum card while scanning. Completely hidden when idle or no decoder is enabled.
+  const BUILTIN_MSG_DECODERS = new Set(['acars', 'aprs', 'tetra', 'sstv', 'cw', 'rtty', 'psk']);
+  const LIVE_MSG_WINDOW_S = 3600;
+  let liveMsgTimer = null;
+  let liveMsgLastId = 0;
+  let liveMsgInitialDone = false;
+  let liveMsgEvents = [];
+  let liveMsgFlashId = 0;
+  let liveMsgCollapsed = (() => { try { return localStorage.getItem('listenMsgsCollapsed') === '1'; } catch { return false; } })();
+
+  const liveMsgCount = h('span.chip');
+  const liveMsgList = h('div.live-msgs-list');
+  const liveMsgToggle = h('button.icon.ghost.small.live-msgs-toggle', {
+    'aria-expanded': String(!liveMsgCollapsed),
+    title: t('Collapse'),
+    onclick: () => {
+      liveMsgCollapsed = !liveMsgCollapsed;
+      try { localStorage.setItem('listenMsgsCollapsed', liveMsgCollapsed ? '1' : '0'); } catch { /* private window */ }
+      drawLiveMsgs();
+    },
+  }, icon('chevron'));
+  const liveMsgsCard = h('section.card.live-msgs-card.hidden',
+    h('div.card-head.wrap',
+      h('h2', t('Decoded messages')),
+      liveMsgCount,
+      h('span.spacer'),
+      h('a.small', { href: '#/messages' }, t('Open Messages')),
+      liveMsgToggle),
+    liveMsgList);
+
+  const hasBuiltinDecoder = () => {
+    const en = (cfg().addons && cfg().addons.enabled) || [];
+    return en.some((id) => BUILTIN_MSG_DECODERS.has(id));
+  };
+  const isTickerWorthy = (e) => {
+    if (!BUILTIN_MSG_DECODERS.has(e.addon)) return false;
+    // Skip empty ACARS protocol pings/ACKs on the compact live ticker (all frames remain in Messages).
+    if (e.addon === 'acars' && !e.text && ['_?', 'Q0', '5V'].includes(e.label || '')) return false;
+    return true;
+  };
+
+  function drawLiveMsgs(animateNew = false) {
+    const paused = !!(S.live && S.live.addon) && !(S.live && S.live.running);
+    const since = Date.now() / 1000 - LIVE_MSG_WINDOW_S;
+    const recent = liveMsgEvents.filter((e) => e.ts >= since && isTickerWorthy(e));
+    const show = !paused && hasBuiltinDecoder() && recent.length > 0;
+    liveMsgsCard.classList.toggle('hidden', !show);
+    if (!show) return;
+    liveMsgsCard.classList.toggle('collapsed', liveMsgCollapsed);
+    liveMsgToggle.setAttribute('aria-expanded', String(!liveMsgCollapsed));
+    liveMsgToggle.title = liveMsgCollapsed ? t('Expand') : t('Collapse');
+    liveMsgCount.textContent = String(recent.length);
+    if (liveMsgCollapsed) {
+      liveMsgList.classList.add('hidden');
+      return;
+    }
+    liveMsgList.classList.remove('hidden');
+    const flashAfter = animateNew ? liveMsgFlashId : 0;
+    liveMsgFlashId = liveMsgLastId;
+    const groups = fold(recent).slice(-5).reverse();
+    mount(liveMsgList, ...groups.map((g) => {
+      const e = g.last;
+      const who = whoOf(e);
+      const target = who
+        ? `#/messages?addon=${encodeURIComponent(e.addon)}&q=${encodeURIComponent(who)}`
+        : `#/messages?addon=${encodeURIComponent(e.addon)}`;
+      const isFresh = flashAfter > 0 && e.id > flashAfter;
+      return h('a.live-msg-row', { href: target, class: isFresh ? 'fresh' : '' }, eventLine(e, g.count));
+    }));
+  }
+
+  async function pollLiveMsgs() {
+    if (dead || !hasBuiltinDecoder()) return;
+    try {
+      const r = await api.get(`/api/addons/events?since=${liveMsgLastId}`);
+      if (dead) return;
+      if (r.events && r.events.length) {
+        const prevMax = liveMsgLastId;
+        liveMsgLastId = r.events[r.events.length - 1].id;
+        liveMsgEvents = liveMsgEvents.concat(r.events.filter((e) => BUILTIN_MSG_DECODERS.has(e.addon))).slice(-300);
+        const animate = liveMsgInitialDone;
+        liveMsgFlashId = animate ? prevMax : liveMsgLastId;
+        liveMsgInitialDone = true;
+        drawLiveMsgs(animate);
+      } else if (!liveMsgInitialDone) {
+        liveMsgInitialDone = true;
+        drawLiveMsgs(false);
+      }
+    } catch { /* retry on next tick */ }
+  }
+
+  function syncLiveMsgsPolling() {
+    if (hasBuiltinDecoder()) {
+      if (!liveMsgTimer) {
+        pollLiveMsgs();
+        liveMsgTimer = setInterval(pollLiveMsgs, 2500);
+      }
+    } else if (liveMsgTimer) {
+      clearInterval(liveMsgTimer);
+      liveMsgTimer = null;
+      drawLiveMsgs();
+    }
   }
 
   // The tuner's centre or a spot on the waterfall is no channel: to the kHz, unless it is one somebody entered.
@@ -404,7 +512,7 @@ export function listenView(root) {
   const feedCard = h('section.card', h('div.card-head.wrap', h('h2', t('Activity')), feedSearch), feed);
 
   mount(page, h('div.page-head', h('h1', t('Listen'))), h('div.grid.listen',
-    h('div.col', { style: { gap: '16px' } }, addonPanel, hero, spectrumCard, bandsCard),
+    h('div.col', { style: { gap: '16px' } }, addonPanel, hero, spectrumCard, liveMsgsCard, bandsCard),
     h('div.col', { style: { gap: '16px' } }, quick, device, feedCard)));
 
   // ---------------------------------------------------------- behaviour
@@ -500,7 +608,8 @@ export function listenView(root) {
         specRecvBox.dataset.val = cur;
         mount(specRecvBox, select(opts, cur, (v) => {
           S.spectrumReceiver = v === 'auto' ? null : +v;
-          setFastPolling(true);
+          let dead = false;
+  setFastPolling(true);
         }, { style: { width: 'auto' }, 'aria-label': t('Waterfall receiver') }));
       }
     } else if (specRecvBox.childElementCount) {
@@ -1015,10 +1124,11 @@ export function listenView(root) {
   renderBands();
   renderAudio();
   renderLive();
-  offs.push(on('live', renderLive), on('audio', renderAudio), on('settings', () => { renderQuick(); renderDevice(); renderBands(); }));
+  syncLiveMsgsPolling();
+  offs.push(on('live', renderLive), on('audio', renderAudio), on('settings', () => { renderQuick(); renderDevice(); renderBands(); syncLiveMsgsPolling(); }));
   let lastSolo = S.live && S.live.solo_band;
   offs.push(on('live', (live) => { if (live.solo_band !== lastSolo) { lastSolo = live.solo_band; renderBands(); } }));
-  return { destroy() { offs.forEach((f) => f()); document.removeEventListener('keydown', onKey); setFastPolling(false); spectrum.destroy(); clearInterval(addonPoll); } };
+  return { destroy() { dead = true; offs.forEach((f) => f()); document.removeEventListener('keydown', onKey); setFastPolling(false); spectrum.destroy(); clearInterval(addonPoll); clearInterval(liveMsgTimer); } };
 }
 
 // Spectrum line + scrolling waterfall of the current capture window.
