@@ -1329,7 +1329,7 @@ class UpdatesTest(unittest.TestCase):
         popen.assert_called_once()
         cmd = popen.call_args.args[0]
         self.assertEqual(cmd, ["cmd.exe", "/d", "/c", "update.cmd"])
-        self.assertEqual(popen.call_args.kwargs["cwd"], str(upd_dir.resolve()))
+        self.assertEqual(Path(popen.call_args.kwargs["cwd"]).resolve(), upd_dir.resolve())
         self.assertNotIn('\\"', updates.subprocess.list2cmdline(cmd))
         bat_text = (upd_dir / "update.cmd").read_text(encoding="utf-8")
         self.assertIn("chcp 65001 >nul", bat_text)
