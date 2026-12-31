@@ -81,7 +81,16 @@ def addon_fixtures() -> dict:
         event = {"kind": "aprs", "source": source, "dest": dest, "path": path, "pid": 240, "raw": info.decode("latin-1")}
         event.update(aprs_mod.parse_aprs(dest, info))
         aprs_stations.append({"event": event, "summary": summarize(event)})
-    return {"status": AddonManager(AppConfig()).status(), "sensors": sensor_devices, "wmbus": wmbus_devices,
+    # Scrub host-specific binary paths and installer states so the build machine's filesystem never leaks to fixtures.json.
+    status = []
+    for s in AddonManager(AppConfig()).status():
+        clean = {**s, "program": "", "install_hint": "", "managed": False, "can_install": False, "install": None}
+        if "codec_install" in clean:
+            clean["codec_install"] = None
+            clean["codec_installed"] = False
+            clean["codec_path"] = ""
+        status.append(clean)
+    return {"status": status, "sensors": sensor_devices, "wmbus": wmbus_devices,
             "aprs": aprs_stations, "metrics": sensors.metrics()}
 
 

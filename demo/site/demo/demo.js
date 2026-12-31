@@ -1,7 +1,7 @@
 // Online demo around the unchanged app: starts the virtual receiver (/sw.js),
 // then boots the app with a "this is a demo" banner, a welcome dialog and
 // hints - Skip / Skip + blacklist light up when the scanner sits on a birdie.
-import { h, icon, lang, modal, mount, t } from '../js/core.js';
+import { applyTheme, h, icon, lang, modal, mount, prefs, t } from '../js/core.js';
 import { liveAudio } from '../js/live-audio.js';
 import { S, cfg, confirmRecording, emit, on, patchConfig } from '../js/state.js';
 
@@ -21,8 +21,9 @@ const TEXT = {
       'Press Start - the scanner stops only on transmissions. Hover the spectrum/waterfall to inspect frequencies or click any spot to listen right away.',
       'Stuck on a steady whistle? That is a birdie - the demo shows how to get rid of it.',
       'Try other bands (FM radio, marine, military…), a lower Trigger level, or the 10 MHz / SpyServer receiver in “SDR device”.',
-      'Turn on “Auto-record transmissions”, then explore Recordings (from–to range, notes, CSV export) and Statistics (custom date range, drill-down, CSV export).',
-      'Messages and Add-ons hold simulated ACARS, VDL2, APRS, rtl_433 sensors and wM-Bus meters - turn an add-on on or press Run for live messages and meter charts.',
+      'Turn on “Auto-record transmissions”, then explore Recordings (content, duration and worst-quality filters, pagination, notes, CSV export) and Statistics (custom date range, drill-down, CSV export).',
+      'Decoded ACARS and APRS messages appear live right below the spectrum on Listen; Messages shows formatted ACARS (routes, flight levels, maps), APRS weather, TETRA, CW/PSK, rtl_433 sensors and wM-Bus meters.',
+      'Add-ons also includes the GTCRN AI neural noise reduction toggle, plus a search bar and automatic warnings if a decoder frequency is blocked on the Blacklist.',
       'Schedule lets you plan bands, built-in decoders (APRS, ACARS, TETRA, SSTV, CW, RTTY, PSK) and external add-ons per time of day.',
       'Add-ons → Notifications: add a rule for speech on a frequency, record a few transmissions and see the notice with its transcript and a link to the recording.',
       'Settings → Receiver health shows how the receiver is doing; stop the scanner and try “Test the receiver”.',
@@ -57,8 +58,9 @@ const TEXT = {
       'Naciśnij Start - skaner zatrzymuje się tylko na transmisjach. Najedź na widmo/wodospad, żeby podejrzeć częstotliwość, albo kliknij, żeby jej posłuchać.',
       'Utknął na stałym gwizdzie? To birdie - demo pokaże, jak się go pozbyć.',
       'Wypróbuj inne pasma (radio FM, morskie, wojskowe…), niższy próg wyzwalania albo odbiornik 10 MHz / SpyServer w „Urządzenie SDR”.',
-      'Włącz „Automatycznie nagrywaj transmisje”, a potem sprawdź Nagrania (zakres od–do, notatki, eksport CSV) i Statystyki (własny zakres dat, eksport CSV).',
-      'Wiadomości i Dodatki mają symulowany ruch ACARS, VDL2, APRS, czujników rtl_433 i liczników wM-Bus - włącz dodatek lub naciśnij Uruchom, żeby zobaczyć wiadomości na żywo i wykresy zużycia.',
+      'Włącz „Automatycznie nagrywaj transmisje”, a potem sprawdź Nagrania (filtry zawartości, czasu trwania i najgorszej jakości, paginacja, notatki, eksport CSV) i Statystyki (własny zakres dat, eksport CSV).',
+      'Zdekodowane wiadomości ACARS i APRS pojawiają się na żywo pod widmem na stronie Nasłuch; w Wiadomościach widać sformatowane ACARS (trasy, poziomy lotu, mapy), pogodę APRS, TETRA, CW/PSK, czujniki rtl_433 i liczniki wM-Bus.',
+      'W Dodatkach znajdziesz także neuronową redukcję szumów GTCRN AI, wyszukiwarkę dodatków i ostrzeżenie, jeśli częstotliwość dodatku jest zablokowana na czarnej liście.',
       'Harmonogram pozwala planować pasma, wbudowane dekodery (APRS, ACARS, TETRA, SSTV, CW, RTTY, PSK) i zewnętrzne dodatki na wybrane godziny.',
       'Dodatki → Powiadomienia: dodaj regułę dla mowy na częstotliwości, nagraj kilka transmisji i zobacz powiadomienie z transkrypcją i linkiem do nagrania.',
       'Ustawienia → Stan odbiornika pokazują, jak radzi sobie odbiornik; zatrzymaj skaner i wypróbuj „Przetestuj odbiornik”.',
@@ -127,8 +129,8 @@ async function welcome(fromBanner = false) {
 
 // Skip / Skip + blacklist light up while the scanner sits on a birdie.
 function birdieHint(live) {
-  const skip = document.querySelector(`button[title="${t('Leave this frequency for now')}"]`);
-  const bl = document.querySelector(`button[title="${t('Leave it and never stop on it again (adds it to the blacklist)')}"]`);
+  const skip = document.querySelector(`button[title="${t('Leave this frequency for now (S)')}"]`);
+  const bl = document.querySelector(`button[title="${t('Leave it and never stop on it again (adds it to the blacklist) (B)')}"]`);
   const on = !!(live && live.running && live.demo_birdie && skip);
   [skip, bl].forEach((b) => b && b.classList.toggle('demo-pulse', on));
   let note = document.querySelector('.demo-hint');
@@ -212,10 +214,12 @@ async function inPage() {
     configurable: true,
     get() { return src.get.call(this); },
     set(v) {
+      if (this._demoUrl) { URL.revokeObjectURL(this._demoUrl); this._demoUrl = null; }
       if (typeof v !== 'string' || !v || !isApi(v)) { this._demo = null; src.set.call(this, v); return; }
       const job = (this._demo = { playing: false });
       blobUrl(v).then((u) => {
-        if (this._demo !== job) return;
+        if (this._demo !== job) { URL.revokeObjectURL(u); return; }
+        this._demoUrl = u;
         src.set.call(this, u);
         job.ready = true;
         if (job.playing) play.call(this).catch(() => {});
@@ -241,6 +245,8 @@ async function inPage() {
 }
 
 async function start() {
+  // Restore saved Light/Dark theme right away (demo/site/index.html cannot use inline scripts due to CSP).
+  applyTheme(prefs.theme);
   // The app sets the real language once it has loaded; the banner and this dialog come first.
   document.documentElement.lang = TEXT[guess] ? guess : 'en';
   renderBanner();
