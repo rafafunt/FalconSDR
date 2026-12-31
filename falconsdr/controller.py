@@ -614,12 +614,27 @@ class Controller:
                 self._known_antennas = items
 
     def _on_blacklisted(self, freq_hz: int) -> None:
-        entry = BlacklistEntry(
-            freq_hz=int(freq_hz), margin_hz=self.config.default_blacklist_margin_hz,
-            label="Auto-lockout (SKIP)", date_added=dt.date.today().isoformat(),
-        )
+        hz = int(freq_hz)
+        today = dt.date.today().isoformat()
         with self._lock:
-            updated = self.blacklist + [entry]
+            existing = next((i for i, b in enumerate(self.blacklist) if b.freq_hz == hz), None)
+            if existing is not None:
+                prev = self.blacklist[existing]
+                re_enabled = BlacklistEntry(
+                    freq_hz=prev.freq_hz,
+                    margin_hz=max(prev.margin_hz, self.config.default_blacklist_margin_hz),
+                    label=prev.label or "Auto-lockout (SKIP)",
+                    date_added=today,
+                    enabled=True,
+                    folder=prev.folder,
+                )
+                updated = [*self.blacklist[:existing], re_enabled, *self.blacklist[existing + 1:]]
+            else:
+                entry = BlacklistEntry(
+                    freq_hz=hz, margin_hz=self.config.default_blacklist_margin_hz,
+                    label="Auto-lockout (SKIP)", date_added=today,
+                )
+                updated = self.blacklist + [entry]
             self.blacklist = updated
         storage.save_blacklist(updated)
         with self._lock:

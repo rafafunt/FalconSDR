@@ -269,6 +269,7 @@ const loopClip = (src) => convLines(src.loop)[0];
 // ------------------------------------------------------------------ schedule (falconsdr/schedule.py)
 const minutes = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
 function isActive(e, d) {
+  if (e.enabled === false) return false;
   const start = minutes(e.start), end = minutes(e.end), t = d.getHours() * 60 + d.getMinutes(), day = (d.getDay() + 6) % 7;
   if (start === end) return e.days.includes(day);
   if (start < end) return e.days.includes(day) && start <= t && t < end;
@@ -299,7 +300,7 @@ function scheduleCheck(t) {
 }
 
 // ------------------------------------------------------------------ scanner
-const blacklisted = (f) => st.blacklist.some((b) => Math.abs(b.freq_hz - f) <= b.margin_hz);
+const blacklisted = (f) => st.blacklist.some((b) => b.enabled !== false && Math.abs(b.freq_hz - f) <= b.margin_hz);
 const opt = (band, key, global) => (band && band[key] !== null && band[key] !== undefined ? band[key] : global);
 
 function scanList() {
@@ -554,7 +555,18 @@ function skip(lockout) {
   T.ignored.add(slot.f);
   if (lockout) {
     const today = new Date();
-    st.blacklist = [...st.blacklist, { freq_hz: slot.f, margin_hz: st.config.default_blacklist_margin_hz, label: 'Auto-lockout (SKIP)', date_added: `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}` }];
+    const stamp = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+    const idx = st.blacklist.findIndex((b) => b.freq_hz === slot.f);
+    if (idx >= 0) {
+      const prev = st.blacklist[idx];
+      st.blacklist = [
+        ...st.blacklist.slice(0, idx),
+        { ...prev, enabled: true, margin_hz: Math.max(prev.margin_hz, st.config.default_blacklist_margin_hz), date_added: stamp },
+        ...st.blacklist.slice(idx + 1),
+      ];
+    } else {
+      st.blacklist = [...st.blacklist, { freq_hz: slot.f, margin_hz: st.config.default_blacklist_margin_hz, label: 'Auto-lockout (SKIP)', date_added: stamp, enabled: true, folder: '' }];
+    }
     for (const w of sim.windows) w.matches = w.matches.filter((m) => !blacklisted(m.ch.f));
     save();
   }
@@ -1959,7 +1971,10 @@ const ROUTES = {
   },
   'PUT /api/channels': async (req) => { st.channels = await body(req); if (sim.running) rebuild(false); save(); return { ok: true }; },
   'PUT /api/blacklist': async (req) => {
-    st.blacklist = (await body(req)).map((d) => ({ freq_hz: +d.freq_hz, margin_hz: +(d.margin_hz ?? 5000), label: String(d.label || ''), date_added: String(d.date_added || '') }));
+    st.blacklist = (await body(req)).map((d) => ({
+      freq_hz: +d.freq_hz, margin_hz: +(d.margin_hz ?? 5000), label: String(d.label || ''),
+      date_added: String(d.date_added || ''), enabled: d.enabled !== false, folder: String(d.folder || ''),
+    }));
     if (sim.running) rebuild(false);
     save();
     return { ok: true };

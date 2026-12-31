@@ -3,6 +3,7 @@
 import { carrierHz, confirmDialog, fmtChannel, fmtExact, formDialog, h, icon, modal, mount, select, tabs, t, toast, typedAs833 } from '../core.js';
 import { S, cfg, loadSettings, on, patchConfig, saveBlacklist, saveChannels } from '../state.js';
 import { autoModOptions, isDigitalMod, modLabel, modOptions, modulationAt } from './bands.js';
+import { csvCell, freqSelKey, parseBlacklistCsv, parseChannelsCsv } from './channels-csv.js';
 let tab = 'memory';
 
 const CH_OVERRIDES = [
@@ -33,6 +34,7 @@ const SORTS = {
     weight: { get: (c) => c.weight || 0, dir: -1 },
   } },
   blacklist: { storage: 'blacklistSort', cols: {
+    on: { get: (b) => (b.enabled !== false ? 1 : 0), dir: -1 },
     freq: { get: (b) => b.freq_hz, dir: 1 },
     margin: { get: (b) => b.margin_hz, dir: -1 },
     label: { get: (b) => (b.label === 'Auto-lockout (SKIP)' ? t('Skipped from the Listen page') : b.label || ''), text: true, dir: 1 },
@@ -71,7 +73,11 @@ export function channelsView(root) {
   let savedCollapsed = [];
   try { savedCollapsed = JSON.parse(localStorage.getItem('collapsedFolders') || '[]'); } catch { savedCollapsed = []; }
   const collapsed = new Set(Array.isArray(savedCollapsed) ? savedCollapsed : []);
+  let savedBlCollapsed = [];
+  try { savedBlCollapsed = JSON.parse(localStorage.getItem('collapsedBlacklistFolders') || '[]'); } catch { savedBlCollapsed = []; }
+  const blCollapsed = new Set(Array.isArray(savedBlCollapsed) ? savedBlCollapsed : []);
   let query = '';
+  let bq = '';
 
   // Row selection like Recordings: click, Ctrl/⌘+click, Shift+click; Delete
   // removes, Esc clears, Ctrl+A selects everything shown.
@@ -81,6 +87,7 @@ export function channelsView(root) {
   let anchor = null;
   let bulkBox = h('div.bulk.hidden');
   let headBox = null;
+  let drawCurrentTable = () => {};
   const shown = () => [...rowOf.keys()];
   function syncSel() {
     rowOf.forEach((tr, item) => tr.classList.toggle('selected', sel.has(item)));
@@ -122,7 +129,12 @@ export function channelsView(root) {
       h('button', { onclick: () => setEnabled(items, true) }, t('Scan')),
       h('button', { onclick: () => setEnabled(items, false) }, t("Don't scan")),
       select([['', t('Move to folder…')], ['__none__', t('(no folder)')], ...folders().map((f) => [f, f])], '', (v) => { if (v) moveTo(items, v === '__none__' ? '' : v); }, { style: { width: 'auto' }, 'aria-label': t('Move to folder…') }),
-    ] : [];
+    ] : [
+      h('button', { onclick: () => setBlacklistEnabled(items, true) }, t('Enable')),
+      h('button', { onclick: () => setBlacklistEnabled(items, false) }, t('Disable')),
+      h('button', { onclick: () => setBlacklistMarginBulk(items) }, t('Set margin…')),
+      select([['', t('Move to folder…')], ['__none__', t('(no folder)')], ...blacklistFolders().map((f) => [f, f])], '', (v) => { if (v) moveBlacklistTo(items, v === '__none__' ? '' : v); }, { style: { width: 'auto' }, 'aria-label': t('Move to folder…') }),
+    ];
     mount(bulkBox, h('div.row.wrap',
       h('b', t('{n} selected', { n: items.length.toLocaleString() })),
       items.length < all.length ? h('button.ghost', { onclick: () => { all.forEach((x) => sel.add(x)); syncSel(); } }, t('Select all {n}', { n: all.length.toLocaleString() })) : null,
@@ -138,6 +150,26 @@ export function channelsView(root) {
   async function moveTo(items, folder) {
     items.forEach((c) => { c.folder = folder; });
     await saveChannels(S.settings.channels);
+    render();
+  }
+  async function setBlacklistEnabled(items, on) {
+    items.forEach((b) => { b.enabled = on; });
+    await saveBlacklist(S.settings.blacklist);
+    render();
+  }
+  async function moveBlacklistTo(items, folder) {
+    items.forEach((b) => { b.folder = folder; });
+    await saveBlacklist(S.settings.blacklist);
+    render();
+  }
+  async function setBlacklistMarginBulk(items) {
+    const v = await formDialog(t('Set margin for selected'), [
+      { key: 'margin', label: t('Margin ± (kHz)'), type: 'number', value: cfg().default_blacklist_margin_hz / 1000 },
+    ], t('Apply'));
+    if (!v || !(v.margin >= 0)) return;
+    const hz = Math.round(Math.max(0, v.margin) * 1000);
+    items.forEach((b) => { b.margin_hz = hz; });
+    await saveBlacklist(S.settings.blacklist);
     render();
   }
   async function deleteAll() {
@@ -172,7 +204,13 @@ export function channelsView(root) {
         : t('Delete {n} selected channels?', { n: items.length });
       if (!(await confirmDialog(t('Delete channel'), msg, t('Delete'), true))) return;
       await saveChannels(S.settings.channels.filter((c) => !sel.has(c)));
-    } else await saveBlacklist(S.settings.blacklist.filter((b) => !sel.has(b)));
+    } else {
+      const msg = items.length === 1
+        ? t('Remove {f} MHz from the blacklist?', { f: fmtChannel(items[0].freq_hz) })
+        : t('Remove {n} selected entries from the blacklist?', { n: items.length });
+      if (!(await confirmDialog(t('Remove from blacklist'), msg, t('Delete'), true))) return;
+      await saveBlacklist(S.settings.blacklist.filter((b) => !sel.has(b)));
+    }
     sel.clear();
     render();
   }
@@ -185,32 +223,78 @@ export function channelsView(root) {
   };
   document.addEventListener('keydown', onKey);
 
-  function sortTh(name, key, label, title) {
+  function sortTh(name, key, label, title, cls = '') {
     const st = sortState[name], active = st.key === key;
     const flip = () => {
       sortState[name] = active ? { key, dir: -st.dir } : { key, dir: SORTS[name].cols[key].dir };
       try { localStorage.setItem(SORTS[name].storage, JSON.stringify(sortState[name])); } catch { /* not remembered, still sorted */ }
-      render();
+      if (name === 'memory') render();
+      else drawCurrentTable();
     };
-    return h('th', { 'aria-sort': active ? (st.dir === 1 ? 'ascending' : 'descending') : 'none' },
+    return h('th', { class: cls, 'aria-sort': active ? (st.dir === 1 ? 'ascending' : 'descending') : 'none' },
       h('button.sort', { class: active ? 'on' : '', title: title || t('Sort by {col}', { col: label }), onclick: flip },
         label, h('span.arrow', active ? (st.dir === 1 ? '▲' : '▼') : '↕')));
   }
 
   function render() {
-    rowOf.clear();
-    boxOf.clear();
-    headBox = null;
     bulkBox = h('div.bulk.hidden');
     renderTabs();
     mount(body, tab === 'memory' ? memory() : blacklist());
-    sel.forEach((x) => { if (!rowOf.has(x)) sel.delete(x); });  // gone, filtered out or folded away
-    syncSel();
   }
 
   // ---------------------------------------------------------- memory list
   function folders() {
     return [...new Set([...cfg().channel_folders, ...S.settings.channels.map((c) => c.folder).filter(Boolean)])].sort((a, b) => a.localeCompare(b));
+  }
+
+  function exportChannelsCsv() {
+    const channels = S.settings.channels;
+    if (!channels.length) { toast(t('No channels to export yet.')); return; }
+    const lines = ['freq_hz,name,modulation,enabled,folder,weight,ch833,overrides'];
+    for (const c of channels) {
+      const ov = {};
+      for (const k of CH_OVERRIDES) if (c[k] !== null && c[k] !== undefined) ov[k] = c[k];
+      lines.push([
+        c.freq_hz, c.name || '', c.modulation, c.enabled ? '1' : '0', c.folder || '',
+        c.weight || 0, c.ch833 ? '1' : '0', Object.keys(ov).length ? JSON.stringify(ov) : '',
+      ].map(csvCell).join(','));
+    }
+    const url = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' }));
+    h('a', { href: url, download: 'channels.csv' }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  async function importChannelsCsv(file) {
+    let parsed;
+    try {
+      parsed = parseChannelsCsv(await file.text(), { toCarrierHz: carrierHz, is833Name: typedAs833, defaultModForHz: modulationAt });
+    } catch { parsed = []; }
+    if (!parsed.length) {
+      toast(t('No channels found in this CSV file.'), 'bad');
+      return;
+    }
+    const existing = new Set(S.settings.channels.map((c) => c.freq_hz));
+    const unique = [];
+    const seen = new Set();
+    for (const ch of parsed) {
+      if (existing.has(ch.freq_hz) || seen.has(ch.freq_hz)) continue;
+      seen.add(ch.freq_hz);
+      unique.push(ch);
+    }
+    const skipped = parsed.length - unique.length;
+    if (!unique.length) {
+      toast(t('All {n} channels in this file are already in the list.', { n: parsed.length }));
+      return;
+    }
+    const msg = skipped
+      ? t('Import {n} new channels ({skip} duplicates already in the list will be skipped)?', { n: unique.length, skip: skipped })
+      : t('Import {n} new channels into the Memory List?', { n: unique.length });
+    if (!(await confirmDialog(t('Import channels'), msg, t('Import')))) return;
+    if (!(await saveChannels([...S.settings.channels, ...unique]))) return;
+    const newFolders = [...new Set(unique.map((c) => c.folder).filter((f) => f && !cfg().channel_folders.includes(f)))];
+    if (newFolders.length) patchConfig({ channel_folders: [...cfg().channel_folders, ...newFolders] });
+    toast(t('Added {n} channels', { n: unique.length }), 'good');
+    render();
   }
 
   async function editChannel(ch) {
@@ -351,7 +435,7 @@ export function channelsView(root) {
     if (a < 0 || b < 0) return;
     [all[a], all[b]] = [all[b], all[a]];
     await saveChannels(all);
-    render();
+    drawCurrentTable();
   }
 
   async function reorderChannel(src, dst) {
@@ -362,15 +446,17 @@ export function channelsView(root) {
     all.splice(from, 1);
     all.splice(all.indexOf(dst) + (from < to ? 1 : 0), 0, src);
     await saveChannels(all);
-    render();
+    drawCurrentTable();
   }
 
-  function channelRow(ch, idx, list) {
+  function channelRow(ch, idx, list, onToggle) {
     const save = () => saveChannels(S.settings.channels);
     const custom = sortState.memory.key === 'custom' && !query.trim();
+    const freqKey = freqSelKey(ch.freq_hz);
+    const mobileMeta = [modLabel(ch.modulation), ch.weight ? `W ${ch.weight}` : '', hasChannelOverrides(ch) ? t('custom') : ''].filter(Boolean).join(' · ');
     const tr = h('tr', {
       draggable: custom ? true : false,
-      ondblclick: (e) => { if (!e.target.closest('input, button, label')) editChannel(ch); },
+      ondblclick: (e) => { if (!e.target.closest('input, button, label, a')) editChannel(ch); },
       ondragstart: custom ? (e) => { dragChannel = ch; tr.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; } : null,
       ondragend: custom ? () => { dragChannel = null; tr.classList.remove('dragging'); body.querySelectorAll('.drag-over').forEach((x) => x.classList.remove('drag-over')); } : null,
       ondragover: custom ? (e) => { if (dragChannel && dragChannel !== ch && dragChannel.folder === ch.folder) { e.preventDefault(); tr.classList.add('drag-over'); } } : null,
@@ -378,16 +464,18 @@ export function channelsView(root) {
       ondrop: custom ? (e) => { e.preventDefault(); tr.classList.remove('drag-over'); reorderChannel(dragChannel, ch); } : null,
     },
       checkbox(ch),
-      h('td', h('label.switch', h('input', { type: 'checkbox', checked: ch.enabled, title: t('Scan this channel'), onchange: (e) => { ch.enabled = e.target.checked; save(); } }))),
-      h('td.mono', { title: `${fmtExact(ch.freq_hz)} MHz` }, fmtChannel(ch.freq_hz)),
+      h('td', h('label.switch', h('input', { type: 'checkbox', checked: ch.enabled, title: t('Scan this channel'), onchange: (e) => { ch.enabled = e.target.checked; if (onToggle) onToggle(); save(); } }))),
+      h('td.mono', { title: `${fmtExact(ch.freq_hz)} MHz` }, fmtChannel(ch.freq_hz), h('div.narrow-only.small.muted', mobileMeta)),
       h('td', ch.name || h('span.faint', t('(unnamed)'))),
-      h('td', h('div.row', { style: { gap: '6px', flexWrap: 'wrap' } },
+      h('td.wide-only', h('div.row', { style: { gap: '6px', flexWrap: 'wrap' } },
         h('span.chip', modLabel(ch.modulation)),
         hasChannelOverrides(ch) ? h('span.chip.accent', { title: overrideSummary(ch) }, t('custom')) : null)),
-      h('td', h('input', { type: 'number', min: 0, max: 20, step: 0.5, value: ch.weight, style: { width: '74px' }, title: t('Priority weight'), onchange: (e) => { ch.weight = +e.target.value || 0; save(); } })),
+      h('td.wide-only', h('input', { type: 'number', min: 0, max: 20, step: 0.5, value: ch.weight, style: { width: '74px' }, title: t('Priority weight'), onchange: (e) => { ch.weight = +e.target.value || 0; save(); } })),
       h('td', h('div.actions',
         custom ? h('button.icon.ghost', { title: t('Move up'), disabled: idx === 0, onclick: () => moveChannel(ch, -1, list) }, icon('up')) : null,
         custom ? h('button.icon.ghost', { title: t('Move down'), disabled: idx === list.length - 1, onclick: () => moveChannel(ch, 1, list) }, icon('down')) : null,
+        h('a.btn.icon.ghost.wide-only', { href: `#/recordings?sel=${encodeURIComponent(freqKey)}`, title: t('Open its recordings') }, icon('library')),
+        h('a.btn.icon.ghost.wide-only', { href: `#/stats?sel=${encodeURIComponent(freqKey)}`, title: t('Show statistics for this frequency') }, icon('stats')),
         h('button.icon.ghost', { title: t('Edit'), onclick: () => editChannel(ch) }, icon('edit')),
         h('button.icon.ghost', {
           title: t('Delete'), onclick: async () => {
@@ -400,91 +488,340 @@ export function channelsView(root) {
   }
 
   function memory() {
-    const q = query.trim().toLowerCase();
-    const match = (c) => !q || `${fmtChannel(c.freq_hz)} ${fmtExact(c.freq_hz)} ${c.name} ${c.modulation} ${c.folder}`.toLowerCase().includes(q);
-    const channels = sorted('memory', S.settings.channels.filter(match));
-    const groups = [['', channels.filter((c) => !c.folder)], ...folders().map((f) => [f, channels.filter((c) => c.folder === f)])];
-    const search = h('input', { type: 'search', placeholder: t('Search frequency, name, folder…'), value: query, oninput: (e) => { query = e.target.value; const pos = e.target.selectionStart; render(); const el = body.querySelector('input[type=search]'); el.focus(); el.setSelectionRange(pos, pos); } });
-    const rows = [];
-    for (const [folder, list] of groups) {
-      if (folder) {
-        if (q && !list.length) continue;
-        const isCollapsed = collapsed.has(folder) && !q;
-        rows.push(h('tr.folder-row', {
-          onclick: () => { isCollapsed ? collapsed.delete(folder) : collapsed.add(folder); localStorage.setItem('collapsedFolders', JSON.stringify([...collapsed])); render(); },
-        }, h('td', { colSpan: 6 }, h('div.row', icon('folder'), folder, h('span.faint.small', `${list.length}`))),
-        h('td', h('div.actions', { onclick: (e) => e.stopPropagation() },
-          h('button.icon.ghost', { title: t('Rename folder'), onclick: () => renameFolder(folder) }, icon('edit')),
-          h('button.icon.ghost', { title: t('Delete folder'), onclick: () => deleteFolder(folder) }, icon('trash'))))));
-        if (isCollapsed) continue;
+    const tableHost = h('div');
+    const summarySpan = h('span');
+    const syncSummary = () => {
+      const enabled = S.settings.channels.filter((c) => c.enabled).length;
+      summarySpan.textContent = t('{n} channels, {e} scanned', { n: S.settings.channels.length, e: enabled });
+    };
+    const drawTable = () => {
+      rowOf.clear();
+      boxOf.clear();
+      headBox = null;
+      const q = query.trim().toLowerCase();
+      const match = (c) => !q || `${fmtChannel(c.freq_hz)} ${fmtExact(c.freq_hz)} ${c.name} ${c.modulation} ${c.folder}`.toLowerCase().includes(q);
+      const channels = sorted('memory', S.settings.channels.filter(match));
+      const groups = [['', channels.filter((c) => !c.folder)], ...folders().map((f) => [f, channels.filter((c) => c.folder === f)])];
+      const rows = [];
+      for (const [folder, list] of groups) {
+        if (folder) {
+          if (q && !list.length) continue;
+          const isCollapsed = collapsed.has(folder) && !q;
+          rows.push(h('tr.folder-row', {
+            onclick: () => { isCollapsed ? collapsed.delete(folder) : collapsed.add(folder); localStorage.setItem('collapsedFolders', JSON.stringify([...collapsed])); drawTable(); },
+          }, h('td', { colSpan: 7 }, h('div.row', icon('folder'), folder, h('span.faint.small', `${list.length}`), h('span.spacer'),
+            h('div.actions', { onclick: (e) => e.stopPropagation() },
+              h('button.icon.ghost', { title: t('Rename folder'), onclick: () => renameFolder(folder) }, icon('edit')),
+              h('button.icon.ghost', { title: t('Delete folder'), onclick: () => deleteFolder(folder) }, icon('trash')))))));
+          if (isCollapsed) continue;
+        }
+        rows.push(...list.map((ch, idx) => channelRow(ch, idx, list, syncSummary)));
       }
-      rows.push(...list.map((ch, idx) => channelRow(ch, idx, list)));
-    }
-    const enabled = S.settings.channels.filter((c) => c.enabled).length;
+      if (!S.settings.channels.length) {
+        mount(tableHost, h('div.empty', icon('channels'), h('div', t('No saved channels yet. Add one, or save a frequency straight from a recording.'))));
+      } else if (!rows.length) {
+        mount(tableHost, h('div.empty', t('Nothing matches these filters.')));
+      } else {
+        mount(tableHost, h('div.table-wrap', h('table',
+          h('thead', h('tr', selectAllHead(), sortTh('memory', 'on', '✓', t('Sort by scanned / not scanned')), sortTh('memory', 'freq', t('MHz')), sortTh('memory', 'name', t('Name')), sortTh('memory', 'mod', t('Mode'), '', 'wide-only'), sortTh('memory', 'weight', t('Weight'), '', 'wide-only'), h('th', ''))),
+          h('tbody', rows))));
+      }
+      sel.forEach((x) => { if (!rowOf.has(x)) sel.delete(x); });
+      syncSel();
+    };
+    drawCurrentTable = drawTable;
+
+    const search = h('input', { type: 'search', placeholder: t('Search frequency, name, folder…'), value: query, oninput: (e) => { query = e.target.value; drawTable(); } });
+    syncSummary();
     const isCustom = sortState.memory.key === 'custom';
     const toggleCustomOrder = () => {
       sortState.memory = isCustom ? { key: 'freq', dir: 1 } : { key: 'custom', dir: 1 };
       try { localStorage.setItem(SORTS.memory.storage, JSON.stringify(sortState.memory)); } catch { /* ignore */ }
       render();
     };
+    const csvFile = h('input', {
+      type: 'file', accept: '.csv,text/csv,text/plain', class: 'hidden', 'aria-label': t('Import CSV'),
+      onchange: (e) => { const [f] = e.target.files; if (f) importChannelsCsv(f); e.target.value = ''; },
+    });
+    drawTable();
     return h('section.card',
       h('div.row.wrap',
-        h('div.grow', search),
+        h('div.grow.search-grow', search),
         h('button', { class: isCustom ? 'on' : '', title: t('Drag rows or use the arrows to arrange channels in your own order. Scan priority is controlled by Weight.'), onclick: toggleCustomOrder }, t('Custom order')),
         h('button.primary', { onclick: () => editChannel(null) }, icon('plus'), t('Add channel')),
         h('button', { onclick: newFolder }, icon('folder'), t('New folder')),
-        S.settings.channels.length ? h('button.ghost.danger', { onclick: deleteAll }, icon('trash'), t('Delete all')) : null),
+        h('button.ghost', { onclick: () => csvFile.click(), title: t('Import channels from a CSV file (FalconSDR or CHIRP)') }, icon('upload'), t('Import CSV')),
+        S.settings.channels.length ? h('button.ghost', { onclick: exportChannelsCsv, title: t('Export channels as CSV') }, icon('download'), t('Export CSV')) : null,
+        S.settings.channels.length ? h('button.ghost.danger', { onclick: deleteAll }, icon('trash'), t('Delete all')) : null,
+        csvFile),
       h('div.row.wrap.small.muted',
-        t('{n} channels, {e} scanned', { n: S.settings.channels.length, e: enabled }),
+        summarySpan,
         cfg().memory_list_enabled ? null : h('span.chip.warn', t('The Memory List is switched off on the Listen page')),
         h('span.spacer'),
         h('button.ghost.small', { onclick: () => loadCurated('military') }, t('Add Polish military frequencies')),
         h('button.ghost.small', { onclick: () => loadCurated('fire') }, t('Add Polish fire brigade frequencies'))),
       bulkBox,
-      S.settings.channels.length
-        ? h('div.table-wrap', h('table',
-          h('thead', h('tr', selectAllHead(), sortTh('memory', 'on', '✓', t('Sort by scanned / not scanned')), sortTh('memory', 'freq', t('MHz')), sortTh('memory', 'name', t('Name')), sortTh('memory', 'mod', t('Mode')), sortTh('memory', 'weight', t('Weight')), h('th', ''))),
-          h('tbody', rows)))
-        : h('div.empty', icon('channels'), h('div', t('No saved channels yet. Add one, or save a frequency straight from a recording.'))));
+      tableHost);
   }
 
   // ---------------------------------------------------------- blacklist
-  let bq = '';
-  async function addBlacklist() {
-    const v = await formDialog(t('Add to blacklist'), [
-      { key: 'freq', label: t('Frequency (MHz)'), type: 'number' },
-      { key: 'margin', label: t('Margin ± (kHz)'), type: 'number', value: (cfg().default_blacklist_margin_hz / 1000) },
-      { key: 'label', label: t('Description'), value: '' },
-    ], t('Add'));
-    if (!v || !(v.freq > 0)) return;
-    await saveBlacklist([...S.settings.blacklist, { freq_hz: carrierHz(v.freq), margin_hz: Math.round((v.margin || 0) * 1000), label: v.label.trim(), date_added: new Date().toISOString().slice(0, 10) }]);
+  function blacklistFolders() {
+    return [...new Set([...(cfg().blacklist_folders || []), ...S.settings.blacklist.map((b) => b.folder).filter(Boolean)])]
+      .sort((a, b) => a.localeCompare(b));
+  }
+
+  function exportBlacklistCsv() {
+    const entries = S.settings.blacklist;
+    if (!entries.length) { toast(t('No blacklist entries to export yet.')); return; }
+    const lines = ['freq_hz,margin_hz,label,date_added,enabled,folder'];
+    for (const b of entries) {
+      lines.push([
+        b.freq_hz, b.margin_hz, b.label || '', b.date_added || '', b.enabled !== false ? '1' : '0', b.folder || '',
+      ].map(csvCell).join(','));
+    }
+    const url = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' }));
+    h('a', { href: url, download: 'blacklist.csv' }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  async function importBlacklistCsv(file) {
+    let parsed;
+    try {
+      parsed = parseBlacklistCsv(await file.text(), { toCarrierHz: carrierHz, defaultMarginHz: cfg().default_blacklist_margin_hz });
+    } catch { parsed = []; }
+    if (!parsed.length) {
+      toast(t('No blacklist entries found in this CSV file.'), 'bad');
+      return;
+    }
+    const existing = new Set(S.settings.blacklist.map((b) => b.freq_hz));
+    const unique = [];
+    const seen = new Set();
+    for (const b of parsed) {
+      if (existing.has(b.freq_hz) || seen.has(b.freq_hz)) continue;
+      seen.add(b.freq_hz);
+      unique.push(b);
+    }
+    const skipped = parsed.length - unique.length;
+    if (!unique.length) {
+      toast(t('All {n} entries in this file are already in the blacklist.', { n: parsed.length }));
+      return;
+    }
+    const msg = skipped
+      ? t('Import {n} new entries ({skip} duplicates already in the blacklist will be skipped)?', { n: unique.length, skip: skipped })
+      : t('Import {n} new entries into the blacklist?', { n: unique.length });
+    if (!(await confirmDialog(t('Import blacklist'), msg, t('Import')))) return;
+    if (!(await saveBlacklist([...S.settings.blacklist, ...unique]))) return;
+    const curFolders = cfg().blacklist_folders || [];
+    const newFolders = [...new Set(unique.map((b) => b.folder).filter((f) => f && !curFolders.includes(f)))];
+    if (newFolders.length) patchConfig({ blacklist_folders: [...curFolders, ...newFolders] });
+    toast(t('Added {n} blacklist entries', { n: unique.length }), 'good');
     render();
   }
 
+  async function newBlacklistFolder() {
+    const v = await formDialog(t('New folder'), [{ key: 'name', label: t('Folder name') }], t('Create'));
+    const name = v && v.name.trim();
+    if (!name) return;
+    if (blacklistFolders().includes(name)) { toast(t('Folder “{name}” already exists.', { name }), 'bad'); return; }
+    patchConfig({ blacklist_folders: [...(cfg().blacklist_folders || []), name] });
+    render();
+  }
+
+  async function renameBlacklistFolder(old) {
+    const v = await formDialog(t('Rename folder'), [{ key: 'name', label: t('Folder name'), value: old }], t('Rename'));
+    const name = v && v.name.trim();
+    if (!name || name === old) return;
+    if (blacklistFolders().includes(name)) { toast(t('Folder “{name}” already exists.', { name }), 'bad'); return; }
+    S.settings.blacklist.forEach((b) => { if (b.folder === old) b.folder = name; });
+    patchConfig({ blacklist_folders: (cfg().blacklist_folders || []).map((f) => (f === old ? name : f)) });
+    await saveBlacklist(S.settings.blacklist);
+    render();
+  }
+
+  async function deleteBlacklistFolder(name) {
+    const inside = S.settings.blacklist.filter((b) => b.folder === name);
+    const ok = await confirmDialog(
+      t('Delete folder'),
+      inside.length ? t('Delete “{name}” and its {n} blacklist entries?', { name, n: inside.length }) : t('Delete the empty folder “{name}”?', { name }),
+      t('Delete'), true,
+    );
+    if (!ok) return;
+    patchConfig({ blacklist_folders: (cfg().blacklist_folders || []).filter((f) => f !== name) });
+    await saveBlacklist(S.settings.blacklist.filter((b) => b.folder !== name));
+    render();
+  }
+
+  async function editBlacklist(entry) {
+    const isNew = !entry;
+    const fl = blacklistFolders();
+    const freqIn = h('input', { type: 'number', step: 'any', value: entry ? fmtChannel(entry.freq_hz) : '' });
+    const airHint = h('span.hint', t('Airband: type the channel as published, e.g. 126.805'));
+    const marginIn = h('input', { type: 'number', step: 'any', min: 0, value: entry ? (entry.margin_hz / 1000) : (cfg().default_blacklist_margin_hz / 1000) });
+    const spanHint = h('span.hint');
+    const labelIn = h('input', { value: entry ? entry.label : '', placeholder: t('e.g. Local interference') });
+    const folderIn = select([['', t('(no folder)')], ...fl.map((f) => [f, f])], entry ? (entry.folder || '') : '', () => {});
+
+    const updateHints = () => {
+      const f = parseFloat(freqIn.value);
+      airHint.classList.toggle('hidden', !(f >= 118 && f <= 137));
+      if (f > 0) {
+        const hz = carrierHz(f);
+        const m = Math.round(Math.max(0, parseFloat(marginIn.value) || 0) * 1000);
+        spanHint.textContent = m > 0
+          ? t('Blocks {lo} – {hi} MHz', { lo: fmtExact(Math.max(0, hz - m)), hi: fmtExact(hz + m) })
+          : t('Blocks {f} MHz only', { f: fmtExact(hz) });
+        spanHint.classList.remove('hidden');
+      } else {
+        spanHint.classList.add('hidden');
+      }
+    };
+    freqIn.addEventListener('input', updateHints);
+    marginIn.addEventListener('input', updateHints);
+    updateHints();
+
+    const form = h('form.col', { onsubmit: (e) => { e.preventDefault(); form.closest('.modal-back').querySelector('.actions button.primary').click(); } },
+      h('label.field', t('Frequency (MHz)'), freqIn, airHint),
+      h('div.fields',
+        h('label.field', t('Margin ± (kHz)'), marginIn, spanHint),
+        h('label.field', t('Folder'), folderIn)),
+      h('label.field', t('Description'), labelIn));
+
+    const ok = await modal(isNew ? t('Add to blacklist') : t('Edit blacklist entry'), form, [[t('Cancel'), false, 'ghost'], [isNew ? t('Add') : t('Save'), true, 'primary']]);
+    if (!ok) return;
+    const freq = parseFloat(freqIn.value);
+    if (!(freq > 0)) return;
+    const hz = carrierHz(freq);
+    if (S.settings.blacklist.some((x) => x.freq_hz === hz && x !== entry)) {
+      toast(t('{f} MHz is already in the blacklist', { f: fmtChannel(hz) }), 'bad');
+      return;
+    }
+    const updated = {
+      freq_hz: hz,
+      margin_hz: Math.round(Math.max(0, parseFloat(marginIn.value) || 0) * 1000),
+      label: labelIn.value.trim(),
+      date_added: entry ? entry.date_added : new Date().toISOString().slice(0, 10),
+      enabled: entry ? entry.enabled !== false : true,
+      folder: folderIn.value,
+    };
+    if (isNew) await saveBlacklist([...S.settings.blacklist, updated]);
+    else { Object.assign(entry, updated); await saveBlacklist(S.settings.blacklist); }
+    render();
+  }
+
+  function blacklistRow(b, onToggle) {
+    const save = () => saveBlacklist(S.settings.blacklist);
+    const freqKey = freqSelKey(b.freq_hz);
+    const isEnabled = b.enabled !== false;
+    const desc = b.label === 'Auto-lockout (SKIP)' ? t('Skipped from the Listen page') : b.label;
+    return selectable(b, h('tr', {
+      ondblclick: (e) => { if (!e.target.closest('input, button, label, a')) editBlacklist(b); },
+    },
+      checkbox(b),
+      h('td', h('label.switch', h('input', {
+        type: 'checkbox', checked: isEnabled, title: t('Block this frequency'),
+        onchange: (e) => { b.enabled = e.target.checked; if (onToggle) onToggle(); save(); },
+      }))),
+      h('td.mono', { title: `${fmtExact(b.freq_hz)} MHz` }, fmtChannel(b.freq_hz),
+        h('div.narrow-only.small.muted', `±${(b.margin_hz / 1000).toFixed(1)} kHz${b.date_added ? ` · ${b.date_added}` : ''}`)),
+      h('td.wide-only', h('input', {
+        type: 'number', min: 0, step: 0.5, value: +(b.margin_hz / 1000).toFixed(2), style: { width: '78px' },
+        title: t('Margin ± (kHz)'), 'aria-label': t('Margin ± (kHz)'),
+        onchange: (e) => { b.margin_hz = Math.round(Math.max(0, +e.target.value || 0) * 1000); save(); },
+      })),
+      h('td', desc || h('span.faint', t('(no description)'))),
+      h('td.mono.small.wide-only', b.date_added),
+      h('td', h('div.actions',
+        h('a.btn.icon.ghost.wide-only', { href: `#/recordings?sel=${encodeURIComponent(freqKey)}`, title: t('Open its recordings') }, icon('library')),
+        h('a.btn.icon.ghost.wide-only', { href: `#/stats?sel=${encodeURIComponent(freqKey)}`, title: t('Show statistics for this frequency') }, icon('stats')),
+        h('button.icon.ghost', { title: t('Edit'), onclick: () => editBlacklist(b) }, icon('edit')),
+        h('button.icon.ghost', {
+          title: t('Remove from blacklist'), onclick: async () => {
+            if (!(await confirmDialog(t('Remove from blacklist'), t('Remove {f} MHz from the blacklist?', { f: fmtChannel(b.freq_hz) }), t('Delete'), true))) return;
+            await saveBlacklist(S.settings.blacklist.filter((x) => x !== b));
+            render();
+          },
+        }, icon('trash'))))));
+  }
+
   function blacklist() {
-    const q = bq.trim().toLowerCase();
-    const list = sorted('blacklist', S.settings.blacklist.filter((b) => !q || `${fmtChannel(b.freq_hz)} ${fmtExact(b.freq_hz)} ${b.label} ${b.date_added}`.toLowerCase().includes(q)));
-    const search = h('input', { type: 'search', placeholder: t('Search blacklist…'), value: bq, oninput: (e) => { bq = e.target.value; render(); const el = body.querySelector('input[type=search]'); el.focus(); } });
+    const tableHost = h('div');
+    const summarySpan = h('span');
+    const syncSummary = () => {
+      const active = S.settings.blacklist.filter((b) => b.enabled !== false).length;
+      summarySpan.textContent = t('{n} entries, {e} active', { n: S.settings.blacklist.length, e: active });
+    };
+    const drawTable = () => {
+      rowOf.clear();
+      boxOf.clear();
+      headBox = null;
+      const q = bq.trim().toLowerCase();
+      const match = (b) => !q || `${fmtChannel(b.freq_hz)} ${fmtExact(b.freq_hz)} ${b.label} ${b.date_added} ${b.folder || ''}`.toLowerCase().includes(q);
+      const list = sorted('blacklist', S.settings.blacklist.filter(match));
+      const groups = [['', list.filter((b) => !b.folder)], ...blacklistFolders().map((f) => [f, list.filter((b) => b.folder === f)])];
+      const rows = [];
+      for (const [folder, items] of groups) {
+        if (folder) {
+          if (q && !items.length) continue;
+          const isCollapsed = blCollapsed.has(folder) && !q;
+          rows.push(h('tr.folder-row', {
+            onclick: () => {
+              isCollapsed ? blCollapsed.delete(folder) : blCollapsed.add(folder);
+              try { localStorage.setItem('collapsedBlacklistFolders', JSON.stringify([...blCollapsed])); } catch { /* ignore */ }
+              drawTable();
+            },
+          }, h('td', { colSpan: 7 }, h('div.row', icon('folder'), folder, h('span.faint.small', `${items.length}`), h('span.spacer'),
+            h('div.actions', { onclick: (e) => e.stopPropagation() },
+              h('button.icon.ghost', { title: t('Rename folder'), onclick: () => renameBlacklistFolder(folder) }, icon('edit')),
+              h('button.icon.ghost', { title: t('Delete folder'), onclick: () => deleteBlacklistFolder(folder) }, icon('trash')))))));
+          if (isCollapsed) continue;
+        }
+        rows.push(...items.map((b) => blacklistRow(b, syncSummary)));
+      }
+      if (!S.settings.blacklist.length) {
+        mount(tableHost, h('div.empty', t('The blacklist is empty.')));
+      } else if (!rows.length) {
+        mount(tableHost, h('div.empty', t('Nothing matches these filters.')));
+      } else {
+        mount(tableHost, h('div.table-wrap', h('table',
+          h('thead', h('tr',
+            selectAllHead(),
+            sortTh('blacklist', 'on', '✓', t('Sort by active / inactive')),
+            sortTh('blacklist', 'freq', t('MHz')),
+            sortTh('blacklist', 'margin', t('± kHz'), t('Sort by margin'), 'wide-only'),
+            sortTh('blacklist', 'label', t('Description')),
+            sortTh('blacklist', 'added', t('Added'), '', 'wide-only'),
+            h('th', ''))),
+          h('tbody', rows))));
+      }
+      sel.forEach((x) => { if (!rowOf.has(x)) sel.delete(x); });
+      syncSel();
+    };
+    drawCurrentTable = drawTable;
+
+    const search = h('input', { type: 'search', placeholder: t('Search frequency, description, folder…'), value: bq, oninput: (e) => { bq = e.target.value; drawTable(); } });
+    const csvFile = h('input', {
+      type: 'file', accept: '.csv,text/csv,text/plain', class: 'hidden', 'aria-label': t('Import CSV'),
+      onchange: (e) => { const [f] = e.target.files; if (f) importBlacklistCsv(f); e.target.value = ''; },
+    });
+    syncSummary();
+    drawTable();
     return h('section.card',
-      h('div.row.wrap', h('div.grow', search), h('button.primary', { onclick: addBlacklist }, icon('plus'), t('Add')),
-        S.settings.blacklist.length ? h('button.ghost.danger', { onclick: deleteAll }, icon('trash'), t('Delete all')) : null),
-      h('p.small.muted', { style: { margin: 0 } }, t('The scanner never stops on these frequencies. “Skip + blacklist” on the Listen page adds them here.')),
+      h('div.row.wrap',
+        h('div.grow.search-grow', search),
+        h('button.primary', { onclick: () => editBlacklist(null) }, icon('plus'), t('Add')),
+        h('button', { onclick: newBlacklistFolder }, icon('folder'), t('New folder')),
+        h('button.ghost', { onclick: () => csvFile.click(), title: t('Import blacklist entries from a CSV file') }, icon('upload'), t('Import CSV')),
+        S.settings.blacklist.length ? h('button.ghost', { onclick: exportBlacklistCsv, title: t('Export blacklist as CSV') }, icon('download'), t('Export CSV')) : null,
+        S.settings.blacklist.length ? h('button.ghost.danger', { onclick: deleteAll }, icon('trash'), t('Delete all')) : null,
+        csvFile),
+      h('div.row.wrap.small.muted',
+        summarySpan,
+        h('span.wide-only', '·'),
+        h('span', t('The scanner skips active entries. “Skip + blacklist” on the Listen page adds them here.'))),
       h('div.setting', h('div', h('b', t('Default blacklist margin')), h('p', t('± kHz around a frequency added with “Skip + blacklist”.'))),
         h('input', { type: 'number', value: cfg().default_blacklist_margin_hz / 1000, min: 0, step: 0.5, style: { width: '110px' }, onchange: (e) => patchConfig({ default_blacklist_margin_hz: Math.round(Math.max(0, +e.target.value) * 1000) }) })),
       bulkBox,
-      list.length
-        ? h('div.table-wrap', h('table',
-          h('thead', h('tr', selectAllHead(), sortTh('blacklist', 'freq', t('MHz')), sortTh('blacklist', 'margin', t('Margin')), sortTh('blacklist', 'label', t('Description')), sortTh('blacklist', 'added', t('Added')), h('th', ''))),
-          h('tbody', list.map((b) => selectable(b, h('tr',
-            checkbox(b),
-            h('td.mono', fmtChannel(b.freq_hz)),
-            h('td.mono', `±${(b.margin_hz / 1000).toFixed(1)} kHz`),
-            h('td', b.label === 'Auto-lockout (SKIP)' ? t('Skipped from the Listen page') : b.label),
-            h('td.mono.small', b.date_added),
-            h('td', h('div.actions', h('button.icon.ghost', {
-              title: t('Remove from blacklist'), onclick: async () => { await saveBlacklist(S.settings.blacklist.filter((x) => x !== b)); render(); },
-            }, icon('trash'))))))))))
-        : h('div.empty', t('The blacklist is empty.')));
+      tableHost);
   }
 
   render();

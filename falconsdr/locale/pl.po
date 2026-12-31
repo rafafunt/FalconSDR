@@ -5806,3 +5806,285 @@ msgstr "Własny…"
 
 msgid "Export statistics as CSV"
 msgstr "Eksportuj statystyki do CSV"
+
+msgid "Filter frequencies"
+msgstr "Filtruj częstotliwości"
+
+msgid "Sort list"
+msgstr "Sortuj listę"
+
+msgid "Frequencies & bands"
+msgstr "Częstotliwości i pasma"
+
+msgid "Remove filter"
+msgstr "Usuń filtr"
+
+msgid "Quality {v}+"
+msgstr "Jakość {v}+"
+
+msgid "Clear filters"
+msgstr "Wyczyść filtry"
+
+msgid "Playback speed"
+msgstr "Prędkość odtwarzania"
+
+msgid "Copy link to this recording"
+msgstr "Kopiuj link do tego nagrania"
+
+msgid "Previous (↑ / K)"
+msgstr "Poprzednie (↑ / K)"
+
+msgid "Next (↓ / J)"
+msgstr "Następne (↓ / J)"
+
+msgid "Copy transcript"
+msgstr "Kopiuj transkrypcję"
+
+msgid "Keys: Space play · ↑/↓ prev/next · ←/→ seek ±5 s · Del delete"
+msgstr "Klawisze: Spacja odtwórz · ↑/↓ poprz./nast. · ←/→ przewiń ±5 s · Del usuń"
+
+msgid "Listen live (M)"
+msgstr "Słuchaj na żywo (M)"
+
+msgid "Leave this frequency for now (S)"
+msgstr "Pomiń tę częstotliwość na razie (S)"
+
+msgid "Leave it and never stop on it again (adds it to the blacklist) (B)"
+msgstr "Pomiń i nigdy tu nie wracaj (dodaje do czarnej listy) (B)"
+
+msgid "Stay on this frequency - the scanner stops moving on (H)"
+msgstr "Zostań na tej częstotliwości - skaner przestaje przeskakiwać (H)"
+
+msgid "Keys: S skip · B blacklist · H hold · M listen"
+msgstr "Klawisze: S pomiń · B czarna lista · H zatrzymaj · M słuchaj"
+
+msgid "Step down ({k} kHz)"
+msgstr "Krok w dół ({k} kHz)"
+
+msgid "Step up ({k} kHz)"
+msgstr "Krok w górę ({k} kHz)"
+
+msgid "Release (Esc)"
+msgstr "Zwolnij (Esc)"
+
+msgid "Filter activity…"
+msgstr "Filtruj aktywność…"
+
+msgid "Auto"
+msgstr "Auto"
+
+msgid "No activity yet."
+msgstr "Brak aktywności."
+
+msgid "Hide"
+msgstr "Ukryj"
+
+msgid "Configure"
+msgstr "Konfiguruj"
+
+msgid "+{n} dongles"
+msgstr "+{n} odbiorniki"
+
+msgid "English, European air traffic control"
+msgstr "angielski, europejska kontrola lotów"
+
+msgid "Add-on sections"
+msgstr "Sekcje dodatków"
+
+msgid "Settings sections"
+msgstr "Sekcje ustawień"
+
+msgid "No settings match that search."
+msgstr "Żadne ustawienie nie pasuje do wyszukiwania."
+
+msgid "Clear filter"
+msgstr "Wyczyść filtr"
+
+msgid "Filter settings…"
+msgstr "Szukaj w ustawieniach…"
+
+msgid "Filter presets…"
+msgstr "Filtruj presety…"
+
+msgid "No days"
+msgstr "Brak dni"
+
+msgid "nothing selected"
+msgstr "nic nie wybrano"
+
+msgid "copy"
+msgstr "kopia"
+
+msgid "Not installed"
+msgstr "Nie zainstalowano"
+
+msgid "paused"
+msgstr "wstrzymany"
+
+msgid "Duplicate"
+msgstr "Duplikuj"
+
+msgid "No channels to export yet."
+msgstr "Brak kanałów do wyeksportowania."
+
+msgid "No channels found in this CSV file."
+msgstr "Nie znaleziono kanałów w tym pliku CSV."
+
+msgid "All {n} channels in this file are already in the list."
+msgstr "Wszystkie {n} kanały z tego pliku są już na liście."
+
+msgid "Import {n} new channels ({skip} duplicates already in the list will be skipped)?"
+msgstr "Zaimportować {n} nowych kanałów ({skip} duplikatów już obecnych na liście zostanie pominiętych)?"
+
+msgid "Import {n} new channels into the Memory List?"
+msgstr "Zaimportować {n} nowych kanałów do Listy pamięci?"
+
+msgid "Import channels"
+msgstr "Importuj kanały"
+
+msgid "Import"
+msgstr "Importuj"
+
+msgid "Import CSV"
+msgstr "Importuj CSV"
+
+msgid "Import channels from a CSV file (FalconSDR or CHIRP)"
+msgstr "Importuj kanały z pliku CSV (FalconSDR lub CHIRP)"
+
+msgid "Export channels as CSV"
+msgstr "Eksportuj kanały do CSV"
+
+msgid "Edit blacklist entry"
+msgstr "Edytuj wpis na czarnej liście"
+
+msgid "Enable this time range"
+msgstr "Włącz ten przedział czasowy"
+
+msgid "(no description)"
+msgstr "(brak opisu)"
+
+msgid "Added {n} blacklist entries"
+msgstr "Dodano wpisy na czarną listę: {n}"
+
+msgid "All {n} entries in this file are already in the blacklist."
+msgstr "Wszystkie {n} wpisy z tego pliku są już na czarnej liście."
+
+msgid "Apply"
+msgstr "Zastosuj"
+
+msgid "Block this frequency"
+msgstr "Blokuj tę częstotliwość"
+
+msgid "Blocks {f} MHz only"
+msgstr "Blokuje tylko {f} MHz"
+
+msgid "Blocks {lo} – {hi} MHz"
+msgstr "Blokuje {lo} – {hi} MHz"
+
+msgid "Delete “{name}” and its {n} blacklist entries?"
+msgstr "Usunąć „{name}” i jej {n} wpisów z czarnej listy?"
+
+msgid "Disable"
+msgstr "Wyłącz"
+
+msgid "Export blacklist as CSV"
+msgstr "Eksportuj czarną listę do CSV"
+
+msgid "Import blacklist"
+msgstr "Importuj czarną listę"
+
+msgid "Import blacklist entries from a CSV file"
+msgstr "Importuj wpisy czarnej listy z pliku CSV"
+
+msgid "Import {n} new entries ({skip} duplicates already in the blacklist will be skipped)?"
+msgstr "Zaimportować {n} nowych wpisów ({skip} duplikatów już obecnych na czarnej liście zostanie pominiętych)?"
+
+msgid "Import {n} new entries into the blacklist?"
+msgstr "Zaimportować {n} nowych wpisów na czarną listę?"
+
+msgid "No blacklist entries found in this CSV file."
+msgstr "Nie znaleziono wpisów czarnej listy w tym pliku CSV."
+
+msgid "No blacklist entries to export yet."
+msgstr "Brak wpisów czarnej listy do wyeksportowania."
+
+msgid "Remove {f} MHz from the blacklist?"
+msgstr "Usunąć {f} MHz z czarnej listy?"
+
+msgid "Remove {n} selected entries from the blacklist?"
+msgstr "Usunąć {n} zaznaczonych wpisów z czarnej listy?"
+
+msgid "Search frequency, description, folder…"
+msgstr "Szukaj częstotliwości, opisu, folderu…"
+
+msgid "Set margin for selected"
+msgstr "Ustaw margines dla zaznaczonych"
+
+msgid "Set margin…"
+msgstr "Ustaw margines…"
+
+msgid "Sort by active / inactive"
+msgstr "Sortuj wg aktywnych / nieaktywnych"
+
+msgid "Sort by margin"
+msgstr "Sortuj wg marginesu"
+
+msgid "The scanner skips active entries. “Skip + blacklist” on the Listen page adds them here."
+msgstr "Skaner pomija aktywne wpisy. „Pomiń + czarna lista” na stronie Nasłuch dodaje je tutaj."
+
+msgid "e.g. Local interference"
+msgstr "np. Lokalne zakłócenia"
+
+msgid "{f} MHz is already in the blacklist"
+msgstr "{f} MHz jest już na czarnej liście"
+
+msgid "{n} entries, {e} active"
+msgstr "Wpisów: {n}, aktywnych: {e}"
+
+msgid "± kHz"
+msgstr "± kHz"
+
+msgid "Copy JSON"
+msgstr "Kopiuj JSON"
+
+msgid "Copy text"
+msgstr "Kopiuj tekst"
+
+msgid "Export JSON"
+msgstr "Eksportuj JSON"
+
+msgid "Export filtered messages as CSV"
+msgstr "Eksportuj przefiltrowane wiadomości do CSV"
+
+msgid "Export filtered messages as JSON"
+msgstr "Eksportuj przefiltrowane wiadomości do JSON"
+
+msgid "Only this sender"
+msgstr "Tylko ten nadawca"
+
+msgid "Open recordings"
+msgstr "Otwórz nagrania"
+
+msgid "{d} devices · {n} readings"
+msgstr "Urządzenia: {d} · odczyty: {n}"
+
+msgid "{g} groups · {n} messages"
+msgstr "Grupy: {g} · wiadomości: {n}"
+
+msgid "{s} senders · {n} messages"
+msgstr "Nadawcy: {s} · wiadomości: {n}"
+
+msgid "General"
+msgstr "Ogólne"
+
+msgid "Network & access"
+msgstr "Sieć i dostęp"
+
+msgid "System"
+msgstr "System"
+
+msgid "Filter add-ons…"
+msgstr "Filtruj dodatki…"
+
+msgid "No add-ons match that search."
+msgstr "Żaden dodatek nie pasuje do wyszukiwania."

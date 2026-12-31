@@ -2,13 +2,17 @@
 // from their programs. Newest first; repeats are folded into one row with a counter; VDL2 link-layer chatter
 // is hidden unless asked for; sensors are shown as one card per device. Also used by the Listen page while an
 // external program holds the receiver (eventLine).
-import { api, fmtChannel, fmtTime, h, icon, mount, select, seg, t } from '../core.js';
+import { api, copyText, debounce, fmtChannel, fmtExact, fmtTime, h, icon, mount, qs, select, seg, t } from '../core.js';
 import { S, cfg, on } from '../state.js';
+import { csvCell, freqSelKey } from './channels-csv.js';
 import { gallery, livePanel, textExport, thumbnail } from './ham.js';
 
 export const NAMES = () => ({ acars: 'ACARS', aprs: 'APRS', tetra: 'TETRA', rtl_433: t('Sensors'), wmbusmeters: 'wM-Bus', vdl2: 'VDL2', sstv: 'SSTV', cw: 'CW', rtty: 'RTTY', psk: 'PSK' });
 const MAX_ROWS = 800;
 const REPEAT_WINDOW_S = 180;
+const VALID_RANGES = new Set(['300', '3600', '86400', '0']);
+const VALID_SORTS = new Set(['new', 'old', 'count']);
+const VALID_VIEWS = new Set(['items', 'who']);
 
 // How much of VDL2 to show: only ACARS messages (the text), those and other data frames, or everything
 // including the acknowledgements and polls that make up most of the traffic.
@@ -21,6 +25,48 @@ export function levelControl(onchange) {
 
 const pref = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v === '1'; } catch { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem(k, v ? '1' : '0'); } catch { /* private window */ } };
+
+// Precomputed lowercase search text per event (WeakMap avoids mutating event objects or running JSON.stringify per keystroke).
+const searchCache = new WeakMap();
+function searchTextOf(e) {
+  let txt = searchCache.get(e);
+  if (txt !== undefined) return txt;
+  const parts = [
+    e.addon, e.kind, e.summary, e.text, e.comment, e.registration, e.flight, e.label,
+    e.source, e.to, e.src, e.dst, e.model, e.device_id !== undefined && e.device_id !== null ? `#${e.device_id}` : '',
+    e.channel !== undefined && e.channel !== null ? `ch ${e.channel}` : '',
+    e.category, e.mode, e.frame_type, e.type, e.subtype, e.gssi ? `gssi ${e.gssi}` : '',
+    e.issi ? `issi ${e.issi}` : '', e.mcc !== undefined ? `mcc ${e.mcc} mnc ${e.mnc}` : '',
+    e.freq_hz ? `${fmtChannel(e.freq_hz)} ${fmtExact(e.freq_hz)}` : '',
+  ];
+  if (Array.isArray(e.readings)) {
+    for (const r of e.readings) parts.push(r.label, r.key, r.value, r.unit);
+  }
+  if (Array.isArray(e.status)) {
+    for (const s of e.status) parts.push(s.key, s.value);
+  }
+  if (e.fields && typeof e.fields === 'object') {
+    for (const [k, v] of Object.entries(e.fields)) parts.push(k, v);
+  }
+  txt = parts.filter((x) => x !== undefined && x !== null && x !== '').join(' ').toLowerCase();
+  searchCache.set(e, txt);
+  return txt;
+}
+
+const csvSafe = (val) => {
+  const s = val === null || val === undefined ? '' : String(val);
+  return s && ['=', '+', '-', '@', '\t', '\r'].includes(s[0]) ? "'" + s : s;
+};
+
+function cleanRawEvent(e) {
+  return Object.fromEntries(Object.entries(e).filter(([k]) => !['id', 'summary'].includes(k)));
+}
+
+function downloadBlob(text, mime, filename) {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  h('a', { href: url, download: filename }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
 
 // -- readings of a sensor, with units ------------------------------------------------------------------
 // The server names and classifies what a device measures (addons/sensors.py): e.readings = [{key, label, unit, value}],
@@ -199,11 +245,12 @@ export function fold(events) {
 const prefS = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
 const setPrefS = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
 
-export function messagesView(root) {
+export function messagesView(root, hash = location.hash) {
   let rows = [];
   let lastId = 0;
   let filter = '';
   let query = '';
+  let rawQuery = '';
   let paused = false;
   let timer = null;
   let fold_ = pref('msgFold', true);
@@ -215,28 +262,93 @@ export function messagesView(root) {
   let freqSig = '';
   const open = new Set();
 
+  // Restore URL filters (shareable links & browser Back/Forward support).
+  const rawHash = hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '';
+  if (rawHash) {
+    // Reset omitted URL defaults so Back/Forward and shared links aren't skewed by localStorage.
+    range = 3600;
+    sort = 'new';
+    view = 'items';
+    fold_ = true;
+    const p = new URLSearchParams(rawHash);
+    if (p.has('addon')) filter = p.get('addon') || '';
+    if (p.has('q')) { rawQuery = p.get('q') || ''; query = rawQuery.trim().toLowerCase(); }
+    const rawFreq = p.get('freq') || '';
+    if (/^\d+$/.test(rawFreq)) freq = rawFreq;
+    if (VALID_RANGES.has(p.get('range'))) range = +p.get('range');
+    if (VALID_SORTS.has(p.get('sort'))) sort = p.get('sort');
+    if (VALID_VIEWS.has(p.get('view'))) view = p.get('view');
+    if (p.has('fold')) fold_ = p.get('fold') !== '0';
+  } else if (history.state && history.state.msgFilters) {
+    // Browser Back/Forward landed on an unfiltered #/messages entry we pushed earlier.
+    range = 3600;
+    sort = 'new';
+    view = 'items';
+    fold_ = true;
+  }
+  const handed = sessionStorage.getItem('msgQuery');       // from the statistics: "show me this one"
+  if (handed) {
+    sessionStorage.removeItem('msgQuery');
+    range = 0;
+    rawQuery = handed;
+    query = handed.trim().toLowerCase();
+  }
+
+  function hashForFilters() {
+    return '#/messages' + qs({
+      addon: filter || '',
+      q: rawQuery.trim(),
+      freq: freq || '',
+      range: range !== 3600 ? String(range) : '',
+      sort: sort !== 'new' ? sort : '',
+      view: view !== 'items' ? view : '',
+      fold: !fold_ ? '0' : '',
+    });
+  }
+
+  function syncUrl(push = false) {
+    const next = hashForFilters();
+    if (next === location.hash && history.state && history.state.msgFilters) return;
+    if (push && next !== location.hash) history.pushState({ msgFilters: true }, '', next);
+    else history.replaceState({ msgFilters: true }, '', next);
+  }
+  syncUrl(false);
+
+  let alive = true;
   const list = h('div.msg-list');
   const chips = h('div.row.msg-chips');
+  const activeBar = h('div.row.wrap.small.muted.msg-active');
   const levelRow = h('div.row.wrap');
   const hidden = h('div');
-  const search = h('input', { type: 'search', placeholder: t('Search…'), oninput: (e) => { query = e.target.value.toLowerCase(); draw(); } });
-  const pauseBtn = h('button.ghost', { onclick: () => { paused = !paused; pauseBtn.textContent = paused ? t('Resume') : t('Pause'); } }, t('Pause'));
+  const debouncedSearch = debounce(() => { if (!alive) return; syncUrl(false); draw(); }, 150);
+  const search = h('input', {
+    type: 'search', placeholder: t('Search…'), value: rawQuery,
+    oninput: (e) => { rawQuery = e.target.value; query = rawQuery.trim().toLowerCase(); debouncedSearch(); },
+  });
+  const pauseBtn = h('button.ghost', {
+    onclick: () => {
+      paused = !paused;
+      pauseBtn.textContent = paused ? t('Resume') : t('Pause');
+      pauseBtn.classList.toggle('on', paused);
+    },
+  }, t('Pause'));
   const clearBtn = h('button.ghost', { title: t('Hides the messages received so far from this list. Nothing is deleted.'),
     onclick: () => { clearedAt = Date.now(); setPrefS('msgClearedAt', String(clearedAt)); draw(); } }, t('Clear list'));
+  const rangeLabels = () => ({ '300': t('Last 5 minutes'), '3600': t('Last hour'), '86400': t('Last 24 hours'), '0': t('Everything') });
   const rangeSel = select([['300', t('Last 5 minutes')], ['3600', t('Last hour')], ['86400', t('Last 24 hours')], ['0', t('Everything')]], String(range),
-    (v) => { range = +v; setPrefS('msgRange', v); draw(); }, { style: { width: 'auto' }, 'aria-label': t('Time range') });
+    (v) => { range = +v; setPrefS('msgRange', v); syncUrl(true); draw(); }, { style: { width: 'auto' }, 'aria-label': t('Time range') });
   const sortSel = select([['new', t('Newest first')], ['old', t('Oldest first')], ['count', t('Most messages first')]], sort,
-    (v) => { sort = v; setPrefS('msgSort', v); draw(); }, { style: { width: 'auto' }, 'aria-label': t('Sort') });
-  const viewSeg = seg([['items', t('Messages')], ['who', t('By sender')]], view, (v) => { view = v; setPrefS('msgView', v); draw(); });
+    (v) => { sort = v; setPrefS('msgSort', v); syncUrl(false); draw(); }, { style: { width: 'auto' }, 'aria-label': t('Sort') });
+  const viewSeg = seg([['items', t('Messages')], ['who', t('By sender')]], view, (v) => { view = v; setPrefS('msgView', v); syncUrl(true); draw(); });
   let freqSel = h('span');
-  const foldBox = h('label.switch.small', h('input', { type: 'checkbox', checked: fold_, onchange: (e) => { fold_ = e.target.checked; setPref('msgFold', fold_); draw(); } }),
-    h('span.label', t('Fold repeats')));
+  const foldInput = h('input', { type: 'checkbox', checked: fold_, onchange: (e) => { fold_ = e.target.checked; setPref('msgFold', fold_); syncUrl(false); draw(); } });
+  const foldBox = h('label.switch.small', foldInput, h('span.label', t('Fold repeats')));
   const banner = h('div');
   const toolbar = h('div.row.wrap.msg-filters', { style: { gap: '10px' } }, rangeSel, sortSel, freqSel, foldBox, levelRow);
   // On a phone the filters are behind a button: they took more room than the messages.
   const filterBtn = h('button.ghost.msg-filter-btn', { 'aria-expanded': 'false', onclick: () => filterBtn.setAttribute('aria-expanded', String(toolbar.classList.toggle('open'))) }, t('Filters'));
   const controls = h('div.col.msg-controls', { style: { gap: '12px' } }, chips,
-    h('div.row.wrap', { style: { gap: '10px' } }, viewSeg, search, h('span.spacer'), filterBtn, pauseBtn, clearBtn), toolbar, hidden);
+    h('div.row.wrap', { style: { gap: '10px' } }, viewSeg, search, h('span.spacer'), filterBtn, pauseBtn, clearBtn), toolbar, activeBar, hidden);
   const intro = h('div.msg-intro');
   const live = h('div.col.hidden', { style: { gap: '8px', margin: '0 0 12px' } });
   const exportRow = h('div');
@@ -259,15 +371,49 @@ export function messagesView(root) {
       h('button.primary', { onclick: () => { location.hash = '#/addons'; } }, icon('addons'), on_.length ? t('Add-on settings') : t('Go to Add-ons and switch one on')));
   }
 
-  const pick = (who) => { query = who.toLowerCase(); search.value = who; draw(); };
-  const handed = sessionStorage.getItem('msgQuery');       // from the statistics: "show me this one"
-  if (handed) { sessionStorage.removeItem('msgQuery'); range = 0; rangeSel.value = '0'; query = handed.toLowerCase(); search.value = handed; }
+  const pick = (who) => { rawQuery = who; query = who.trim().toLowerCase(); search.value = who; syncUrl(true); draw(); };
+
+  function clearFilters() {
+    filter = '';
+    rawQuery = '';
+    query = '';
+    search.value = '';
+    freq = '';
+    if (freqSel.tagName === 'SELECT') freqSel.value = '';
+    range = 3600;
+    rangeSel.value = '3600';
+    setPrefS('msgRange', '3600');
+    syncUrl(true);
+    draw();
+  }
+
+  function exportCsv(events) {
+    if (!events.length) return;
+    const names = NAMES();
+    const lines = [['time_utc', 'decoder', 'frequency_mhz', 'sender', 'summary', 'text'].join(',')];
+    for (const e of events) {
+      const iso = new Date(e.ts * 1000).toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
+      const freqMhz = e.freq_hz ? fmtExact(e.freq_hz) : '';
+      lines.push([
+        iso, names[e.addon] || e.addon, freqMhz, csvSafe(whoOf(e)),
+        csvSafe(e.summary || ''), csvSafe(e.text || e.comment || ''),
+      ].map(csvCell).join(','));
+    }
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    downloadBlob('\ufeff' + lines.join('\r\n') + '\r\n', 'text/csv;charset=utf-8', `falconsdr-messages-${stamp}.csv`);
+  }
+
+  function exportJson(events) {
+    if (!events.length) return;
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    downloadBlob(JSON.stringify(events.map(cleanRawEvent), null, 2) + '\n', 'application/json;charset=utf-8', `falconsdr-messages-${stamp}.json`);
+  }
 
   // -- what is shown ---------------------------------------------------------------------------------------
   function selected() {
     const since = range ? Date.now() / 1000 - range : 0;
     return rows.filter((e) => passes(e) && e.ts * 1000 > clearedAt && e.ts >= since && (!filter || e.addon === filter)
-      && (!freq || String(e.freq_hz) === freq) && (!query || JSON.stringify(e).toLowerCase().includes(query)));
+      && (!freq || String(e.freq_hz) === freq) && (!query || searchTextOf(e).includes(query)));
   }
 
   function drawChips(base) {
@@ -275,7 +421,7 @@ export function messagesView(root) {
     const counts = {};
     for (const r of base) counts[r.addon] = (counts[r.addon] || 0) + 1;
     const ids = Object.keys(names).filter((id) => counts[id] || cfg().addons.enabled.includes(id) || filter === id);
-    mount(chips, ...['', ...ids].map((id) => h('button', { class: id === filter ? 'primary' : 'ghost', onclick: () => { filter = id; draw(); } },
+    mount(chips, ...['', ...ids].map((id) => h('button', { class: id === filter ? 'primary' : 'ghost', onclick: () => { filter = id; syncUrl(true); draw(); } },
       id ? `${names[id]}${counts[id] ? ` · ${counts[id]}` : ''}` : t('All'))));
   }
 
@@ -286,7 +432,7 @@ export function messagesView(root) {
     if (sig !== freqSig) {
       freqSig = sig;
       const next = select([['', t('All frequencies')], ...freqs.map((f) => [String(f), fmtChannel(f)])], freq,
-        (v) => { freq = v; draw(); }, { style: { width: 'auto' }, 'aria-label': t('Frequency') });
+        (v) => { freq = v; syncUrl(true); draw(); }, { style: { width: 'auto' }, 'aria-label': t('Frequency') });
       freqSel.replaceWith(next);
       freqSel = next;
     }
@@ -297,6 +443,27 @@ export function messagesView(root) {
     const n = rows.filter((e) => e.ts * 1000 <= clearedAt).length;
     mount(hidden, n ? h('p.small.muted', { style: { margin: '8px 0 0' } }, t('{n} earlier messages are hidden.', { n }), ' ',
       h('a', { href: '#', onclick: (ev) => { ev.preventDefault(); clearedAt = 0; setPrefS('msgClearedAt', '0'); draw(); } }, t('Show them'))) : null);
+  }
+
+  function drawActiveBar(base, shownLabel) {
+    const names = NAMES();
+    const pills = [];
+    if (filter) pills.push(h('button.chip.accent', { onclick: () => { filter = ''; syncUrl(true); draw(); } }, `${names[filter] || filter} ×`));
+    if (freq) pills.push(h('button.chip.accent', { onclick: () => { freq = ''; if (freqSel.tagName === 'SELECT') freqSel.value = ''; syncUrl(true); draw(); } }, `${fmtChannel(+freq)} MHz ×`));
+    if (query) pills.push(h('button.chip.accent', { onclick: () => { rawQuery = ''; query = ''; search.value = ''; syncUrl(true); draw(); } }, `“${rawQuery.trim()}” ×`));
+    if (range !== 3600) {
+      pills.push(h('button.chip.accent', { onclick: () => { range = 3600; rangeSel.value = '3600'; setPrefS('msgRange', '3600'); syncUrl(true); draw(); } }, `${rangeLabels()[String(range)] || ''} ×`));
+    }
+    const exportBtns = base.length ? [
+      h('button.ghost.small', { onclick: () => exportCsv(base), title: t('Export filtered messages as CSV') }, icon('download'), t('Export CSV')),
+      h('button.ghost.small', { onclick: () => exportJson(base), title: t('Export filtered messages as JSON') }, icon('download'), t('Export JSON')),
+    ] : [];
+    mount(activeBar,
+      h('span', shownLabel),
+      ...pills,
+      pills.length ? h('button.ghost.small', { onclick: clearFilters }, t('Clear filters')) : null,
+      h('span.spacer'),
+      ...exportBtns);
   }
 
   function sensorCards(events) {
@@ -352,7 +519,7 @@ export function messagesView(root) {
           return h('div.small.mono', `${when}  ${[vals, stepDelta ? `(${stepDelta})` : '', run.count > 1 ? `×${run.count}` : '', st].filter(Boolean).join(' · ')}`);
         }).reverse()) : null);
     });
-    return h('div.sensor-grid', ...cards);
+    return { el: h('div.sensor-grid', ...cards), devices: devices.size };
   }
 
   // One row per sender: how many messages, the latest one, and the whole thread on a click.
@@ -365,7 +532,7 @@ export function messagesView(root) {
       people.set(who, g);
     }
     const order = { new: (a, b) => b.events[b.events.length - 1].ts - a.events[a.events.length - 1].ts, old: (a, b) => a.events[0].ts - b.events[0].ts, count: (a, b) => b.events.length - a.events.length };
-    return [...people.values()].sort(order[sort]).map((g) => {
+    const els = [...people.values()].sort(order[sort]).map((g) => {
       const last = g.events[g.events.length - 1];
       const said = body(last).slice(1).filter(Boolean);      // the last message, without the name that stands above it
       const id = `w${g.who}`;
@@ -379,6 +546,19 @@ export function messagesView(root) {
       h('div.row.muted.small.msg-last', ...(said.length ? said : [t('no text')])),
       open.has(id) ? h('div.col', { style: { gap: '2px', marginTop: '6px' }, onclick: (ev) => ev.stopPropagation() }, ...fold(g.events).slice(-30).reverse().map((x) => eventLine(x.last, x.count))) : null);
     });
+    return { els, senders: people.size };
+  }
+
+  function detailActions(e) {
+    const who = whoOf(e);
+    const copyVal = e.text || e.comment || e.summary || '';
+    const freqKey = e.freq_hz ? freqSelKey(e.freq_hz) : '';
+    return h('div.row.wrap.msg-actions',
+      copyVal ? h('button.ghost.small', { onclick: () => copyText(copyVal) }, icon('text'), t('Copy text')) : null,
+      h('button.ghost.small', { onclick: () => copyText(JSON.stringify(cleanRawEvent(e), null, 2)) }, icon('copy'), t('Copy JSON')),
+      who && query !== who.toLowerCase() ? h('button.ghost.small', { onclick: () => pick(who) }, t('Only this sender')) : null,
+      freqKey ? h('a.btn.ghost.small', { href: `#/recordings?sel=${encodeURIComponent(freqKey)}` }, icon('library'), t('Open recordings')) : null,
+      freqKey ? h('a.btn.ghost.small', { href: `#/stats?sel=${encodeURIComponent(freqKey)}` }, icon('stats'), t('Statistics')) : null);
   }
 
   function draw() {
@@ -392,20 +572,36 @@ export function messagesView(root) {
     drawChips(rows.filter((e) => passes(e) && e.ts * 1000 > clearedAt));
     drawToolbar();
     if (!base.length) {
+      drawActiveBar(base, t('{n} messages', { n: 0 }));
       // Something was received, only not in the chosen time range: say so and offer the way out.
       const older = range && !filter && !query && !freq ? rows.filter((e) => passes(e) && e.ts * 1000 > clearedAt).length : 0;
       mount(list, older
         ? h('div.empty', h('p', t('Nothing in this time range, but {n} older messages are stored.', { n: older })),
-          h('button.primary', { onclick: () => { range = 0; rangeSel.value = '0'; setPrefS('msgRange', '0'); draw(); } }, t('Show everything')))
+          h('button.primary', { onclick: () => { range = 0; rangeSel.value = '0'; setPrefS('msgRange', '0'); syncUrl(true); draw(); } }, t('Show everything')))
         : h('div.empty', rows.length ? t('Nothing matches the filters.') : t('Nothing decoded yet. Turn an add-on on in Add-ons and scan a band that contains its channels.')));
       return;
     }
-    if (filter === 'rtl_433' || filter === 'wmbusmeters') { mount(list, sensorCards(base)); return; }
-    if (view === 'who') { mount(list, ...whoRows(base)); return; }
+    if (filter === 'rtl_433' || filter === 'wmbusmeters') {
+      const { el, devices } = sensorCards(base);
+      drawActiveBar(base, t('{d} devices · {n} readings', { d: devices, n: base.length }));
+      mount(list, el);
+      return;
+    }
+    if (view === 'who') {
+      const { els, senders } = whoRows(base);
+      drawActiveBar(base, t('{s} senders · {n} messages', { s: senders, n: base.length }));
+      mount(list, ...els);
+      return;
+    }
     let groups = fold_ ? fold(base) : base.map((e) => ({ last: e, count: 1, times: [e.ts], ids: [e.id] }));
+    const totalGroups = groups.length;
     if (sort === 'count') groups = [...groups].sort((a, b) => b.count - a.count || b.last.ts - a.last.ts);
     else if (sort === 'new') groups = [...groups].sort((a, b) => b.last.id - a.last.id);      // a repeat brings its row back to the top
     groups = groups.slice(0, MAX_ROWS);
+    const label = fold_ && totalGroups !== base.length
+      ? t('{g} groups · {n} messages', { g: totalGroups, n: base.length })
+      : t('{n} messages', { n: base.length });
+    drawActiveBar(base, label);
     mount(list, ...groups.map((g) => {
       const e = g.last;
       // Folded groups replace g.last with a new event id on each repeat; carry the open state forward so the expanded JSON stays open.
@@ -420,8 +616,12 @@ export function messagesView(root) {
         draw();
       };
       const raw = `raw${[...g.ids][0]}`;
-      const detail = isOpen ? h('div.msg-more', { onclick: (ev) => ev.stopPropagation() }, facts(e, g.count, g.times), h('details', { open: open.has(raw), ontoggle: (ev) => { if (ev.target.open) open.add(raw); else open.delete(raw); } },
-        h('summary', t('Raw data')), h('pre.msg-detail', JSON.stringify(Object.fromEntries(Object.entries(e).filter(([k]) => !['id', 'summary'].includes(k))), null, 2)))) : null;
+      const detail = isOpen ? h('div.msg-more', { onclick: (ev) => ev.stopPropagation() },
+        detailActions(e),
+        facts(e, g.count, g.times),
+        h('details', { open: open.has(raw), ontoggle: (ev) => { if (ev.target.open) open.add(raw); else open.delete(raw); } },
+          h('summary', t('Raw data')),
+          h('pre.msg-detail', JSON.stringify(cleanRawEvent(e), null, 2)))) : null;
       return h('div.msg', { class: isOpen ? 'open' : '', tabindex: 0, role: 'button', onclick: toggleOpen,
         onkeydown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggleOpen(); } } },
       eventLine(e, g.count, pick), detail);
@@ -430,7 +630,7 @@ export function messagesView(root) {
 
   let pendingDraw = false;
   async function poll() {
-    if (paused) return;
+    if (!alive || paused) return;
     if (pendingDraw) {            // the selection was let go: show what arrived meanwhile
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed || !list.contains(sel.anchorNode)) { pendingDraw = false; draw(); }
@@ -477,5 +677,5 @@ export function messagesView(root) {
   drawBanner();
   poll();
   timer = setInterval(poll, 2000);
-  return { destroy() { clearInterval(timer); stopLive(); if (stopGallery) stopGallery(); if (off) off(); } };
+  return { destroy() { alive = false; clearInterval(timer); stopLive(); if (stopGallery) stopGallery(); if (off) off(); } };
 }

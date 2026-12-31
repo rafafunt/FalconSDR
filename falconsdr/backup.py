@@ -184,8 +184,14 @@ def parse(raw: Any, channel_from_dict) -> Backup:
             raise _bad(f"channels[{i + 1}]") from exc
     for i, item in enumerate(raw["blacklist"]):
         try:
-            blacklist.append(BlacklistEntry(freq_hz=int(item["freq_hz"]), margin_hz=int(item.get("margin_hz", 5000)),
-                                            label=str(item.get("label", "")), date_added=str(item.get("date_added", ""))))
+            blacklist.append(BlacklistEntry(
+                freq_hz=int(item["freq_hz"]),
+                margin_hz=int(item.get("margin_hz", 5000)),
+                label=str(item.get("label", "")),
+                date_added=str(item.get("date_added", "")),
+                enabled=bool(item.get("enabled", True)),
+                folder=str(item.get("folder", "")),
+            ))
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError) as exc:
             raise _bad(f"blacklist[{i + 1}]") from exc
     for i, item in enumerate(raw["presets"]):

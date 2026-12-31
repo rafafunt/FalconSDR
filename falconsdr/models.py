@@ -129,9 +129,11 @@ class BlacklistEntry:
     margin_hz: int = 5000
     label: str = ""
     date_added: str = ""
+    enabled: bool = True
+    folder: str = ""  # Blacklist folder this entry is filed under; "" = top level (no folder)
 
     def to_row(self) -> list[str]:
-        return [str(self.freq_hz), str(self.margin_hz), self.label, self.date_added]
+        return [str(self.freq_hz), str(self.margin_hz), self.label, self.date_added, "1" if self.enabled else "0", self.folder]
 
     @staticmethod
     def from_row(row: list[str]) -> "BlacklistEntry":
@@ -139,10 +141,12 @@ class BlacklistEntry:
         margin_hz = int(float(row[1])) if len(row) > 1 else 5000
         label = row[2] if len(row) > 2 else ""
         date_added = row[3] if len(row) > 3 else ""
-        return BlacklistEntry(freq_hz=freq_hz, margin_hz=margin_hz, label=label, date_added=date_added)
+        enabled = row[4] != "0" if len(row) > 4 else True
+        folder = row[5] if len(row) > 5 else ""
+        return BlacklistEntry(freq_hz=freq_hz, margin_hz=margin_hz, label=label, date_added=date_added, enabled=enabled, folder=folder)
 
     def contains(self, freq_hz: int) -> bool:
-        return abs(freq_hz - self.freq_hz) <= self.margin_hz
+        return self.enabled and abs(freq_hz - self.freq_hz) <= self.margin_hz
 
 
 _GUARD_HZ = 121_500_000

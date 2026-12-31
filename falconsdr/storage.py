@@ -59,7 +59,7 @@ def load_blacklist() -> list[BlacklistEntry]:
 def save_blacklist(entries: list[BlacklistEntry]) -> None:
     buf = io.StringIO(newline="")
     writer = csv.writer(buf)
-    writer.writerow(["freq_hz", "margin_hz", "label", "date_added"])
+    writer.writerow(["freq_hz", "margin_hz", "label", "date_added", "enabled", "folder"])
     for e in entries:
         writer.writerow(e.to_row())
     atomic_write_text(BLACKLIST_CSV, buf.getvalue())

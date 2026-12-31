@@ -422,8 +422,14 @@ def make_handler(app: App):
 
         def blacklist(self, _query: dict) -> None:
             ctl.set_blacklist([
-                BlacklistEntry(freq_hz=int(d["freq_hz"]), margin_hz=int(d.get("margin_hz", 5000)),
-                               label=str(d.get("label", "")), date_added=str(d.get("date_added", "")))
+                BlacklistEntry(
+                    freq_hz=int(d["freq_hz"]),
+                    margin_hz=int(d.get("margin_hz", 5000)),
+                    label=str(d.get("label", "")),
+                    date_added=str(d.get("date_added", "")),
+                    enabled=bool(d.get("enabled", True)),
+                    folder=str(d.get("folder", "")),
+                )
                 for d in self._body()
             ])
             self._json({"ok": True})
