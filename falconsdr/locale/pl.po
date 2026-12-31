@@ -6238,3 +6238,57 @@ msgstr "Trasa"
 
 msgid "Altitude"
 msgstr "Wysokość"
+
+msgid "Car"
+msgstr "Samochód"
+
+msgid "House"
+msgstr "Dom"
+
+msgid "Digipeater"
+msgstr "Digipeater"
+
+msgid "Balloon"
+msgstr "Balon"
+
+msgid "Satellite"
+msgstr "Satelita"
+
+msgid "Repeater"
+msgstr "Przemiennik"
+
+msgid "Truck"
+msgstr "Ciężarówka"
+
+msgid "Bicycle"
+msgstr "Rower"
+
+msgid "Hiker"
+msgstr "Pieszy"
+
+msgid "Boat"
+msgstr "Łódź"
+
+msgid "Ambulance"
+msgstr "Karetka"
+
+msgid "Fire"
+msgstr "Straż pożarna"
+
+msgid "Police"
+msgstr "Policja"
+
+msgid "Callsign"
+msgstr "Znak wywoławczy"
+
+msgid "Grid locator"
+msgstr "Lokator QTH"
+
+msgid "Speed"
+msgstr "Prędkość"
+
+msgid "Tone"
+msgstr "Ton"
+
+msgid "Weather"
+msgstr "Pogoda"

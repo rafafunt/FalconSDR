@@ -122,6 +122,93 @@ function acarsMeta(e) {
   return m;
 }
 
+// Distance and 8-point compass bearing from home location (if configured).
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const compassOf = (deg) => COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+function distFromHome(lat, lon) {
+  const loc = cfg().location;
+  if (!loc || (!loc.home_lat && !loc.home_lon) || lat === undefined || lon === undefined) return '';
+  const toRad = (d) => (d * Math.PI) / 180;
+  const lat1 = toRad(loc.home_lat), lon1 = toRad(loc.home_lon);
+  const lat2 = toRad(+lat), lon2 = toRad(+lon);
+  const dlat = lat2 - lat1, dlon = lon2 - lon1;
+  const a = Math.sin(dlat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dlon / 2) ** 2;
+  const km = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+  if (!Number.isFinite(km) || km > 20050) return '';
+  const y = Math.sin(dlon) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dlon);
+  const brg = ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+  const distStr = km < 10 ? km.toFixed(1) : String(Math.round(km));
+  return `${distStr} km ${compassOf(brg)}`;
+}
+
+// APRS symbols (primary / overlay tables -> readable station kind).
+const APRS_SYMBOLS = () => ({
+  '/>': t('Car'), '/-': t('House'), '/_': t('Weather station'), '/#': t('Digipeater'), '\\#': t('Digipeater'),
+  '/O': t('Balloon'), '/^': t('Aircraft'), '\\^': t('Aircraft'), '/S': t('Satellite'), '/&': 'IGate', '\\&': 'IGate',
+  '/r': t('Repeater'), '/k': t('Truck'), '/b': t('Bicycle'), '/[': t('Hiker'), '/Y': t('Boat'),
+  '/a': t('Ambulance'), '/f': t('Fire'), '/!': t('Police'),
+});
+function aprsWeatherParts(e) {
+  const w = e.weather || (e.type === 'weather' ? e : null);
+  if (!w) return [];
+  const out = [];
+  if (typeof w.temp_c === 'number') out.push(`${w.temp_c.toFixed(1)} °C`);
+  if (typeof w.humidity === 'number') out.push(`${w.humidity === 0 ? 100 : w.humidity}%`);
+  if (typeof w.pressure_hpa === 'number') out.push(`${w.pressure_hpa.toFixed(1)} hPa`);
+  if (typeof w.wind_mph === 'number') {
+    const kmh = Math.round(w.wind_mph * 1.60934);
+    const gust = typeof w.gust_mph === 'number' && w.gust_mph > w.wind_mph ? ` (${Math.round(w.gust_mph * 1.60934)})` : '';
+    const dir = typeof w.wind_dir === 'number' ? ` ${compassOf(w.wind_dir)}` : '';
+    out.push(`${kmh}${gust} km/h${dir}`);
+  }
+  if (typeof w.rain_24h_hin === 'number' && w.rain_24h_hin > 0) out.push(`${(w.rain_24h_hin * 0.254).toFixed(1)} mm/24h`);
+  return out;
+}
+
+// ITU E.212 Mobile Country Codes commonly seen on European/global TETRA networks.
+const TETRA_MCC = {
+  202: 'GR', 204: 'NL', 206: 'BE', 208: 'FR', 214: 'ES', 216: 'HU', 218: 'BA', 219: 'HR', 220: 'RS',
+  222: 'IT', 226: 'RO', 228: 'CH', 230: 'CZ', 231: 'SK', 232: 'AT', 234: 'GB', 238: 'DK', 240: 'SE',
+  242: 'NO', 244: 'FI', 246: 'LT', 247: 'LV', 248: 'EE', 255: 'UA', 257: 'BY', 260: 'PL', 262: 'DE',
+  268: 'PT', 270: 'LU', 272: 'IE', 284: 'BG', 286: 'TR', 293: 'SI', 302: 'CA', 310: 'US', 311: 'US',
+  505: 'AU', 530: 'NZ',
+};
+const tetraMccLabel = (mcc) => (TETRA_MCC[mcc] ? `MCC ${mcc} (${TETRA_MCC[mcc]})` : `MCC ${mcc}`);
+
+// Amateur radio (CW / RTTY / PSK): callsign and Maidenhead grid locator extraction.
+const _HAM_CALL_DE = /\b(?:DE|CQ(?:\s+DX)?)\s+([A-Z0-9]{1,2}\d[A-Z]{1,4}(?:\/[A-Z0-9]{1,4})?)\b/;
+const _HAM_GRID = /\b([A-R]{2}\d{2}(?:[a-xA-X]{2})?)\b/;
+function maidenheadToLatLon(grid) {
+  const g = grid.toUpperCase();
+  if (!/^[A-R]{2}\d{2}([A-X]{2})?$/.test(g)) return null;
+  let lon = (g.charCodeAt(0) - 65) * 20 - 180 + Number(g[2]) * 2;
+  let lat = (g.charCodeAt(1) - 65) * 10 - 90 + Number(g[3]) * 1;
+  if (g.length === 6) {
+    lon += (g.charCodeAt(4) - 65) * (2 / 24) + (1 / 24);
+    lat += (g.charCodeAt(5) - 65) * (1 / 24) + (1 / 48);
+  } else {
+    lon += 1.0;
+    lat += 0.5;
+  }
+  return { lat: Math.round(lat * 1e4) / 1e4, lon: Math.round(lon * 1e4) / 1e4 };
+}
+const hamMetaCache = new WeakMap();
+function hamMeta(e) {
+  if (e.kind !== 'text') return null;
+  let m = hamMetaCache.get(e);
+  if (m !== undefined) return m;
+  const txt = String(e.text || '').toUpperCase();
+  const cm = _HAM_CALL_DE.exec(txt);
+  const call = cm ? cm[1] : '';
+  const gm = _HAM_GRID.exec(call ? txt.replace(call, ' ') : txt);
+  const grid = gm ? gm[1] : '';
+  const pos = grid ? maidenheadToLatLon(grid) : null;
+  m = { call, grid, lat: pos ? pos.lat : undefined, lon: pos ? pos.lon : undefined };
+  hamMetaCache.set(e, m);
+  return m;
+}
+
 const pref = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v === '1'; } catch { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem(k, v ? '1' : '0'); } catch { /* private window */ } };
 
@@ -135,7 +222,7 @@ function searchTextOf(e) {
     e.source, e.to, e.src, e.dst, e.model, e.device_id !== undefined && e.device_id !== null ? `#${e.device_id}` : '',
     e.channel !== undefined && e.channel !== null ? `ch ${e.channel}` : '',
     e.category, e.mode, e.frame_type, e.type, e.subtype, e.gssi ? `gssi ${e.gssi}` : '',
-    e.issi ? `issi ${e.issi}` : '', e.mcc !== undefined ? `mcc ${e.mcc} mnc ${e.mnc}` : '',
+    e.issi ? `issi ${e.issi}` : '', e.mcc !== undefined ? `mcc ${e.mcc} mnc ${e.mnc} ${TETRA_MCC[e.mcc] || ''}` : '',
     e.freq_hz ? `${fmtChannel(e.freq_hz)} ${fmtExact(e.freq_hz)}` : '',
   ];
   if (Array.isArray(e.readings)) {
@@ -241,6 +328,7 @@ function body(e) {
   if ((e.kind === 'acars' || e.kind === 'vdl2') && (e.registration || e.text)) {
     const m = acarsMeta(e);
     const hasPos = m && m.lat !== undefined && m.lon !== undefined;
+    const dist = hasPos ? distFromHome(m.lat, m.lon) : '';
     return [
       h('b', e.registration || ''),
       e.flight ? h('span.muted', e.flight) : null,
@@ -248,6 +336,7 @@ function body(e) {
       m && m.route ? h('span.chip.mono', m.route) : null,
       m && m.fl ? h('span.chip.mono', m.fl) : null,
       m && m.fir ? h('span.chip.mono', m.fir) : null,
+      dist ? h('span.chip.mono', dist) : null,
       e._parts > 1 ? h('span.chip', t('{n} parts', { n: e._parts })) : null,
       hasPos ? mapLink(m) : null,
       e.text ? h('span.mono.msg-text', e.text.replace(/\s*\n\s*/g, ' · ')) : null,
@@ -255,37 +344,66 @@ function body(e) {
   }
   if (e.kind === 'vdl2') return [h('span.muted', `${e.src || '?'} → ${e.dst || '?'}`), h('span.chip', e.frame_type || '?')];
   if (e.kind === 'aprs') {
+    const sym = e.symbol ? APRS_SYMBOLS()[e.symbol] || '' : '';
+    const wx = aprsWeatherParts(e);
+    const dist = e.lat !== undefined ? distFromHome(e.lat, e.lon) : '';
+    const spd = typeof e.speed_kn === 'number' && e.speed_kn > 0
+      ? `${Math.round(e.speed_kn * 1.852)} km/h${typeof e.course === 'number' ? ' ' + compassOf(e.course) : ''}` : '';
+    const alt = typeof e.altitude_m === 'number' ? `${e.altitude_m} m` : '';
     const where = e.lat !== undefined ? `${(+e.lat).toFixed(4)}, ${(+e.lon).toFixed(4)}` : '';
-    return [h('b', e.source), h('span.muted', APRS_TYPE()[e.type] || e.type || ''), where ? h('span', where) : null, e.comment || e.text ? h('span', e.comment || e.text) : null, mapLink(e)];
+    return [
+      h('b', e.source),
+      sym ? h('span.chip', sym) : (e.type ? h('span.muted', APRS_TYPE()[e.type] || e.type) : null),
+      ...wx.slice(0, 4).map((w) => h('span.chip.mono', w)),
+      spd ? h('span.chip.mono', spd) : null,
+      alt ? h('span.chip.mono', alt) : null,
+      dist ? h('span.chip.mono', dist) : (where ? h('span.mono.small.muted', where) : null),
+      e.comment || e.text ? h('span', e.comment || e.text) : null,
+      mapLink(e),
+    ];
   }
-  if (e.kind === 'text') return [h('span.chip', e.mode), h('span.mono.msg-text', e.text)];
+  if (e.kind === 'text') {
+    const hm = hamMeta(e);
+    const dist = hm && hm.lat !== undefined ? distFromHome(hm.lat, hm.lon) : '';
+    return [
+      h('span.chip', e.mode),
+      hm && hm.call ? h('b', hm.call) : null,
+      hm && hm.grid ? h('span.chip.mono', hm.grid) : null,
+      dist ? h('span.chip.mono', dist) : null,
+      hm && hm.lat !== undefined ? mapLink(hm) : null,
+      h('span.mono.msg-text', e.text),
+    ];
+  }
   if (e.kind === 'sstv') {
     return [h('b', e.mode), e.complete ? null : h('span.chip.warn', t('incomplete')), e.image ? thumbnail(e.image) : null];
   }
   if (e.kind === 'tetra') {
     const sub = e.subtype || '';
     if (sub === 'sync') {
-      return [h('b', `MCC ${e.mcc} / MNC ${e.mnc}`), h('span.chip', `CC ${e.cc}`), h('span.muted', `TS ${e.ts || 1}`)];
+      return [h('b', `${tetraMccLabel(e.mcc)} / MNC ${e.mnc}`), h('span.chip', `CC ${e.cc}`), h('span.muted', `TS ${e.ts || 1}`)];
     }
     if (sub === 'sysinfo') {
-      return [h('b', `MCC ${e.mcc} / MNC ${e.mnc}`), h('span.chip', `LA ${e.la}`),
+      return [h('b', `${tetraMccLabel(e.mcc)} / MNC ${e.mnc}`), h('span.chip', `LA ${e.la}`),
         h('span.chip', { class: e.encrypted ? 'warn' : 'good' }, e.encrypted ? t('Encrypted network') : t('Clear network'))];
     }
     if (sub === 'call') {
       return [h('b', `GSSI ${e.gssi || 0}`), e.issi ? h('span.muted', `← ISSI ${e.issi}`) : null,
-        h('span.chip', e.event || 'call'), h('span.muted', `TS ${e.ts || 1}`)];
+        h('span.chip.good', e.event || 'call'), h('span.muted', `TS ${e.ts || 1}`)];
     }
     if (sub === 'encrypted') {
       return [h('b', e.gssi ? `GSSI ${e.gssi}` : t('Encrypted')), h('span.chip.warn', t('Encrypted (muted)')),
         h('span.muted', `TS ${e.ts || 1}`)];
     }
     if (sub === 'sds') {
-      return [h('b', `ISSI ${e.src || 0}`), h('span.muted', `→ ${e.dst || 0}`), h('span.chip', 'SDS'),
+      return [h('b', `ISSI ${e.src || 0}`), h('span.muted', `→ ${e.dst || 0}`), h('span.chip.accent', 'SDS'),
         e.text ? h('span.mono.msg-text', e.text) : null];
     }
     if (sub === 'lip') {
+      const dist = e.lat !== undefined ? distFromHome(e.lat, e.lon) : '';
       const where = e.lat !== undefined ? `${(+e.lat).toFixed(4)}, ${(+e.lon).toFixed(4)}` : '';
-      return [h('b', `ISSI ${e.src || 0}`), h('span.chip', 'LIP'), where ? h('span', where) : null, mapLink(e)];
+      return [h('b', `ISSI ${e.src || 0}`), h('span.chip.accent', 'LIP'),
+        dist ? h('span.chip.mono', dist) : null,
+        where ? h('span.mono.small.muted', where) : null, mapLink(e)];
     }
   }
   return [h('span', e.summary)];
@@ -298,6 +416,7 @@ export function whoOf(e) {
     if (e.src) return `ISSI ${e.src}`;
     if (e.mcc !== undefined) return `MCC ${e.mcc} / MNC ${e.mnc}`;
   }
+  if (e.kind === 'text') return hamMeta(e)?.call || '';
   return e.registration || e.source || e.src || e.model || '';
 }
 
@@ -305,22 +424,37 @@ export function whoOf(e) {
 function facts(e, count, times) {
   const time = (ts) => new Date(ts * 1000).toLocaleString();
   const am = acarsMeta(e);
-  const posObj = e.lat !== undefined && e.lon !== undefined ? e : (am && am.lat !== undefined && am.lon !== undefined ? am : null);
+  const hm = hamMeta(e);
+  const posObj = e.lat !== undefined && e.lon !== undefined ? e
+    : (am && am.lat !== undefined && am.lon !== undefined ? am : (hm && hm.lat !== undefined ? hm : null));
+  const dist = posObj ? distFromHome(posObj.lat, posObj.lon) : '';
+  const wx = e.kind === 'aprs' ? aprsWeatherParts(e) : [];
   const labelVal = (e.kind === 'acars' || e.kind === 'vdl2') && e.label
     ? (am && am.cat ? `${e.label} — ${am.cat.name}` : e.label) : '';
+  const altStr = am && am.fl ? `${am.fl} (${am.alt.toLocaleString()} ft)`
+    : (typeof e.altitude_m === 'number' ? `${e.altitude_m} m` : '');
+  const speedStr = typeof e.speed_kn === 'number' && e.speed_kn > 0
+    ? `${Math.round(e.speed_kn * 1.852)} km/h (${e.speed_kn} kn)${typeof e.course === 'number' ? ` · ${e.course}° ${compassOf(e.course)}` : ''}`
+    : (e.kind === 'text' && e.speed ? `${e.speed} ${e.addon === 'cw' ? 'WPM' : 'Bd'}` : '');
   const rows = [
     [t('Received'), count > 1 ? t('{n} times: {list}', { n: count, list: times.map((x) => fmtTime(new Date(x * 1000).toISOString())).join(', ') }) : time(e.ts)],
     [t('Decoder'), NAMES()[e.addon] || e.addon],
     [t('Frequency'), e.freq_hz ? `${fmtChannel(e.freq_hz)} MHz` : ''],
-    [t('Sender'), e.kind === 'sensor' ? deviceName(e) : whoOf(e)],
+    [t('Sender'), e.kind === 'sensor' ? deviceName(e) : (e.kind === 'text' ? '' : whoOf(e))],
     [t('Recipient'), e.to || (e.kind === 'vdl2' || e.kind === 'tetra' ? e.dst : '')],
+    [t('Callsign'), hm && hm.call ? hm.call : ''],
+    [t('Grid locator'), hm && hm.grid ? hm.grid : ''],
     [t('Flight'), e.flight],
     [t('Route'), am && am.route ? am.route : ''],
-    [t('Altitude'), am && am.fl ? `${am.fl} (${am.alt.toLocaleString()} ft)` : ''],
+    [t('Altitude'), altStr],
+    [t('Speed'), speedStr],
+    [t('Tone'), e.kind === 'text' && e.tone_hz ? `${e.tone_hz} Hz` : ''],
+    [t('Weather'), wx.length ? wx.join(' · ') : ''],
     [t('Message label'), labelVal],
     [t('Text'), e.text ? (e.text.includes('\n') ? h('pre.msg-text-block', e.text) : e.text) : ''],
     [t('Comment'), e.comment],
     [t('Position'), posObj ? [`${(+posObj.lat).toFixed(5)}, ${(+posObj.lon).toFixed(5)} `, mapLink(posObj)] : ''],
+    [t('Distance'), dist],
     ...(e.kind === 'sensor' ? readingsOf(e).map((r) => [t(r.label), readingText(r)]) : []),
     [t('Signal level'), typeof e.sig_level === 'number' ? `${e.sig_level.toFixed(1)} dB` : ''],
   ];
@@ -729,11 +863,18 @@ export function messagesView(root, hash = location.hash) {
     const copyVal = e.text || e.comment || e.summary || '';
     const freqKey = e.freq_hz ? freqSelKey(e.freq_hz) : '';
     const reg = (e.kind === 'acars' || e.kind === 'vdl2') && e.registration ? e.registration.replace(/[^A-Za-z0-9-]/g, '') : '';
+    const icaoHex = e.kind === 'vdl2' && /^[0-9A-Fa-f]{6}$/.test(String(e.src || '')) ? String(e.src).toLowerCase() : '';
+    const aprsCall = e.kind === 'aprs' && e.source ? e.source.trim() : '';
+    const hm = hamMeta(e);
+    const qrzCall = hm && hm.call ? hm.call.split('/')[0] : '';
     return h('div.row.wrap.msg-actions',
       copyVal ? h('button.ghost.small', { onclick: () => copyText(copyVal) }, icon('text'), t('Copy text')) : null,
       h('button.ghost.small', { onclick: () => copyText(JSON.stringify(cleanRawEvent(e), null, 2)) }, icon('copy'), t('Copy JSON')),
       who && query !== who.toLowerCase() ? h('button.ghost.small', { onclick: () => pick(who) }, t('Only this sender')) : null,
       reg ? h('a.btn.ghost.small', { href: `https://www.flightradar24.com/data/aircraft/${encodeURIComponent(reg.toLowerCase())}`, target: '_blank', rel: 'noopener' }, 'Flightradar24') : null,
+      icaoHex ? h('a.btn.ghost.small', { href: `https://globe.adsbexchange.com/?icao=${encodeURIComponent(icaoHex)}`, target: '_blank', rel: 'noopener' }, 'ADS-B Exchange') : null,
+      aprsCall ? h('a.btn.ghost.small', { href: `https://aprs.fi/#!call=a/${encodeURIComponent(aprsCall)}`, target: '_blank', rel: 'noopener' }, 'aprs.fi') : null,
+      qrzCall ? h('a.btn.ghost.small', { href: `https://www.qrz.com/db/${encodeURIComponent(qrzCall)}`, target: '_blank', rel: 'noopener' }, 'QRZ.com') : null,
       freqKey ? h('a.btn.ghost.small', { href: `#/recordings?sel=${encodeURIComponent(freqKey)}` }, icon('library'), t('Open recordings')) : null,
       freqKey ? h('a.btn.ghost.small', { href: `#/stats?sel=${encodeURIComponent(freqKey)}` }, icon('stats'), t('Statistics')) : null);
   }
