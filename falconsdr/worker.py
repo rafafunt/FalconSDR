@@ -22,6 +22,7 @@ import tempfile
 import threading
 import time
 from collections import deque
+from dataclasses import asdict, is_dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional
@@ -427,7 +428,8 @@ class Worker(threading.Thread):
         from .playback.favorites_store import FavoritesStore
         from .playback.quality_cache import QualityCache
         from .playback.transcription_cache import TranscriptionCache
-        transcripts, quality = TranscriptionCache()._data, QualityCache()._data
+        tr_cache, q_cache = TranscriptionCache(), QualityCache()
+        transcripts, quality = tr_cache._data, q_cache._data
         favorites = FavoritesStore()._keys
         if not (transcripts or quality or favorites):
             state[done_key] = True
@@ -454,9 +456,11 @@ class Worker(threading.Thread):
                 continue
             item = items.setdefault(rel, {"id": rel, "size": size_int})
             if key in transcripts:
-                item["transcript"] = transcripts[key]
+                val = transcripts[key]
+                item["transcript"] = asdict(val) if is_dataclass(val) else val
             if key in quality:
-                item["quality"] = quality[key]
+                val = quality[key]
+                item["quality"] = asdict(val) if is_dataclass(val) else val
             if key in favorites:
                 item["favorite"] = True
         batch = list(items.values())

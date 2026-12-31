@@ -31,8 +31,8 @@ from .audio_transcode import transcode_to_mp3
 from .calibration_log import CalibrationLogger
 from .edge_compensation import EdgeCompensation
 from .channelizer import (
-    USABLE_FRACTION, ScanWindow, channel_powers_dbfs, channel_powers_from_spectrum, extend_boundary_window,
-    plan_windows, spectrum_cumsum, spectrum_snapshot,
+    USABLE_FRACTION, ScanWindow, channel_bin_bounds, channel_powers_dbfs, channel_powers_from_spectrum,
+    extend_boundary_window, plan_windows, spectrum_cumsum, spectrum_snapshot_from_cumsum,
 )
 from .config import AppConfig, CONFIG_DIR, RecordingConfig, VfoRangeConfig
 from . import digital_voice
@@ -289,8 +289,8 @@ def _wide_anchor_windows(freqs: list[int], band: VfoRangeConfig, sample_rate: fl
 
 
 class _SpectrumWorker:
-    """Runs spectrum_snapshot() - a large FFT over the whole IQ block - on its
-    own thread, so a slow frame never delays live audio. Keeps only the
+    """Downsamples the tick's already-computed spectrum_cumsum() on its own
+    thread and emits it to the UI (no duplicate 72k FFT). Keeps only the
     latest job: a dropped spectrum frame is invisible, dropped audio isn't.
     """
 
@@ -304,10 +304,10 @@ class _SpectrumWorker:
         self._thread.start()
 
     def submit(
-        self, iq: np.ndarray, sample_rate: float, center_hz: float, trigger_dbfs: float, custom: bool = False,
+        self, spectrum: tuple | None, sample_rate: float, center_hz: float, trigger_dbfs: float, custom: bool = False,
     ) -> None:
         with self._lock:
-            self._pending = (iq, sample_rate, center_hz, trigger_dbfs, custom)
+            self._pending = (spectrum, sample_rate, center_hz, trigger_dbfs, custom)
         self._wake.set()
 
     def stop(self) -> None:
@@ -326,9 +326,9 @@ class _SpectrumWorker:
                 self._pending = None
             if job is None:
                 continue
-            iq, sample_rate, center_hz, trigger_dbfs, custom = job
+            spectrum, sample_rate, center_hz, trigger_dbfs, custom = job
             try:
-                freqs, db = spectrum_snapshot(iq, sample_rate, center_hz)
+                freqs, db = spectrum_snapshot_from_cumsum(spectrum, sample_rate, center_hz)
                 self._signals.spectrum_ready.emit(freqs, db, trigger_dbfs, custom)
             except Exception:
                 pass
@@ -553,6 +553,12 @@ class ScannerEngine(threading.Thread):
         # Vectorized mirror of self.blacklist - see _rebuild_blacklist_arrays().
         # (frequencies, margins) as one object: the scan loop reads it while another thread replaces it.
         self._bl_arrays = (np.empty(0, dtype=np.float64), np.empty(0, dtype=np.float64))
+        self._bl_version = 0
+        self._bl_cache_ver = -1
+        self._bl_mask_cache: dict[int, np.ndarray] = {}
+        self._bw_version = 0
+        self._bw_cache_ver = -1
+        self._bin_bounds_cache: dict[int, tuple[int, float, tuple[np.ndarray, np.ndarray]]] = {}
         self._rebuild_blacklist_arrays()
 
         self._stop_evt = threading.Event()
@@ -1003,14 +1009,49 @@ class ScannerEngine(threading.Thread):
         self._rebuild_blacklist_arrays()
 
     def _rebuild_blacklist_arrays(self) -> None:
-        """Numpy copy of self.blacklist for _blacklist_mask(), rebuilt only
-        when the blacklist changes. The per-tick check compares every window
-        frequency against a blacklist that grows with each "Skip + blacklist";
-        done in Python it slowed the loop down the longer the app ran.
-        """
-        entries = list(self.blacklist)
+        """Numpy copy of enabled entries in self.blacklist for _blacklist_mask(),
+        rebuilt only when the blacklist changes. Disabled entries stay saved in
+        the list without blocking scanning."""
+        entries = [e for e in self.blacklist if e.enabled]
         self._bl_arrays = (np.array([e.freq_hz for e in entries], dtype=np.float64),
                            np.array([e.margin_hz for e in entries], dtype=np.float64))
+        self._bl_version += 1
+
+    def _window_blacklist_mask(self, window: ScanWindow) -> np.ndarray:
+        """Cached per-window blacklist mask (invalidated lazily on the scan thread
+        when _bl_version changes - avoids cross-thread dict mutation and id() reuse)."""
+        ver = self._bl_version
+        if ver != self._bl_cache_ver:
+            self._bl_mask_cache.clear()
+            self._bl_cache_ver = ver
+        wid = id(window)
+        mask = self._bl_mask_cache.get(wid)
+        if mask is not None:
+            return mask
+        mask = self._blacklist_mask(window.freqs)
+        if len(self._bl_mask_cache) > 128:
+            self._bl_mask_cache.clear()
+        self._bl_mask_cache[wid] = mask
+        return mask
+
+    def _window_bin_bounds(
+        self, window: ScanWindow, bin_freqs: np.ndarray, sample_rate: float,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Cached FFT (lo, hi) bin indices for ``window.freqs`` (scan-thread owned)."""
+        ver = self._bw_version
+        if ver != self._bw_cache_ver:
+            self._bin_bounds_cache.clear()
+            self._bw_cache_ver = ver
+        wid = id(window)
+        key = (bin_freqs.size, sample_rate)
+        cached = self._bin_bounds_cache.get(wid)
+        if cached is not None and cached[:2] == key:
+            return cached[2]
+        bounds = channel_bin_bounds(bin_freqs, window.center_hz, window.freqs, self._channel_bw_map)
+        if len(self._bin_bounds_cache) > 128:
+            self._bin_bounds_cache.clear()
+        self._bin_bounds_cache[wid] = (*key, bounds)
+        return bounds
 
     def _blacklist_mask(self, freqs: list[int]) -> np.ndarray:
         """Vectorized [self._is_blacklisted(f) for f in freqs]."""
@@ -1536,6 +1577,8 @@ class ScannerEngine(threading.Thread):
             self._macro_cycle_counter = 0.0
             self._default_due = False
             self._channel_bw_map = bw_map
+            self._bw_version += 1
+            self._bl_version += 1
             self._channel_name_map = name_map
             self._channel_name_by_khz = name_by_khz
             self._channel_mod_map = mod_map
@@ -1602,12 +1645,13 @@ class ScannerEngine(threading.Thread):
         """Steps the SoftwareAgc from this tick's IQ peak; no-op unless "sw_auto"."""
         if self._software_agc is None or iq.size == 0:
             return
-        mag = np.abs(iq)
-        level_db = 20.0 * math.log10(float(np.sqrt(np.mean(mag * mag))) + 1e-9)
+        # Power (real^2 + imag^2) avoids 72k complex sqrt() calls from np.abs(iq) on every tick.
+        pwr = iq.real * iq.real + iq.imag * iq.imag
+        level_db = 10.0 * math.log10(float(np.mean(pwr)) + 1e-18)
         if self._gain_step is not None:
             if not self._gain_step_landed(level_db):
                 return
-        peak = float(np.max(mag))
+        peak = math.sqrt(float(np.max(pwr)))
         old_gain_db = self._software_agc.gain_db
         # Somebody is talking: only clipping or a really wrong level is worth a step now, the rest waits for the pause.
         busy = bool(self._taps) or any(s.linger_deadline is None for s in self._slots.values())
@@ -1684,7 +1728,7 @@ class ScannerEngine(threading.Thread):
                 window = self._pick_next_locked()
                 if window is None:
                     return None
-                if any(not self._is_blacklisted(f) for f in window.freqs):
+                if not self._window_blacklist_mask(window).all():
                     return window
             return None
 
@@ -1751,15 +1795,15 @@ class ScannerEngine(threading.Thread):
     _SPECTRUM_FPS = 10.0
 
     def _submit_spectrum(
-        self, iq: np.ndarray, sample_rate: float, center_hz: float, trigger_dbfs: float, custom: bool = False,
+        self, spectrum: tuple | None, sample_rate: float, center_hz: float, trigger_dbfs: float, custom: bool = False,
     ) -> None:
-        """Hands the IQ block to _SpectrumWorker, at most _SPECTRUM_FPS times
-        a second - a skipped frame only affects the display."""
+        """Hands the already-computed spectrum_cumsum() to _SpectrumWorker, at
+        most _SPECTRUM_FPS times a second - a skipped frame only affects the display."""
         now = time.monotonic()
         if now - self._last_spectrum_submit_at < 1.0 / self._SPECTRUM_FPS:
             return
         self._last_spectrum_submit_at = now
-        self._spectrum_worker.submit(iq, sample_rate, center_hz, trigger_dbfs, custom)
+        self._spectrum_worker.submit(spectrum, sample_rate, center_hz, trigger_dbfs, custom)
 
     def _emit_freqs(self) -> None:
         """What the frequency display shows: every
@@ -1865,7 +1909,7 @@ class ScannerEngine(threading.Thread):
 
                 # 2. New activity - a first detection in this window, or one
                 # more channel next to those already active.
-                not_blacklisted = ~self._blacklist_mask(window.freqs)
+                bl_mask = self._window_blacklist_mask(window)
                 # A broadcast FM station fills ~±100 kHz, so the channels
                 # next to an active WFM slot only see its sidebands - never
                 # a second station (a constant-envelope FM sideband also
@@ -1876,20 +1920,44 @@ class ScannerEngine(threading.Thread):
                 tetra_active = [
                     s.freq_hz for s in self._slots.values() if s.modulation == Modulation.TETRA
                 ]
-                candidate_freqs = [
-                    f for f, ok in zip(window.freqs, not_blacklisted)
-                    if ok and f not in self._slots
-                    and not any(abs(f - w) < _WFM_GUARD_HZ for w in wfm_active)
-                    and not any(abs(f - t) < _TETRA_GUARD_HZ for t in tetra_active)
-                    and not (self._shared and self._shared.taken_by_other(f, self))
-                ]
+                use_all_bounds = (
+                    not self._slots and self._shared is None and not bl_mask.any()
+                )
+                if use_all_bounds:
+                    candidate_freqs = window.freqs
+                    cand_indices = None
+                else:
+                    candidate_freqs = []
+                    cand_indices = []
+                    slots = self._slots
+                    shared = self._shared
+                    for idx, (f, blocked) in enumerate(zip(window.freqs, bl_mask)):
+                        if (not blocked and f not in slots
+                                and not any(abs(f - w) < _WFM_GUARD_HZ for w in wfm_active)
+                                and not any(abs(f - t) < _TETRA_GUARD_HZ for t in tetra_active)
+                                and not (shared and shared.taken_by_other(f, self))):
+                            candidate_freqs.append(f)
+                            cand_indices.append(idx)
                 raw_powers: dict[int, float] = {}
                 best_freq = best_level = None
                 cand_freq = cand_level = cand_trigger = None
                 if candidate_freqs:
-                    raw_powers = channel_powers_from_spectrum(
-                        spectrum, window.center_hz, candidate_freqs, self._channel_bw_map,
-                    )
+                    if spectrum is not None and cand_indices is None:
+                        bounds = self._window_bin_bounds(window, spectrum[0], sample_rate)
+                        raw_powers = channel_powers_from_spectrum(
+                            spectrum, window.center_hz, candidate_freqs, self._channel_bw_map, bin_bounds=bounds,
+                        )
+                    elif spectrum is not None and len(candidate_freqs) > 16:
+                        # Slice precomputed window bin bounds in one pass (no searchsorted on 72k bins).
+                        w_lo, w_hi = self._window_bin_bounds(window, spectrum[0], sample_rate)
+                        raw_powers = channel_powers_from_spectrum(
+                            spectrum, window.center_hz, candidate_freqs, self._channel_bw_map,
+                            bin_bounds=(w_lo[cand_indices], w_hi[cand_indices]),
+                        )
+                    else:
+                        raw_powers = channel_powers_from_spectrum(
+                            spectrum, window.center_hz, candidate_freqs, self._channel_bw_map,
+                        )
                     # Edge-corrected for triggering only; raw_powers go to logs/metadata.
                     corrected = self._apply_edge_compensation(raw_powers, window.center_hz)
                     best_freq, best_level = _strongest(corrected)
@@ -1908,7 +1976,7 @@ class ScannerEngine(threading.Thread):
                 )
                 band = _live_band(self.config, window)
                 self._submit_spectrum(
-                    iq, sample_rate, window.center_hz, effective_trigger,
+                    spectrum, sample_rate, window.center_hz, effective_trigger,
                     band is not None and band.has_advanced_overrides,
                 )
                 self._emit_state(self._display_state())

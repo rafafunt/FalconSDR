@@ -50,19 +50,9 @@ def dumps_chunked(data: dict, **kwargs) -> str:
     return "{" + ",".join(json.dumps(k, **kwargs) + ":" + json.dumps(v, **kwargs) for k, v in list(data.items())) + "}"
 
 
-_write_locks: dict[str, threading.Lock] = {}
-_write_locks_guard = threading.Lock()
-
-
-def _write_lock(path: Path) -> threading.Lock:
-    with _write_locks_guard:
-        return _write_locks.setdefault(str(path), threading.Lock())
-
-
-def atomic_write_text(path: Path, text: str, private: bool = False) -> None:
-    """Write-then-rename, so a crash/power cut mid-write never leaves a
-    truncated file behind - a half-written config.json used to load as
-    "corrupt" -> silent defaults, which the next save() then made permanent."""
+def _atomic_write(path: Path, write_fn, private: bool = False) -> None:
+    """Write-then-rename under a per-path lock with Windows rename retry, so a
+    crash/power cut mid-write never leaves a truncated file behind."""
     path.parent.mkdir(parents=True, exist_ok=True)
     # Unique per thread: two HTTP threads saving the same file at once must not
     # write into (or rename away) each other's temporary file. One at a time per
@@ -72,7 +62,7 @@ def atomic_write_text(path: Path, text: str, private: bool = False) -> None:
         try:
             # newline="": csv already writes its own "\r\n" - no second translation on Windows.
             with temporary.open("w", encoding="utf-8", newline="") as f:
-                f.write(text)
+                write_fn(f)
             if private:
                 temporary.chmod(0o600)  # no-op on Windows; keeps other local users out of the password
             for attempt in range(5):
@@ -86,6 +76,48 @@ def atomic_write_text(path: Path, text: str, private: bool = False) -> None:
                     time.sleep(0.05 * (attempt + 1))
         finally:
             temporary.unlink(missing_ok=True)
+
+
+def atomic_write_json_map(path: Path, items, encode_value=None, ensure_ascii: bool = True, private: bool = False) -> None:
+    """Stream-write a large JSON object atomically in small buffered chunks.
+    Avoids allocating a 40+ MB joined string + 40+ MB UTF-8 bytes buffer in RAM
+    (critical on Raspberry Pi) and yields briefly between chunks so the scan
+    loop's live audio never stalls."""
+    def _write(f) -> None:
+        f.write("{")
+        buf: list[str] = []
+        first = True
+        for i, (k, v) in enumerate(items, 1):
+            val = encode_value(v) if encode_value is not None else v
+            entry = json.dumps(k, ensure_ascii=ensure_ascii) + ":" + json.dumps(val, ensure_ascii=ensure_ascii)
+            buf.append(entry if first else "," + entry)
+            first = False
+            if len(buf) >= 512:
+                f.write("".join(buf))
+                buf.clear()
+            if not i % 2000:
+                time.sleep(0.002)
+        if buf:
+            f.write("".join(buf))
+        f.write("}")
+
+    _atomic_write(path, _write, private=private)
+
+
+_write_locks: dict[str, threading.Lock] = {}
+_write_locks_guard = threading.Lock()
+
+
+def _write_lock(path: Path) -> threading.Lock:
+    with _write_locks_guard:
+        return _write_locks.setdefault(str(path), threading.Lock())
+
+
+def atomic_write_text(path: Path, text: str, private: bool = False) -> None:
+    """Write-then-rename, so a crash/power cut mid-write never leaves a
+    truncated file behind - a half-written config.json used to load as
+    "corrupt" -> silent defaults, which the next save() then made permanent."""
+    _atomic_write(path, lambda f: f.write(text), private=private)
 
 
 def quarantine(path: Path) -> None:
@@ -277,6 +309,8 @@ class ScheduleEntry:
     # Built-in decoders (acars, aprs, tetra, sstv, cw, rtty, psk) active during this scanning range; their configured
     # frequencies are scanned automatically without turning their global Add-ons switches on.
     decoders: list[str] = field(default_factory=list)
+    # Allows pausing a single schedule entry without deleting it or unchecking all its days.
+    enabled: bool = True
 
 
 @dataclass
@@ -409,6 +443,8 @@ class AppConfig:
     memory_list_enabled: bool = True
     # Memory List folders, kept so empty ones don't disappear.
     channel_folders: list[str] = field(default_factory=list)
+    # Blacklist folders, kept so empty ones don't disappear.
+    blacklist_folders: list[str] = field(default_factory=list)
     # "auto" (the browser's/OS's language), "en" or a code with a
     # falconsdr/locale/<code>.po file.
     language: str = "auto"
@@ -497,6 +533,7 @@ class AppConfig:
             default_blacklist_margin_hz=raw.get("default_blacklist_margin_hz", 5000),
             memory_channel_bandwidth_hz=raw.get("memory_channel_bandwidth_hz", 12_500),
             channel_folders=list(raw.get("channel_folders", [])),
+            blacklist_folders=list(raw.get("blacklist_folders", [])),
             memory_list_enabled=raw.get("memory_list_enabled", True),
             language=raw.get("language", "auto"),
             legal_disclaimer=_from_dict(LegalDisclaimerConfig, raw.get("legal_disclaimer", {})),

@@ -9,7 +9,7 @@ from dataclasses import fields
 from pathlib import Path
 from typing import Dict
 
-from falconsdr.config import atomic_write_text, dumps_chunked, quarantine
+from falconsdr.config import atomic_write_json_map, quarantine
 from falconsdr.playback.config import QUALITY_CACHE_FILE
 from falconsdr.playback.models import QualityMetrics
 
@@ -17,12 +17,37 @@ logger = logging.getLogger(__name__)
 _QUALITY_FIELDS = {f.name for f in fields(QualityMetrics)}
 
 
+def _quality_to_dict(entry: QualityMetrics | dict) -> dict:
+    if isinstance(entry, dict):
+        return entry
+    return {
+        "noise_floor": entry.noise_floor,
+        "signal_level": entry.signal_level,
+        "snr_db": entry.snr_db,
+        "clipping_ratio": entry.clipping_ratio,
+        "quality_score": entry.quality_score,
+        "duration_sec": entry.duration_sec,
+        "readable": entry.readable,
+        "speech_prob": entry.speech_prob,
+        "version": entry.version,
+    }
+
+
+def _dict_to_quality(raw: dict) -> QualityMetrics | None:
+    try:
+        return QualityMetrics(**{k: v for k, v in raw.items() if k in _QUALITY_FIELDS})
+    except (TypeError, ValueError):
+        return None
+
+
 class QualityCache:
     def __init__(self, cache_file: Path = QUALITY_CACHE_FILE):
         self.cache_file = cache_file
         self._lock = threading.Lock()
         self._save_lock = threading.Lock()
-        self._data: Dict[str, dict] = {}
+        # Stores slotted QualityMetrics directly (shared with Recording.quality) so
+        # 140k+ entries are never duplicated as both raw dicts and dataclasses.
+        self._data: Dict[str, QualityMetrics | dict] = {}
         self._version = 0        # bumped by every change
         self._saved_version = 0  # ...and what the file on disk has
         self._load()
@@ -30,10 +55,17 @@ class QualityCache:
     def _load(self) -> None:
         if self.cache_file.exists():
             try:
-                raw = json.loads(self.cache_file.read_text(encoding="utf-8"))
+                with self.cache_file.open("r", encoding="utf-8") as f:
+                    raw = json.load(f)
                 if not isinstance(raw, dict):
                     raise ValueError("quality cache is not a JSON object")
-                self._data = raw
+                data: Dict[str, QualityMetrics | dict] = {}
+                while raw:
+                    k, v = raw.popitem()
+                    if isinstance(v, dict):
+                        qm = _dict_to_quality(v)
+                        data[k] = qm if qm is not None else v
+                self._data = data
             except (ValueError, OSError):
                 logger.warning("Failed to load the quality cache, starting fresh")
                 quarantine(self.cache_file)      # also when it only could not be read: the next save must not replace it
@@ -50,15 +82,15 @@ class QualityCache:
             self._version += 1
 
     def save(self) -> None:
-        """Writes the file if anything changed since the last write (46k entries take ~0.3 s of CPU to encode)."""
+        """Stream-writes the file if anything changed since the last write."""
         with self._save_lock:
             with self._lock:
                 if self._version == self._saved_version:
                     return
                 version = self._version
-                snapshot = dict(self._data)
+                snapshot = list(self._data.items())
             try:
-                atomic_write_text(self.cache_file, dumps_chunked(snapshot))
+                atomic_write_json_map(self.cache_file, snapshot, encode_value=_quality_to_dict)
                 with self._lock:
                     self._saved_version = max(self._saved_version, version)
             except OSError as exc:
@@ -67,28 +99,16 @@ class QualityCache:
     def get(self, key: str) -> QualityMetrics | None:
         with self._lock:
             raw = self._data.get(key)
+        if isinstance(raw, QualityMetrics):
+            return raw
         if not isinstance(raw, dict):
             return None
-        try:
-            return QualityMetrics(**{k: v for k, v in raw.items() if k in _QUALITY_FIELDS})
-        except (TypeError, ValueError):
-            return None
+        return _dict_to_quality(raw)
 
     def put(self, key: str, quality: QualityMetrics) -> None:
-        entry = {
-            "noise_floor": quality.noise_floor,
-            "signal_level": quality.signal_level,
-            "snr_db": quality.snr_db,
-            "clipping_ratio": quality.clipping_ratio,
-            "quality_score": quality.quality_score,
-            "duration_sec": quality.duration_sec,
-            "readable": quality.readable,
-            "speech_prob": quality.speech_prob,
-            "version": quality.version,
-        }
         with self._lock:
             self._version += 1
-            self._data[key] = entry
+            self._data[key] = quality
 
     def remove(self, key: str) -> None:
         """Removes a single entry (e.g. right after the user manually deletes a recording)."""

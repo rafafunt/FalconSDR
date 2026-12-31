@@ -7,7 +7,7 @@ wideband path (_demod_wfm): decimating to AUDIO_RATE first would filter its
 from __future__ import annotations
 
 import numpy as np
-from scipy.signal import butter, firwin, lfilter, resample_poly
+from scipy.signal import butter, firwin, lfilter, resample_poly, upfirdn
 
 from .models import Modulation
 
@@ -118,7 +118,26 @@ class StreamResampler:
         g = np.gcd(up, down)
         self.up, self.down = up // g, down // g
         self._taps = _taps
-        half_up = (len(_taps) - 1) // 2 if _taps is not None else self._HALF_LEN * max(self.up, self.down)
+        if _taps is not None:
+            half_up = (len(_taps) - 1) // 2
+            h = np.asarray(_taps, dtype=np.float32) * np.float32(self.up)
+        else:
+            max_rate = max(self.up, self.down)
+            half_up = self._HALF_LEN * max_rate
+            if self.up == self.down == 1:
+                h = np.ones(1, dtype=np.float32)
+                half_up = 0
+            else:
+                h = (firwin(2 * half_up + 1, 1.0 / max_rate, window=("kaiser", 5.0)) * self.up).astype(np.float32)
+        # Pre-pad filter taps once (mirrors scipy.signal.resample_poly) so process()
+        # never recomputes firwin() or reallocates padded taps on every 30 ms tick.
+        n_pre_pad = self.down - (half_up % self.down)
+        self._n_pre_remove = (half_up + n_pre_pad) // self.down
+        self._h32 = np.concatenate((
+            np.zeros(n_pre_pad, dtype=np.float32),
+            h,
+            np.zeros(self.down, dtype=np.float32),
+        ))
         self._half = -(-half_up // self.up)  # in input samples
         self._hist = np.zeros(0, dtype=np.complex64)
         self._start = 0   # stream index of _hist[0], always a multiple of down
@@ -127,13 +146,30 @@ class StreamResampler:
     def process(self, x: np.ndarray) -> np.ndarray:
         if self._pre is not None:
             x = self._pre.process(x)
-        seg = np.concatenate([self._hist, x])
+        if self._hist.size:
+            seg = np.concatenate([self._hist, x])
+        else:
+            seg = np.asarray(x)
         end = self._start + seg.size
-        y = resample_poly(seg, self.up, self.down) if self._taps is None else resample_poly(seg, self.up, self.down, window=self._taps)
         first = self._start * self.up // self.down  # output index of y[0]
         last = (end - self._half) * self.up // self.down  # outputs from here on still see the edge
         lo = max(self._next, first)
-        out = y[lo - first:max(lo, last) - first]
+        hi = max(lo, last)
+        if hi <= lo:
+            out = np.zeros(0, dtype=np.complex64 if np.iscomplexobj(seg) else np.float32)
+        elif self.up == self.down == 1:
+            out = seg[lo - first:hi - first]
+        else:
+            s0 = self._n_pre_remove + (lo - first)
+            s1 = self._n_pre_remove + (hi - first)
+            if np.iscomplexobj(seg):
+                c = seg.astype(np.complex64, copy=False)
+                re = upfirdn(self._h32, c.real, self.up, self.down)[s0:s1]
+                im = upfirdn(self._h32, c.imag, self.up, self.down)[s0:s1]
+                out = (re + 1j * im).astype(np.complex64, copy=False)
+            else:
+                r = seg.astype(np.float32, copy=False)
+                out = upfirdn(self._h32, r, self.up, self.down)[s0:s1]
         self._next = max(self._next, last)
         keep_from = (self._next * self.down // self.up - 2 * self._half) // self.down * self.down
         keep_from = max(self._start, keep_from)
@@ -311,7 +347,9 @@ class Demodulator:
             self._mix_key = (n, shift_hz)
         turn = np.complex64(np.exp(-2j * np.pi * shift_hz * (self._mix_index / self.sample_rate)))
         self._mix_index = (self._mix_index + n) % int(round(self.sample_rate))
-        return (iq * turn) * self._mix_base
+        out = iq * self._mix_base
+        out *= turn
+        return out
 
     def discriminate(self, iq: np.ndarray, offset_hz: float, rate: int) -> np.ndarray:
         """Raw FM discriminator output at ``rate`` (radians/sample) - what a

@@ -28,11 +28,17 @@ def _ts(naive: datetime, utc: bool) -> float:
     return (naive.replace(tzinfo=timezone.utc) if utc else naive).timestamp()
 
 
-def overview(recordings: list[Recording], *, days: int = 0, day: str = "", since_day: str = "", until_day: str = "",
-             utc: bool = False, library_since: float | None = None, now: float | None = None) -> dict:
-    """``recordings``: everything in the chosen scope, of any time - the period before and "heard for the first time" need it.
-    ``days``: 1 = the last 24 hours, n = today and the n-1 days before, 0 = everything; ``day`` ("2026-12-26") wins over it,
-    and ``since_day``/``until_day`` (inclusive YYYY-MM-DD bounds) give a custom range."""
+def period_bounds(
+    *,
+    days: int = 0,
+    day: str = "",
+    since_day: str = "",
+    until_day: str = "",
+    utc: bool = False,
+    library_since: float | None = None,
+    now: float | None = None,
+) -> tuple[float | None, float, tuple[float, float] | None, date | None, date | None, datetime]:
+    """Computes (since, until, before, start_d, end_d, now_dt) for a statistics period."""
     now = time.time() if now is None else now
     now_dt = datetime.fromtimestamp(now, timezone.utc).replace(tzinfo=None) if utc else datetime.fromtimestamp(now)
     until = now + 1
@@ -59,49 +65,99 @@ def overview(recordings: list[Recording], *, days: int = 0, day: str = "", since
     else:
         since = length = None
     # The same stretch of time before: a day that has only begun is compared with the same part of the earlier one.
-    before = (since - length, until - length) if since is not None and length and library_since is not None and library_since <= since - length else None
+    before = (
+        (since - length, until - length)
+        if since is not None and length and library_since is not None and library_since <= since - length
+        else None
+    )
+    return since, until, before, start_d, end_d, now_dt
+
+
+def overview(
+    recordings: Iterable[Recording],
+    *,
+    days: int = 0,
+    day: str = "",
+    since_day: str = "",
+    until_day: str = "",
+    utc: bool = False,
+    library_since: float | None = None,
+    now: float | None = None,
+    first_by_freq: dict[int, float] | None = None,
+) -> dict:
+    """``recordings``: everything in the chosen scope (or the time-bounded slice when ``first_by_freq`` is provided).
+    ``days``: 1 = the last 24 hours, n = today and the n-1 days before, 0 = everything; ``day`` ("2026-12-26") wins over it,
+    and ``since_day``/``until_day`` (inclusive YYYY-MM-DD bounds) give a custom range."""
+    since, until, before, start_d, end_d, now_dt = period_bounds(
+        days=days, day=day, since_day=since_day, until_day=until_day,
+        utc=utc, library_since=library_since, now=now,
+    )
 
     hourly = bool(day) or days == 1 or (start_d is not None and end_d is not None and start_d == end_d)
     slots: dict[object, list[float]] = {}
     heat = [[0] * 24 for _ in range(7)]
-    freqs: dict[int, dict] = {}
-    first: dict[int, float] = {}
+    freqs: dict[int, list] = {}  # hz -> [count, duration, last_ts, last_dt, q_sum, q_n]
+    first: dict[int, float] = dict(first_by_freq) if first_by_freq is not None else {}
     prev: dict[int, list[float]] = {}
+    first_ts = float("inf")
+    last_ts = float("-inf")
     first_dt = last_dt = None
-    q_sum = q_n = 0.0
+    q_sum = 0.0
+    q_n = 0
+    before_lo = before[0] if before is not None else 0.0
+    before_hi = before[1] if before is not None else 0.0
+    has_before = before is not None
+    has_since = since is not None
+    since_val = since if since is not None else 0.0
+    inf = float("inf")
+
     for r in with_breaks(recordings):
-        ts, hz = r.dt_utc.timestamp(), r.freq_hz
-        if ts < first.get(hz, float("inf")):
+        ts = r.ts
+        hz = r.freq_hz
+        if ts < first.get(hz, inf):
             first[hz] = ts
         if ts >= until:
             continue
-        dur = r.quality.duration_sec if r.quality is not None else 0.0
-        if since is not None and ts < since:
-            if before is not None and before[0] <= ts < before[1]:
-                p = prev.setdefault(hz, [0, 0.0])
-                p[0] += 1
-                p[1] += dur
+        qm = r.quality
+        dur = qm.duration_sec if qm is not None else 0.0
+        if has_since and ts < since_val:
+            if has_before and before_lo <= ts < before_hi:
+                p = prev.get(hz)
+                if p is None:
+                    prev[hz] = [1, dur]
+                else:
+                    p[0] += 1
+                    p[1] += dur
             continue
         dt = r.dt_utc if utc else r.dt_local
-        if first_dt is None or dt < first_dt:
+        if ts < first_ts:
+            first_ts = ts
             first_dt = dt
-        if last_dt is None or dt > last_dt:
+        if ts > last_ts:
+            last_ts = ts
             last_dt = dt
         heat[dt.weekday()][dt.hour] += 1
-        slot = slots.setdefault((dt.toordinal(), dt.hour) if hourly else dt.toordinal(), [0, 0.0])
-        slot[0] += 1
-        slot[1] += dur
+        skey = (dt.toordinal(), dt.hour) if hourly else dt.toordinal()
+        slot = slots.get(skey)
+        if slot is None:
+            slots[skey] = [1, dur]
+        else:
+            slot[0] += 1
+            slot[1] += dur
         f = freqs.get(hz)
         if f is None:
-            f = freqs[hz] = {"count": 0, "duration": 0.0, "last": dt, "q": 0.0, "qn": 0}
-        f["count"] += 1
-        f["duration"] += dur
-        if dt > f["last"]:
-            f["last"] = dt
-        if r.quality is not None and r.quality.readable:
-            f["q"] += r.quality.quality_score
-            f["qn"] += 1
-            q_sum += r.quality.quality_score
+            freqs[hz] = f = [1, dur, ts, dt, 0.0, 0]
+        else:
+            f[0] += 1
+            f[1] += dur
+            if ts > f[2]:
+                f[2] = ts
+                f[3] = dt
+        if qm is not None and qm.readable:
+            qs = qm.quality_score
+            f[4] += qs
+            f[5] += 1
+            q_sum += qs
             q_n += 1
 
     unit, timeline = "hour", []
@@ -140,9 +196,17 @@ def overview(recordings: list[Recording], *, days: int = 0, day: str = "", since
 
     known = since is not None and library_since is not None and library_since < since
     frequencies = sorted((
-        {"freq_hz": hz, "count": f["count"], "prev": int(prev.get(hz, (0,))[0]) if before else None, "new": known and first[hz] >= since,
-         "quality": round(f["q"] / f["qn"], 1) if f["qn"] else 0.0, "duration": f["duration"], "last": f["last"].isoformat()}
-        for hz, f in freqs.items()), key=lambda f: -f["count"])
+        {
+            "freq_hz": hz,
+            "count": f[0],
+            "prev": int(prev.get(hz, (0,))[0]) if before else None,
+            "new": known and first[hz] >= since,
+            "quality": round(f[4] / f[5], 1) if f[5] else 0.0,
+            "duration": f[1],
+            "last": f[3].isoformat(),
+        }
+        for hz, f in freqs.items()
+    ), key=lambda f: -f["count"])
     return {
         "summary": {
             "count": sum(f["count"] for f in frequencies),
@@ -153,7 +217,11 @@ def overview(recordings: list[Recording], *, days: int = 0, day: str = "", since
             "frequencies": len(frequencies),
             "new": sum(f["new"] for f in frequencies),
             "busiest_hz": frequencies[0]["freq_hz"] if frequencies else None,
-            "prev": {"count": int(sum(p[0] for p in prev.values())), "duration": sum(p[1] for p in prev.values()), "frequencies": len(prev)} if before else None,
+            "prev": {
+                "count": int(sum(p[0] for p in prev.values())),
+                "duration": sum(p[1] for p in prev.values()),
+                "frequencies": len(prev),
+            } if before else None,
         },
         "unit": unit,
         "timeline": timeline,

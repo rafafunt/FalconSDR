@@ -1139,6 +1139,15 @@ class StaticJsTest(unittest.TestCase):
                     bad.append(f"{path.name}:{number}")
         self.assertEqual(bad, [])
 
+    def test_channels_csv_parser_and_freq_keys(self) -> None:
+        import shutil, subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        script = Path(__file__).resolve().parent / "test_channels_csv.mjs"
+        res = subprocess.run([node, str(script)], capture_output=True, text=True, check=False)
+        self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+
 
 class IqUncoveredTimeTest(unittest.TestCase):
     """The acquisition thread counts wall time that no IQ covers: reads are synchronous, so the
@@ -2354,7 +2363,7 @@ class CacheSavingTest(unittest.TestCase):
         writes = []
         from falconsdr.playback import quality_cache, transcription_cache
         for module in (quality_cache, transcription_cache):
-            self.enterContext(mock.patch.object(module, "atomic_write_text", lambda path, text, w=writes: w.append(Path(path).name)))
+            self.enterContext(mock.patch.object(module, "atomic_write_json_map", lambda path, *a, w=writes, **k: w.append(Path(path).name)))
         self.assertFalse(quality.changed)
         quality.save(); transcripts.save()
         self.assertEqual(writes, [])                                             # nothing changed: nothing written
@@ -2680,6 +2689,19 @@ class ScheduleTest(unittest.TestCase):
                           "bands": [{"id": day.id, "label": "day"}]})
         self.assertEqual(cfg.bands[0].id, day.id)
         self.assertEqual(schedule.scan_selection(cfg, at(8, 0))[0][0].id, day.id)
+        # Disabled entries stay saved but are skipped by is_active / scan_selection / assignments.
+        cfg.schedule.outside = "off"
+        cfg.schedule.entries[0].enabled = False
+        self.assertFalse(schedule.is_active(cfg.schedule.entries[0], at(8, 0)))
+        self.assertEqual(schedule.scan_selection(cfg, at(8, 0)), ([], False))
+        self.assertEqual(schedule.assignments(cfg, 1, now=at(8, 0))[0].bands, [])
+        # Legacy backups/configs without `enabled` default to True; explicit `enabled: False` survives backup.parse.
+        from falconsdr import backup
+        from falconsdr.controller import channel_from_dict
+        snap = backup.export(cfg, [], [])
+        self.assertFalse(backup.parse(snap, channel_from_dict).config.schedule.entries[0].enabled)
+        snap["config"]["schedule"]["entries"][0].pop("enabled", None)
+        self.assertTrue(backup.parse(snap, channel_from_dict).config.schedule.entries[0].enabled)
 
 
 class WorkerMirrorTest(unittest.TestCase):
@@ -3595,10 +3617,10 @@ class LibraryLockTest(_LibCase):
         for khz in (131000, 131025, 131050):
             _wav(self.root, "2026-01-01/" + NAME.format(khz=khz))
         self.lib.rescan()
-        def slow_blob(*_a):
+        def slow_match(*_a):
             time.sleep(0.3)
-            return "x"
-        with mock.patch.object(self.lib, "_blob", slow_blob):
+            return True
+        with mock.patch.object(self.lib, "_matches_query", slow_match):
             t = threading.Thread(target=lambda: self.lib.query(q="x"))
             t.start()
             time.sleep(0.05)
@@ -5193,6 +5215,214 @@ class RadioLogAndWaterfallTest(_LibCase):
             finally:
                 ctl.stop()
                 ctl.shutdown()
+
+
+class OptimizationAndBlacklistParityTest(unittest.TestCase):
+    def test_blacklist_enabled_folder_csv_backup_and_engine_skip(self) -> None:
+        from falconsdr import backup, storage
+        from falconsdr.models import BlacklistEntry
+        from falconsdr.scanner_engine import ScannerEngine
+
+        # Legacy 4-column CSV loads with enabled=True, folder=""
+        legacy = BlacklistEntry.from_row(["121500000", "5000", "Old spur", "2026-01-01"])
+        self.assertTrue(legacy.enabled)
+        self.assertEqual(legacy.folder, "")
+        self.assertTrue(legacy.contains(121_503_000))
+
+        # New 6-column CSV round-trip
+        entries = [
+            BlacklistEntry(121_500_000, 7500, "Active spur", "2026-10-01", enabled=True, folder="Home"),
+            BlacklistEntry(125_000_000, 5000, "Paused spur", "2026-10-02", enabled=False, folder="Test"),
+        ]
+        storage.save_blacklist(entries)
+        loaded = storage.load_blacklist()
+        self.assertEqual(loaded, entries)
+        self.assertFalse(loaded[1].contains(125_000_000))
+
+        # Engine vectorized mask & _is_blacklisted ignore disabled entries
+        eng = ScannerEngine(AppConfig(), [], loaded)
+        mask = eng._blacklist_mask([121_500_000, 125_000_000, 130_000_000])
+        self.assertEqual(mask.tolist(), [True, False, False])
+        self.assertTrue(eng._is_blacklisted(121_500_000))
+        self.assertFalse(eng._is_blacklisted(125_000_000))
+
+        # Backup export & parse preserve enabled, folder, and blacklist_folders
+        cfg = AppConfig(blacklist_folders=["Home", "Test"])
+        blob = backup.export(cfg, [], entries)
+        parsed = backup.parse(blob, lambda d: d)
+        self.assertEqual(parsed.config.blacklist_folders, ["Home", "Test"])
+        self.assertEqual(parsed.blacklist, entries)
+
+    def test_slotted_models_and_streaming_cache_roundtrip(self) -> None:
+        import tempfile
+        from falconsdr.playback.models import QualityMetrics, Recording, TranscriptionResult
+        from falconsdr.playback.quality_cache import QualityCache
+        from falconsdr.playback.transcription_cache import TranscriptionCache
+
+        qm = QualityMetrics(10.0, 500.0, 22.5, 0.0, 88.0, 4.2, True, 0.9, 2)
+        tr = TranscriptionResult("Roger cleared", "en", 0.98, "ok", "large-v3", "2026-10-01T12:00:00Z")
+        rec = Recording(None, datetime.now().astimezone(), None, 121500, quality=qm, transcript=tr, _root=Path("/tmp"), _rel="2026-10-01/a.wav")
+        for obj in (qm, tr, rec):
+            self.assertFalse(hasattr(obj, "__dict__"))
+        self.assertEqual(rec.path, Path("/tmp/2026-10-01/a.wav"))
+        self.assertIsNotNone(rec.dt_utc)
+
+        tmp = Path(tempfile.mkdtemp(dir=_HOME))
+        qc = QualityCache(tmp / "q.json")
+        qc.put("k1", qm)
+        qc.save()
+        qc2 = QualityCache(tmp / "q.json")
+        self.assertEqual(qc2.get("k1"), qm)
+        self.assertIs(qc2.get("k1"), qc2.get("k1"))  # shared object, no per-call duplicate allocation
+
+        tc = TranscriptionCache(tmp / "t.json")
+        tc.put("k1", tr)
+        tc.save()
+        tc2 = TranscriptionCache(tmp / "t.json")
+        self.assertEqual(tc2.get("k1"), tr)
+        self.assertIs(tc2.get("k1"), tc2.get("k1"))
+
+    def test_library_fast_query_incremental_facets_and_pending_count(self) -> None:
+        import tempfile
+        from falconsdr.playback.index import Library
+        from falconsdr.playback.models import QualityMetrics
+
+        tmp = Path(tempfile.mkdtemp(dir=_HOME))
+        root = tmp / "recs"
+        cfg = AppConfig()
+        cfg.recording.output_dir = str(root)
+        lib = Library(cfg, lambda: set(), lambda: {121_500_000: "Guard Tower"})
+        for sec, khz in ((10, 121500), (20, 125000), (30, 121500)):
+            _wav(root, f"2026-10-01/2026-10-01_12-00-{sec:02d}_{khz}.wav")
+        lib.rescan()
+        self.assertEqual(lib.pending_count(), 3)
+
+        # Build facets, then mutate incrementally via add_file / set_favorite / submit_result
+        f0 = lib.facets()
+        self.assertEqual(f0["total"], 3)
+        self.assertEqual(f0["favorites"], 0)
+
+        p4 = _wav(root, "2026-10-01/2026-10-01_12-00-40_125000.wav")
+        lib.add_file(p4)
+        self.assertEqual(lib.pending_count(), 4)
+        rel4 = "2026-10-01/2026-10-01_12-00-40_125000.wav"
+        lib.set_favorite([rel4], True)
+        rec4 = lib.get(rel4)
+        lib.submit_result(rel4, rec4.key, {
+            "text": "Warsaw approach", "language": "en", "language_probability": 0.99,
+            "status": "ok", "engine": "test", "transcribed_at": "2026-10-01T12:01:00Z",
+        })
+        self.assertEqual(lib.pending_count(), 3)
+        f1 = lib.facets()
+        self.assertEqual(f1["total"], 4)
+        self.assertEqual(f1["favorites"], 1)
+        by_lang = {x["language"]: x["count"] for x in f1["languages"]}
+        self.assertEqual(by_lang.get("en"), 1)
+
+        # Query fast paths: newest, oldest, quality, cross-field search, and time bounds
+        q_new = lib.query(sort="new", offset=0, limit=2)
+        self.assertEqual(q_new["total"], 4)
+        self.assertEqual(q_new["items"][0]["id"], rel4)
+        q_old = lib.query(sort="old", offset=0, limit=2)
+        self.assertTrue(q_old["items"][0]["id"].endswith("12-00-10_121500.wav"))
+        q_search = lib.query(q="125.000 warsaw", sort="new")
+        self.assertEqual(q_search["total"], 1)
+        self.assertEqual(q_search["items"][0]["id"], rel4)
+        q_name = lib.query(q="guard tower", sort="new")
+        self.assertEqual(q_name["total"], 2)
+
+        # Quality sort top-K heap
+        rec1 = lib.get("2026-10-01/2026-10-01_12-00-10_121500.wav")
+        rec1.quality = QualityMetrics(1.0, 100.0, 20.0, 0.0, 95.0, 8.5, True)
+        q_qual = lib.query(sort="quality", offset=0, limit=2)
+        self.assertEqual(q_qual["items"][0]["id"], "2026-10-01/2026-10-01_12-00-10_121500.wav")
+
+    def test_spectrum_snapshot_from_cumsum_and_stream_resampler_accuracy(self) -> None:
+        import numpy as np
+        from scipy.signal import resample_poly
+        from falconsdr.channelizer import spectrum_cumsum, spectrum_snapshot, spectrum_snapshot_from_cumsum
+        from falconsdr.dsp import StreamResampler
+
+        rng = np.random.default_rng(42)
+        fs = 2_400_000.0
+        iq = (rng.standard_normal(72_000) + 1j * rng.standard_normal(72_000)).astype(np.complex64) * 0.05
+        f1, db1 = spectrum_snapshot(iq, fs, 125_000_000)
+        f2, db2 = spectrum_snapshot_from_cumsum(spectrum_cumsum(iq, fs), fs, 125_000_000)
+        self.assertTrue(np.allclose(f1, f2, atol=1e-6))
+        self.assertLess(float(np.max(np.abs(db1 - db2))), 1e-4)
+
+        # StreamResampler single-stage matches scipy.signal.resample_poly in the interior
+        x = (rng.standard_normal(4096) + 1j * rng.standard_normal(4096)).astype(np.complex64)
+        sr = StreamResampler(100_000.0, 12_500.0, predecimate=False)
+        out = np.concatenate([sr.process(x[:2048]), sr.process(x[2048:])])
+        ref = resample_poly(x, 1, 8)[:out.size]
+        self.assertLess(float(np.max(np.abs(out[40:] - ref[40:]))), 1e-4)
+
+    def test_stats_time_slicing_negative_offset_atomic_json_map_and_reblacklist(self) -> None:
+        from datetime import timedelta
+        import tempfile
+        from falconsdr.config import atomic_write_json_map
+        from falconsdr.controller import Controller
+        from falconsdr.models import BlacklistEntry
+        from falconsdr.playback import stats as stats_mod
+        from falconsdr.playback.index import Library
+
+        tmp = Path(tempfile.mkdtemp(dir=_HOME))
+        # 1. atomic_write_json_map: empty map, non-ASCII + encode_value, and temp cleanup on error
+        empty_p = tmp / "empty.json"
+        atomic_write_json_map(empty_p, [])
+        self.assertEqual(json.loads(empty_p.read_text(encoding="utf-8")), {})
+        utf8_p = tmp / "utf8.json"
+        atomic_write_json_map(utf8_p, [("a", "Łódź"), ("b", "Okęcie")], encode_value=lambda v: {"v": v}, ensure_ascii=False)
+        self.assertEqual(json.loads(utf8_p.read_text(encoding="utf-8")), {"a": {"v": "Łódź"}, "b": {"v": "Okęcie"}})
+        err_p = tmp / "err.json"
+        with self.assertRaises(RuntimeError):
+            atomic_write_json_map(err_p, [("k", "v")], encode_value=lambda _v: (_ for _ in ()).throw(RuntimeError("boom")))
+        self.assertFalse(err_p.exists())
+        self.assertFalse(list(tmp.glob("err.json.*.tmp")))
+
+        # 2. Library.stats() time-slicing matches full-scan stats.overview() (new + prev)
+        root = tmp / "stats_recs"
+        cfg = AppConfig()
+        cfg.recording.output_dir = str(root)
+        lib = Library(cfg, lambda: set(), lambda: {})
+        now_dt = datetime.now().astimezone()
+        d_prev2 = (now_dt - timedelta(days=2)).strftime("%Y-%m-%d")
+        d_yest = (now_dt - timedelta(days=1)).strftime("%Y-%m-%d")
+        d_today = now_dt.strftime("%Y-%m-%d")
+        _wav(root, f"{d_prev2}/{d_prev2}_10-00-00_121500.wav")
+        _wav(root, f"{d_yest}/{d_yest}_10-00-00_121500.wav")
+        _wav(root, f"{d_today}/{d_today}_00-05-00_121500.wav")  # seen earlier -> NOT new
+        _wav(root, f"{d_today}/{d_today}_00-06-00_125000.wav")  # first time today -> NEW
+        lib.rescan()
+        # Negative offset & limit never crash Library.query()
+        for sort_mode in ("new", "old", "quality", "long"):
+            res = lib.query(sort=sort_mode, offset=-5, limit=2)
+            self.assertEqual(res["total"], 4)
+            self.assertEqual(len(res["items"]), 2)
+        s_lib = lib.stats(day=d_today)
+        all_recs = list(lib._recs.values())
+        oldest_ts = min(r.ts for r in all_recs)
+        s_ref = stats_mod.overview(all_recs, day=d_today, library_since=oldest_ts)
+        self.assertEqual(s_lib["summary"]["count"], s_ref["summary"]["count"])
+        self.assertEqual(s_lib["summary"]["new"], s_ref["summary"]["new"])
+        self.assertEqual(s_lib["summary"]["prev"], s_ref["summary"]["prev"])
+        by_f_lib = {f["freq_hz"]: (f["count"], f["new"], f["prev"]) for f in s_lib["frequencies"]}
+        by_f_ref = {f["freq_hz"]: (f["count"], f["new"], f["prev"]) for f in s_ref["frequencies"]}
+        self.assertEqual(by_f_lib, by_f_ref)
+
+        # 3. Re-blacklisting a disabled entry re-enables it in place without creating duplicates
+        ctl = Controller(cfg)
+        try:
+            ctl.set_blacklist([BlacklistEntry(121_500_000, 3000, "My spur", "2026-01-01", enabled=False, folder="Home")])
+            ctl._on_blacklisted(121_500_000)
+            self.assertEqual(len(ctl.blacklist), 1)
+            self.assertTrue(ctl.blacklist[0].enabled)
+            self.assertEqual(ctl.blacklist[0].folder, "Home")
+            self.assertEqual(ctl.blacklist[0].label, "My spur")
+            self.assertEqual(ctl.blacklist[0].margin_hz, cfg.default_blacklist_margin_hz)
+        finally:
+            ctl.shutdown()
 
 
 if __name__ == "__main__":
