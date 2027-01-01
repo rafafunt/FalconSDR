@@ -1,5 +1,5 @@
 Name:           falconsdr
-Version:        1.12.0
+Version:        1.12.1
 Release:        1%{?dist}
 Summary:        Wideband SDR radio scanner (self-contained build)
 License:        GPL-3.0-or-later
@@ -131,6 +131,9 @@ fi
 %{_modprobedir}/blacklist-rtl-dvb.conf
 
 %changelog
+* Fri Jan 01 2027 rafafunt - 1.12.1-1
+- 1.12.1: fix transcription worker crash on slotted TranscriptionResult (AttributeError: __dict__) when posting results back to the server; add regression tests for worker transcription, uploads, audio streaming, backup restore, scanner slot lifecycle and recording organizer.
+
 * Thu Dec 31 2026 rafafunt - 1.12.0-1
 - 1.12.0: GTCRN neural AI noise reduction add-on (523 KB 16 kHz ONNX model); Raspberry Pi RAM/CPU optimization (halved RSS, faster index & stats); UX/UI overhaul across Listen, Recordings, Schedule, Settings, Add-ons, Channels and Messages; full light-mode Listen readout & waterfall; regional 12/24h clock auto-detection; Blacklist parity with Memory List + Add-ons blacklist warning; responsive pagination, mobile mini-player & Recordings content/duration/worst-quality filters; outer IQ skirt channel detection without edge boost; compact live Decoded messages card on Listen; ACARS/APRS/VDL2/TETRA/ham message formatting & ACARS graduation.
 

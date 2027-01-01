@@ -40,6 +40,16 @@ def _wav(root: Path, rel: str, size: int = 100) -> Path:
     return path
 
 
+def _start_server(testcase: unittest.TestCase, cfg: AppConfig, ctl, mode: str = "server") -> str:
+    from http.server import ThreadingHTTPServer
+    from falconsdr.web.server import App, make_handler
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(cfg, ctl, "", mode)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    testcase.addCleanup(httpd.server_close)
+    testcase.addCleanup(httpd.shutdown)
+    return f"http://127.0.0.1:{httpd.server_address[1]}"
+
+
 class _LibCase(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(dir=_HOME))
@@ -205,6 +215,33 @@ class LibraryTest(_LibCase):
         self.assertEqual(self.lib.item(rel, rec, {})["level"], -20.0)
         rec.quality = QualityMetrics(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, readable=False)
         self.assertIsNone(self.lib.item(rel, rec, {})["level"])
+
+    def test_recording_info_measures_and_reports_transcript(self) -> None:
+        import math, struct, wave
+        from falconsdr.playback.models import TranscriptionResult
+        rel = "2026-10-01/2026-10-01_12-00-00_130875.wav"
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with wave.open(str(path), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(8000)
+            samples = [int(8000 * math.sin(2 * math.pi * 600 * i / 8000)) for i in range(4000)]
+            w.writeframes(struct.pack("<" + "h" * len(samples), *samples))
+        self.lib.rescan()
+        self.assertEqual(self.lib.recording_info("/outside/file.wav", measure=True), {})
+        self.assertEqual(self.lib.recording_info(str(self.root / "missing.wav"), measure=True), {})
+        self.assertEqual(self.lib.recording_info(str(path), measure=False), {})
+        info = self.lib.recording_info(str(path), measure=True)
+        self.assertAlmostEqual(info["duration"], 0.5, delta=0.05)
+        self.assertIn("speech", info)
+        rec = self.lib.get(rel)
+        rec.transcript = TranscriptionResult("cleared to land", "en", 0.95, "ok", "large-v3", "2026-10-01T12:00:00Z")
+        info = self.lib.recording_info(str(path), measure=False)
+        self.assertEqual((info["transcript_status"], info["transcript"]), ("ok", "cleared to land"))
+        rec.transcript = TranscriptionResult("noise", "en", 0.1, "no_speech", "large-v3", "2026-10-01T12:00:00Z")
+        info = self.lib.recording_info(str(path), measure=False)
+        self.assertEqual((info["transcript_status"], info["transcript"]), ("no_speech", ""))
 
     def test_folders_at_any_depth_are_listed_and_follow_changes(self) -> None:
         import os
@@ -2826,6 +2863,34 @@ class WorkerMirrorTest(unittest.TestCase):
         w._mirror()
         self.assertEqual(w.api.mirrored, ["d/" + NAME.format(khz=1)])
 
+    def test_worker_transcribe_end_to_end_updates_library_index(self) -> None:
+        from falconsdr.config import TranscriptionConfig
+        from falconsdr.playback import transcription_engine
+        from falconsdr.playback.models import TranscriptionResult
+        from falconsdr.worker import Worker
+
+        root = Path(tempfile.mkdtemp(dir=_HOME))
+        rel = "2026-12-31/" + NAME.format(khz=130875)
+        _wav(root, rel, size=200)
+        cfg = AppConfig()
+        cfg.recording.output_dir = str(root)
+        cfg.transcription.enabled = True
+        lib = Library(cfg, lambda: set(), lambda: {})
+        lib.rescan()
+
+        class _Ctl:
+            library = lib
+
+        base = _start_server(self, cfg, _Ctl())
+        w = Worker(base, "", local_root=root)
+        w._settings = {"mirror": True, "mirror_dir": str(root)}
+        w._tconfig = TranscriptionConfig(generic_model="large-v3", english_atc_model="")
+        res = TranscriptionResult("Warsaw Radar contact", "en", 0.97, "ok", "large-v3", "2027-01-01T17:23:31Z")
+        with mock.patch.object(transcription_engine, "transcribe_recording", return_value=res):
+            self.assertTrue(w._transcribe_one())
+        stored = lib.get(rel).transcript
+        self.assertEqual(stored, res)
+
 
 class WorkerProgressTest(unittest.TestCase):
     def _worker(self):
@@ -2862,6 +2927,58 @@ class WorkerProgressTest(unittest.TestCase):
             cached["large-v3"] = True
             info = w._info()
             self.assertEqual((info["status"], info["download"]), ("idle", None))
+
+    def test_upload_local_skips_existing_and_handles_http_errors(self) -> None:
+        root = Path(tempfile.mkdtemp(dir=_HOME))
+        r_exist = "2026-01-01/" + NAME.format(khz=118100)
+        r_ok = "2026-01-01/" + NAME.format(khz=118200)
+        r_fail = "2026-01-01/" + NAME.format(khz=118300)
+        for rel in (r_exist, r_ok, r_fail):
+            _wav(root, rel, size=50)
+        uploaded = []
+
+        class _Api:
+            base = "http://x"
+            def get(self, _path):
+                return [{"id": r_exist, "size": 50}]
+            def upload(self, rel, _path):
+                if rel == r_fail:
+                    raise HTTPError("http://x", 500, "boom", {}, None)
+                uploaded.append(rel)
+
+        w = self._worker()
+        w.api = _Api()
+        w._settings = {"mirror": True, "mirror_dir": str(root)}
+        with mock.patch.object(w, "_import_local_metadata", lambda force=False: True):
+            w._upload_local()
+        self.assertEqual(uploaded, [r_ok])
+        self.assertEqual(w._local_only, 1)
+        self.assertEqual(w._info()["status"], "idle")
+
+    def test_run_loop_executes_command_transcribes_and_survives_error(self) -> None:
+        w = self._worker()
+        w._connected = True
+        w._installed = True
+        w._settings = {"transcribe": True, "mirror": False, "mirror_dir": ""}
+        w._commands = ["unknown_cmd"]
+        w._last_mirror = time.monotonic()
+        calls = []
+
+        def fake_transcribe():
+            calls.append(len(calls))
+            if len(calls) == 1:
+                raise RuntimeError("transient error")
+            w.stop()
+            return True
+
+        with mock.patch.object(w, "_heartbeat_loop", lambda: None), \
+                mock.patch.object(w, "_import_local_metadata", lambda: True), \
+                mock.patch.object(w, "_transcribe_one", fake_transcribe), \
+                mock.patch.object(w._stop, "wait", lambda _t=None: w._stop.is_set()):
+            w.run()
+        self.assertEqual(calls, [0, 1])
+        self.assertEqual(w._commands, [])
+        self.assertTrue(any("transient error" in line for line in w._log))
 
     def test_a_double_click_queues_a_command_once(self) -> None:
         from falconsdr import controller as controller_mod
@@ -3295,7 +3412,9 @@ class StatisticsTest(unittest.TestCase):
         ctl.library._recs = {f"r{i}.wav": r for i, r in enumerate(recs)}
         ctl.library._stats_version += 1
 
-        # Add-on stats sample including formula-like sender name
+        # Add-on stats sample including formula-like sender name (isolated store so other test modules can't leak in)
+        from falconsdr.addons.stats import StatsStore
+        ctl.addons.stats = StatsStore(Path(tempfile.mkdtemp(dir=_HOME)))
         t_old = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc).timestamp()
         t_in = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc).timestamp()
         ctl.addons.stats.record({"addon": "aprs", "kind": "aprs", "source": "+BAD", "type": "position", "freq_hz": 144_800_000, "ts": t_in})
@@ -3527,6 +3646,59 @@ class UploadAndRangeTest(_LibCase):
         self.assertEqual(get("bytes=500-"), (416, 0))
         self.assertEqual(get("bytes=-0"), (416, 0))
         self.assertEqual(get("bytes=abc-"), (400, 0))
+
+    def test_worker_upload_writes_preserves_mtime_and_skips_duplicates(self) -> None:
+        import os
+
+        class Ctl:
+            library = self.lib
+
+        base = _start_server(self, AppConfig(), Ctl())
+        rel = "2026-05-06/" + NAME.format(khz=131525)
+        url = f"{base}/api/worker/upload?id={rel}"
+
+        req = Request(url, data=b"FIRST-BYTES", method="PUT", headers={"Content-Length": "11", "X-Mtime": "1700000000", "X-FalconSDR": "1"})
+        with urlopen(req) as resp:
+            self.assertEqual(json.loads(resp.read()), {"ok": True})
+        dest = self.root / rel
+        self.assertEqual(dest.read_bytes(), b"FIRST-BYTES")
+        self.assertEqual(int(os.stat(dest).st_mtime), 1700000000)
+        self.assertIsNotNone(self.lib.get(rel))
+
+        # Duplicate upload must skip without overwriting
+        req2 = Request(url, data=b"SECOND-DATA", method="PUT", headers={"Content-Length": "11", "X-FalconSDR": "1"})
+        with urlopen(req2) as resp:
+            self.assertEqual(json.loads(resp.read()), {"ok": True, "skipped": True})
+        self.assertEqual(dest.read_bytes(), b"FIRST-BYTES")
+
+    def test_audio_endpoint_head_and_streaming(self) -> None:
+        import queue
+
+        audio_q: queue.Queue = queue.Queue()
+        audio_q.put(b"PCM1")
+        audio_q.put(b"PCM2")
+        audio_q.put(None)
+        unsubscribed = []
+
+        class Ctl:
+            library = self.lib
+            def live(self, _since=0):
+                return {"audio_rate": 12500}
+            def subscribe_audio(self):
+                return audio_q
+            def unsubscribe_audio(self, q):
+                unsubscribed.append(q)
+
+        url = f"{_start_server(self, AppConfig(), Ctl())}/api/audio"
+
+        with urlopen(Request(url, method="HEAD")) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.headers["X-Sample-Rate"], "12500")
+            self.assertEqual(resp.read(), b"")
+        with urlopen(url) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.read(), b"PCM1PCM2")
+        self.assertEqual(unsubscribed, [audio_q])
 
 
 class MergePatchTest(unittest.TestCase):
@@ -4264,6 +4436,89 @@ class AuditRegressionsTest(unittest.TestCase):
         self.assertEqual(dups, {})
 
 
+class ScannerSlotLifecycleTest(unittest.TestCase):
+    def _engine(self):
+        from falconsdr.models import Channel, Modulation
+        from falconsdr.scanner_engine import ScannerEngine
+        cfg = AppConfig()
+        cfg.recording.output_dir = tempfile.mkdtemp(dir=_HOME)
+        cfg.recording.enabled = True
+        cfg.timing.linger_time_ms = 50
+        cfg.trigger_level_dbfs = -50.0
+        ch = Channel(freq_hz=130_875_000, name="Warszawa", modulation=Modulation.AM)
+        ch2 = Channel(freq_hz=131_000_000, name="Image", modulation=Modulation.AM)
+        engine = ScannerEngine(cfg, [ch, ch2], [])
+        self.addCleanup(engine._slot_pool.shutdown, wait=True)
+        self.addCleanup(lambda: [engine._close_slot(f) for f in list(engine._slots)])
+        return engine
+
+    def test_open_service_linger_and_close_slot(self) -> None:
+        import numpy as np
+        from falconsdr.channelizer import ScanWindow
+        engine = self._engine()
+        win = ScanWindow(center_hz=130_875_000, freqs=[130_875_000, 131_000_000])
+        iq = np.zeros(1024, dtype=np.complex64)
+        engine._open_slot(130_875_000, win, -30.0)
+        self.assertIn(130_875_000, engine._slots)
+        self.assertEqual(engine._primary_freq, 130_875_000)
+
+        # Above trigger: slot stays open with no linger deadline
+        with mock.patch("falconsdr.scanner_engine.channel_powers_from_spectrum", return_value={130_875_000: -25.0}):
+            lvl = engine._service_active_slots(iq, None, 2_400_000.0, win)
+        self.assertAlmostEqual(lvl, -25.0, delta=0.1)
+        self.assertIsNone(engine._slots[130_875_000].linger_deadline)
+
+        # Below trigger: starts linger timer, then closes once elapsed
+        with mock.patch("falconsdr.scanner_engine.channel_powers_from_spectrum", return_value={130_875_000: -80.0}):
+            engine._service_active_slots(iq, None, 2_400_000.0, win)
+            self.assertIsNotNone(engine._slots[130_875_000].linger_deadline)
+            engine._slots[130_875_000].linger_deadline = time.monotonic() - 1.0
+            engine._service_active_slots(iq, None, 2_400_000.0, win)
+        self.assertNotIn(130_875_000, engine._slots)
+        self.assertIsNone(engine._primary_freq)
+
+    def test_detect_reflections_closes_only_correlated_weaker_slot(self) -> None:
+        from falconsdr.channelizer import ScanWindow
+        engine = self._engine()
+        win = ScanWindow(center_hz=130_875_000, freqs=[130_875_000, 131_000_000])
+        engine._open_slot(130_875_000, win, -20.0)
+        engine._open_slot(131_000_000, win, -35.0)
+        strong = engine._slots[130_875_000]
+        weak = engine._slots[131_000_000]
+        wave = [-20.0 + (i % 5) * 2.0 for i in range(25)]
+        strong.level_history.extend(wave)
+        weak.level_history.extend([v - 15.0 for v in wave])
+        engine._detect_reflections([(130_875_000, strong, -20.0, None), (131_000_000, weak, -35.0, None)])
+        self.assertIn(130_875_000, engine._slots)
+        self.assertNotIn(131_000_000, engine._slots)
+
+
+class OrganizerTest(unittest.TestCase):
+    def test_organize_moves_loose_files_and_handles_collisions(self) -> None:
+        from falconsdr.playback.organizer import organize
+        missing = Path(tempfile.mkdtemp(dir=_HOME)) / "nonexistent"
+        self.assertEqual(organize(missing), [])
+
+        root = Path(tempfile.mkdtemp(dir=_HOME))
+        a = root / "2026-10-05_12-00-00_130875.wav"
+        b = root / "2026-10-05_12-01-00_124625.mp3"
+        skip = root / "notes.wav"
+        existing = root / "2026-10-05" / a.name
+        existing.parent.mkdir(parents=True)
+        existing.write_bytes(b"ORIG")
+        a.write_bytes(b"DUP")
+        b.write_bytes(b"MP3")
+        skip.write_bytes(b"SKIP")
+
+        moved = organize(root)
+        self.assertEqual(len(moved), 2)
+        self.assertEqual(existing.read_bytes(), b"ORIG")
+        self.assertTrue(skip.exists())
+        self.assertTrue(any(p.name == "2026-10-05_12-00-00-000001_130875.wav" and p.read_bytes() == b"DUP" for p in moved))
+        self.assertTrue((root / "2026-10-05" / b.name).exists())
+        self.assertEqual(organize(root), [])  # idempotent
+
+
 class BackupTest(unittest.TestCase):
     def setUp(self) -> None:
         from falconsdr import backup, military_presets
@@ -4322,6 +4577,52 @@ class BackupTest(unittest.TestCase):
         for raw in bad:
             with self.subTest(str(raw)[-80:]), self.assertRaises(ValueError):
                 self._parse(raw)
+
+    def test_controller_restore_preview_apply_and_guards(self) -> None:
+        from falconsdr import controller as controller_mod
+        from falconsdr.models import BlacklistEntry
+
+        cfg = AppConfig()
+        orig_out = str(self.tmp / "recs")
+        cfg.recording.output_dir = orig_out
+        ctl = controller_mod.Controller(cfg)
+        self.addCleanup(ctl.stop)
+        raw = self._file(secrets=False)
+        raw["config"]["addons"]["paths"] = {"rtl_433": "/tmp/untrusted"}
+        raw["blacklist"] = [{"freq_hz": 121_500_000, "margin_hz": 5000, "label": "Guard", "folder": "", "enabled": True}]
+
+        preview = ctl.restore(raw, trusted=False, apply=False)
+        self.assertIn("summary", preview)
+        self.assertEqual(ctl.channels, [])  # preview did not mutate state
+
+        real_mkdir = Path.mkdir
+        foreign_out = str(self.tmp / "other_computer_disk")
+        raw["config"]["recording"]["output_dir"] = foreign_out
+
+        def fail_foreign(self_path, *args, **kwargs):
+            if str(self_path) == foreign_out:
+                raise OSError("missing disk")
+            return real_mkdir(self_path, *args, **kwargs)
+
+        with mock.patch.object(controller_mod.i18n, "set_language", lambda _l: None), \
+                mock.patch.object(ctl.config, "save", lambda: None), \
+                mock.patch.object(ctl.updates, "wake", lambda: None), \
+                mock.patch.object(ctl.library, "rescan", lambda: None), \
+                mock.patch.object(controller_mod.storage, "save_channels", lambda _c: None), \
+                mock.patch.object(controller_mod.storage, "save_blacklist", lambda _b: None), \
+                mock.patch.object(controller_mod.military_presets, "save_user_data", lambda _p, _h: None), \
+                mock.patch.object(self.backup, "save_copy", lambda _d: None), \
+                mock.patch.object(Path, "mkdir", fail_foreign):
+            applied = ctl.restore(raw, trusted=False, apply=True)
+        self.assertEqual(ctl.channels, self.channels)
+        self.assertEqual(ctl.blacklist, [BlacklistEntry(freq_hz=121_500_000, margin_hz=5000, label="Guard")])
+        self.assertEqual(ctl.config.addons.paths, {})
+        self.assertEqual(ctl.config.recording.output_dir, orig_out)
+        self.assertGreaterEqual(len(applied["notes"]), 2)
+
+        with mock.patch.object(type(ctl.addons), "running_ids", new_callable=mock.PropertyMock, return_value=["rtl_433"]):
+            with self.assertRaises(ValueError):
+                ctl.restore(raw, trusted=True, apply=True)
 
     def test_a_file_of_another_version_is_read(self) -> None:
         data = self._file()

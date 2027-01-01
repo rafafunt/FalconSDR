@@ -297,7 +297,7 @@ class Worker(threading.Thread):
                 result = transcribe_recording(rec, tconfig, forced_language=job.get("language"))
             finally:
                 self._downloading = None
-            self.api.post("/api/worker/result", {"id": rel, "key": job["key"], "result": result.__dict__})
+            self.api.post("/api/worker/result", {"id": rel, "key": job["key"], "result": asdict(result)})
             self.say(f"transcribed {Path(rel).name} [{result.status}]")
         except ModelUnavailable as exc:
             # Back to the queue, untouched - the next try loads the model afresh.
